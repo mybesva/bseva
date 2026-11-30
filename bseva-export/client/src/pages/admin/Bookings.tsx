@@ -1,6 +1,8 @@
 import {
   ASSIGN_SORT_OPTIONS,
+  adminBookingCanAssign,
   adminBookingDisplayStatus,
+  adminBookingNeedsAttention,
   assignmentEligibilityLead,
   displayTokenLabel,
   formatPujariDistance,
@@ -46,6 +48,7 @@ import {
   parsePage,
   parsePageSize,
 } from "@/components/AdminPager";
+import { PersonCell } from "@/components/admin/PersonCell";
 
 type AvailablePujari = {
   id: string;
@@ -321,6 +324,7 @@ export default function Bookings() {
               <SelectItem value="completed">Completed</SelectItem>
               <SelectItem value="cancelled">Cancelled</SelectItem>
               <SelectItem value="rejected">Rejected</SelectItem>
+              <SelectItem value="awaiting_payment">Awaiting Payment</SelectItem>
               <SelectItem value="needs_reassignment">Needs Reassignment</SelectItem>
               <SelectItem value="waiting_pujari">Waiting for Pujari Response</SelectItem>
               <SelectItem value="needs_assignment">Needs Pujari Assignment</SelectItem>
@@ -436,8 +440,8 @@ export default function Bookings() {
         </TableHeader>
         <TableBody>
           {rows.map((b) => {
-            const needsAttention =
-              Boolean(b.needs_reassignment) || b.status === "rejected" || !b.pujari_id;
+            const canAssign = adminBookingCanAssign(b);
+            const needsAttention = adminBookingNeedsAttention(b);
             const canPenalise = ["confirmed", "in_progress", "completed", "cancelled"].includes(b.status);
             const shownStatus = adminBookingDisplayStatus(b);
             const noPujari = shownStatus === "no_pujari_assigned";
@@ -449,16 +453,15 @@ export default function Bookings() {
                   </div>
                   <div className="text-xs text-muted-foreground tabular-nums">{b.booking_number}</div>
                 </TableCell>
-                <TableCell className="px-3 py-2.5 truncate" title={b.customer_name}>
-                  {b.customer_name}
+                <TableCell className="px-3 py-2.5">
+                  <PersonCell name={b.customer_name} publicId={b.customer_public_id} />
                 </TableCell>
                 <TableCell className="px-3 py-2.5">
-                  <div className="truncate" title={b.pujari_name || undefined}>
-                    {b.pujari_name || "—"}
-                  </div>
-                  {b.pujari_name && ["pending", "pending_acceptance"].includes(b.status) && (
-                    <div className="text-xs text-amber-700">Awaiting acceptance</div>
-                  )}
+                  <PersonCell name={b.pujari_name} publicId={b.pujari_public_id}>
+                    {["pending", "pending_acceptance"].includes(b.status) && (
+                      <div className="text-xs text-amber-700">Awaiting acceptance</div>
+                    )}
+                  </PersonCell>
                 </TableCell>
                 <TableCell className="px-3 py-2.5 tabular-nums">
                   <div>{formatDisplayDate(b.booking_date)}</div>
@@ -468,10 +471,10 @@ export default function Bookings() {
                 <TableCell className="px-3 py-2.5">
                   <div className="flex flex-col items-start gap-1">
                     <Badge variant={noPujari ? "destructive" : statusVariant(b.status)}>{displayTokenLabel(shownStatus)}</Badge>
-                    {!b.pujari_id && !noPujari && (
+                    {canAssign && !b.pujari_id && !noPujari && (
                       <span className="text-xs font-medium text-red-700">Assign pujari</span>
                     )}
-                    {b.pujari_id && b.needs_reassignment && (
+                    {canAssign && b.pujari_id && b.needs_reassignment && (
                       <span className="text-xs font-medium text-red-700">Needs reassignment</span>
                     )}
                     {b.rejection_reason && (
@@ -483,7 +486,7 @@ export default function Bookings() {
                 </TableCell>
                 <TableCell className="px-3 py-2.5">
                   <div className="flex gap-2 justify-end">
-                    {canManage && (
+                    {canManage && canAssign && (
                     <Button
                       size="sm"
                       variant={needsAttention ? "default" : "outline"}

@@ -91,4 +91,4 @@ def support_email() -> str:
 
 
 def support_phone_display() -> str:
-    return _first("BSEVA_SUPPORT_PHONE", default="+91 98765 43210")
+    return _first("BSEVA_SUPPORT_PHONE", default="+91 90146 54994")

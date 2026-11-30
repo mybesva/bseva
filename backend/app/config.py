@@ -85,6 +85,12 @@ class Settings(BaseSettings):
     msg91_whatsapp_number: str = "919014654994"
     msg91_template_namespace: str = "a95fd426_accf_44f7_b1fe_43fc50769841"
     msg91_request_timeout_seconds: float = 10.0
+    # Phone OTP sign-in through MSG91 OTP Widgets (app.msg91_otp), called server side with MSG91_AUTHKEY, so no
+    # widget token reaches a browser or app. One widget per channel; a channel stays unavailable until its widget
+    # id is set, whatever the Super Admin switch says. Captcha must be OFF in the widget settings (API mode).
+    msg91_otp_api_base: str = "https://api.msg91.com/api/v5"
+    msg91_otp_widget_whatsapp: str = ""
+    msg91_otp_widget_sms: str = ""
     # Online payments. PAYMENT_GATEWAY names the gateway new checkouts use. Default "cashfree": it is used wherever
     # its keys are configured (CASHFREE_PG_*); with no keys there is no online gateway. Set it empty to turn online
     # payments off. Each stored payment keeps its own provider, so refunds and status checks never follow this.

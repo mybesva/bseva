@@ -75,6 +75,8 @@ def get_pujari_detail(
     user=Depends(require_any_permission("view_pujaris", "verify_pujaris", "edit_pujaris")),
     db: Session = Depends(get_db),
 ):
+    from app.referrals_admin import referral_details
+
     profile = _load_admin_pujari(db, pujari_id)
     docs = db.execute(
         text(
@@ -112,6 +114,7 @@ def get_pujari_detail(
         "verification_history": [row_dict(h) for h in history],
         "referral_code": referral[0] if referral else None,
         "public_id": referral[1] if referral else None,
+        "referrals": referral_details(db, pujari_id, "pujari"),
     }
 
 
@@ -375,6 +378,11 @@ def available_pujaris_for_booking(
     ).mappings().first()
     if not b:
         raise HTTPException(404, "Booking not found")
+    from app.booking_attention import assign_block_reason
+
+    blocked = assign_block_reason(b["status"], b.get("needs_reassignment"), b.get("booking_date"))
+    if blocked:
+        raise HTTPException(400, blocked)
     required = int(b["required_level"] or 1)
     rings_raw = get_setting(db, "assign_distance_rings_km", [10, 15, 20, 30])
     try:
@@ -554,8 +562,11 @@ def assign_pujari_to_booking(
     ).mappings().first()
     if not b:
         raise HTTPException(404, "Booking not found")
-    if b["status"] in ("cancelled", "completed"):
-        raise HTTPException(400, "Cannot assign pujari on a cancelled or completed booking")
+    from app.booking_attention import assign_block_reason
+
+    blocked = assign_block_reason(b["status"], b.get("needs_reassignment"), b.get("booking_date"))
+    if blocked:
+        raise HTTPException(400, blocked)
     pujari = db.execute(
         text(
             """

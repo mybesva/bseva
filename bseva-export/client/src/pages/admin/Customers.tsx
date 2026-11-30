@@ -29,6 +29,7 @@ import { nextSort, personLocation, SortableHead, StaticHead, type SortDir } from
 import { PREFERRED_LANGUAGES } from "@/lib/languages";
 import { AdminPager, DEFAULT_PAGE_SIZE, parsePage, parsePageSize } from "@/components/AdminPager";
 import { useAdminCan } from "@/hooks/useAdminPermissions";
+import { ReferralCountChip, ReferredByCell } from "@/components/admin/Referrals";
 
 const emptyForm = { name: "", email: "", phone: "", password: "", location: "" };
 
@@ -258,6 +259,7 @@ export default function CustomersPage() {
           <TableRow className="hover:bg-transparent">
             <SortableHead label="ID" column="id" sortBy={sortBy} sortDir={sortDir} onSort={(c) => updateFilters(nextSort(sortBy, sortDir, c))} />
             <SortableHead label="Name" column="name" sortBy={sortBy} sortDir={sortDir} onSort={(c) => updateFilters(nextSort(sortBy, sortDir, c))} />
+            <StaticHead label="Referred By" />
             <SortableHead label="Email" column="email" sortBy={sortBy} sortDir={sortDir} onSort={(c) => updateFilters(nextSort(sortBy, sortDir, c))} />
             <SortableHead label="Phone" column="phone" sortBy={sortBy} sortDir={sortDir} onSort={(c) => updateFilters(nextSort(sortBy, sortDir, c))} />
             <SortableHead label="Location" column="location" sortBy={sortBy} sortDir={sortDir} onSort={(c) => updateFilters(nextSort(sortBy, sortDir, c))} />
@@ -269,8 +271,16 @@ export default function CustomersPage() {
         <TableBody>
           {rows.map((u) => (
             <TableRow key={u.id}>
-              <TableCell className="font-mono text-xs">{u.public_id || "—"}</TableCell>
+              <TableCell className="font-mono text-xs">
+                <div>{u.public_id || "—"}</div>
+                {u.referred_count != null ? (
+                  <ReferralCountChip userId={u.id} count={u.referred_count} ownerName={u.name} kind="customer" />
+                ) : null}
+              </TableCell>
               <TableCell>{u.name}</TableCell>
+              <TableCell className="whitespace-normal">
+                <ReferredByCell person={u.referred_by} />
+              </TableCell>
               <TableCell>{u.email}</TableCell>
               <TableCell>{u.phone}</TableCell>
               <TableCell className="max-w-[13.75rem] truncate" title={personLocation(u)}>

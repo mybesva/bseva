@@ -330,6 +330,42 @@ export async function resendLoginOtp(challenge_token: string) {
   return api("/auth/login/otp/resend", { method: "POST", body: JSON.stringify({ challenge_token }) });
 }
 
+export type OtpLoginChannel = "email" | "whatsapp" | "sms";
+
+/** Sign-in code by email (existing email OTP login). Same answer whether or not the email has an account. */
+export async function requestEmailLoginOtp(email: string) {
+  return api<{ ok: boolean; message: string; expires_in_minutes: number }>("/auth/otp/request", {
+    method: "POST",
+    body: JSON.stringify({ email, purpose: "login" }),
+  });
+}
+
+export async function loginWithEmailOtp(email: string, code: string) {
+  const out = await api<{ access_token: string; user: AuthUser }>("/auth/login/otp", {
+    method: "POST",
+    body: JSON.stringify({ email, code, purpose: "login" }),
+  });
+  setToken(out.access_token);
+  return out;
+}
+
+/** Sign-in code on WhatsApp or SMS (MSG91 OTP widget, sent by the server). Keep `request_token` for the verify step. */
+export async function requestPhoneLoginOtp(phone: string, channel: "whatsapp" | "sms", portal?: "customer" | "pujari") {
+  return api<{ ok: boolean; message: string; request_token: string; expires_in_minutes: number; resend_after_seconds: number }>(
+    "/auth/phone-otp/request",
+    { method: "POST", body: JSON.stringify({ phone, channel, ...(portal ? { portal } : {}) }) },
+  );
+}
+
+export async function loginWithPhoneOtp(request_token: string, code: string) {
+  const out = await api<{ access_token: string; user: AuthUser }>("/auth/phone-otp/verify", {
+    method: "POST",
+    body: JSON.stringify({ request_token, code }),
+  });
+  setToken(out.access_token);
+  return out;
+}
+
 export async function registerApi(payload: Record<string, unknown>) {
   const out = await api<{ access_token: string; user: AuthUser }>("/auth/register", {
     method: "POST",

@@ -223,3 +223,56 @@ def update_captcha_setting(
 
     cs.save(db, feature, body.enabled, user, rate_limit.client_ip(request))
     return _captcha_view(db)
+
+
+class LoginMethodIn(BaseModel):
+    enabled: bool
+    mpin: str = Field(min_length=4, max_length=12)
+
+
+def _login_methods_view(db: Session) -> dict:
+    from app import login_methods as lm
+
+    saved = lm.saved(db)
+    history = db.execute(
+        text(
+            """
+            SELECT actor_name, reason, created_at FROM security_audit_log
+            WHERE action = 'login_method_change' AND status = 'success' ORDER BY created_at DESC LIMIT 20
+            """
+        )
+    ).mappings().all()
+    return {
+        "methods": [
+            # `configured` is false while WhatsApp or SMS has no MSG91 widget: the switch is kept but nothing is offered.
+            {"method": k, "label": v, "enabled": saved[k], "configured": lm.configured(k)}
+            for k, v in lm.METHODS.items()
+        ],
+        "history": [row_dict(r) for r in history],
+    }
+
+
+@router.get("/login-methods")
+def login_methods_view(user=Depends(require_super_admin), db: Session = Depends(get_db)):
+    return _login_methods_view(db)
+
+
+@router.put("/login-methods/{method}")
+def update_login_method(
+    method: Literal["email_otp", "whatsapp_otp", "sms_otp", "password"],
+    body: LoginMethodIn,
+    request: Request,
+    user=Depends(require_super_admin),
+    db: Session = Depends(get_db),
+):
+    """Turn one customer and pujari sign-in method on or off. Needs the Super Admin MPIN; audited."""
+    from app import login_methods as lm
+
+    sa.check_mpin(db, user, body.mpin, "login_method_change")
+    try:
+        lm.save(db, method, body.enabled, user, rate_limit.client_ip(request))
+    except lm.LoginMethodsError as e:
+        raise HTTPException(400, str(e)) from None
+    sa.clear_mpin_failures(db, str(user["id"]))
+    db.commit()
+    return _login_methods_view(db)
