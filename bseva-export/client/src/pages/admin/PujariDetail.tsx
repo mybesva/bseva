@@ -28,6 +28,7 @@ import { formatDisplayDateTime } from "@/lib/formatDate";
 import { notifyBadgesChanged } from "@/components/NotificationBell";
 import { useAdminCan } from "@/hooks/useAdminPermissions";
 import PayoutDetailsVerification from "@/components/admin/PayoutDetailsVerification";
+import { ReferralsPanel, type ReferralDetails } from "@/components/admin/Referrals";
 
 const DOC_LABELS: Record<string, string> = {
   identity: "Aadhaar (Required)",
@@ -153,6 +154,8 @@ export default function PujariDetailPage({ headView = false }: { headView?: bool
   const [documents, setDocuments] = useState<any[]>([]);
   const [history, setHistory] = useState<any[]>([]);
   const [referralCode, setReferralCode] = useState<string | null>(null);
+  const [referrals, setReferrals] = useState<ReferralDetails | null>(null);
+  const [highlightReferrals, setHighlightReferrals] = useState(false);
   const [saving, setSaving] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [verifyLevel, setVerifyLevel] = useState(2);
@@ -173,12 +176,14 @@ export default function PujariDetailPage({ headView = false }: { headView?: bool
         documents: any[];
         verification_history: any[];
         referral_code: string | null;
+        referrals?: ReferralDetails;
       }>(`${apiBase}/${id}`);
       setProfile(data.profile);
       setDraft({ ...data.profile });
       setDocuments(data.documents || []);
       setHistory(data.verification_history || []);
       setReferralCode(data.referral_code);
+      setReferrals(data.referrals ?? null);
       setVerifyLevel(Number(data.profile?.approved_level || data.profile?.requested_level || 2));
       setRejectionReason(data.profile?.rejection_reason || "");
       try {
@@ -210,6 +215,16 @@ export default function PujariDetailPage({ headView = false }: { headView?: bool
       document.getElementById("pujari-services")?.scrollIntoView({ behavior: "smooth", block: "start" });
     }
   }, [serviceOffers, loading]);
+
+  // Opened from a "N referred" chip: bring the Referrals section into view and flash it once.
+  useEffect(() => {
+    if (typeof window === "undefined" || loading || !referrals) return;
+    if (window.location.hash !== "#referrals") return;
+    document.getElementById("pujari-referrals")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    setHighlightReferrals(true);
+    const timer = window.setTimeout(() => setHighlightReferrals(false), 2000);
+    return () => window.clearTimeout(timer);
+  }, [loading, referrals]);
 
   function setField(key: string, value: unknown) {
     setDraft((prev: any) => ({ ...prev, [key]: value }));
@@ -433,6 +448,15 @@ export default function PujariDetailPage({ headView = false }: { headView?: bool
       </div>
 
       <div className="space-y-6">
+        {!headView && referrals ? (
+          <ReferralsPanel
+            id="pujari-referrals"
+            data={referrals}
+            kind="pujari"
+            profilePath={(pid) => `${listPath}/${pid}`}
+            highlight={highlightReferrals}
+          />
+        ) : null}
         <Card id="pujari-services">
           <CardHeader>
             <CardTitle className="text-base">{headView ? "Services" : "Admin Verified Services"}</CardTitle>

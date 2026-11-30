@@ -67,44 +67,28 @@ class SettlementOverrideIn(BaseModel):
 @router.get("/bookings/{booking_id}")
 def get_booking(booking_id: str, user=Depends(current_user), db: Session = Depends(get_db)):
     ensure_booking_access(db, user, booking_id, "view")
-    row = None
-    # UUID id
-    try:
-        row = db.execute(
-            text(
-                """
-                SELECT b.*, cu.name AS customer_name, cu.phone AS customer_phone, cu.email AS customer_email,
-                       pu.name AS pujari_name, pu.phone AS pujari_phone, s.name AS service_name,
-                       s.slug AS service_slug, s.duration_minutes
-                FROM bookings b
-                JOIN users cu ON cu.id = b.customer_id
-                LEFT JOIN users pu ON pu.id = b.pujari_id
-                JOIN services s ON s.id = b.service_id
-                WHERE b.id = CAST(:id AS uuid)
-                  AND COALESCE(b.booking_kind, 'puja') = 'puja'
-                """
-            ),
-            {"id": booking_id},
-        ).mappings().first()
-    except Exception:
-        row = None
-    if not row:
-        row = db.execute(
-            text(
-                """
-                SELECT b.*, cu.name AS customer_name, cu.phone AS customer_phone, cu.email AS customer_email,
-                       pu.name AS pujari_name, pu.phone AS pujari_phone, s.name AS service_name,
-                       s.slug AS service_slug, s.duration_minutes
-                FROM bookings b
-                JOIN users cu ON cu.id = b.customer_id
-                LEFT JOIN users pu ON pu.id = b.pujari_id
-                JOIN services s ON s.id = b.service_id
-                WHERE b.booking_number = :num
-                  AND COALESCE(b.booking_kind, 'puja') = 'puja'
-                """
-            ),
-            {"num": booking_id},
-        ).mappings().first()
+    from app.booking_access import is_uuid
+
+    # Accepts the UUID or the booking number. Pick the column in Python: casting a booking number to uuid
+    # raises in Postgres and aborts the transaction, which used to turn this lookup into a 500.
+    ref = str(booking_id or "").strip()
+    where = "b.id = CAST(:ref AS uuid)" if is_uuid(ref) else "b.booking_number = :ref"
+    row = db.execute(
+        text(
+            f"""
+            SELECT b.*, cu.name AS customer_name, cu.phone AS customer_phone, cu.email AS customer_email,
+                   pu.name AS pujari_name, pu.phone AS pujari_phone, s.name AS service_name,
+                   s.slug AS service_slug, s.duration_minutes
+            FROM bookings b
+            JOIN users cu ON cu.id = b.customer_id
+            LEFT JOIN users pu ON pu.id = b.pujari_id
+            JOIN services s ON s.id = b.service_id
+            WHERE {where}
+              AND COALESCE(b.booking_kind, 'puja') = 'puja'
+            """
+        ),
+        {"ref": ref},
+    ).mappings().first()
     if not row:
         raise HTTPException(404, "Booking not found")
     try:
@@ -136,6 +120,16 @@ def get_booking(booking_id: str, user=Depends(current_user), db: Session = Depen
     except Exception:
         db.rollback()
         data["my_rating"] = None
+    if user.get("role") in ("admin", "super_admin"):
+        from app.booking_attention import assign_block_reason, is_date_passed
+
+        # Same rule the assign endpoint enforces, so admin screens hide the picker instead of failing on submit.
+        reason = assign_block_reason(row["status"], row.get("needs_reassignment"), row.get("booking_date"))
+        data["can_assign"] = reason is None
+        data["assign_block_reason"] = reason
+        data["date_passed"] = is_date_passed(
+            row["status"], row.get("pujari_id"), row.get("needs_reassignment"), row.get("booking_date")
+        )
     return data
 
 
@@ -1597,4 +1591,5 @@ def public_config(db: Session = Depends(get_db)):
         "email_delivery": {"configured": bool(smtp_status().get("configured"))},
         # Which forms show the self-hosted CAPTCHA (web and the mobile apps).
         **__import__("app.captcha_settings", fromlist=["public_flags"]).public_flags(db),
+        **__import__("app.login_methods", fromlist=["public_flags"]).public_flags(db),
     }

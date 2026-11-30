@@ -9,6 +9,7 @@ export const ADMIN_BOOKING_STATUS_FILTERS = [
   { id: "completed", label: "Completed" },
   { id: "cancelled", label: "Cancelled" },
   { id: "rejected", label: "Rejected" },
+  { id: "awaiting_payment", label: "Awaiting Payment" },
   { id: "needs_reassignment", label: "Needs Reassignment" },
   { id: "waiting_pujari", label: "Waiting for Pujari Response" },
   { id: "needs_assignment", label: "Needs Pujari Assignment" },
@@ -22,9 +23,42 @@ export function adminBookingDisplayStatus(booking: {
   status: string;
   pujari_id?: string | null;
   has_open_offer?: boolean;
+  /** From the admin API: the puja day is over and no pujari confirmed it. */
+  date_passed?: boolean | null;
 }): string {
+  if (booking.date_passed) return "date_passed";
   const pending = booking.status === "pending" || booking.status === "pending_acceptance";
   return pending && !booking.pujari_id && booking.has_open_offer === false ? "no_pujari_assigned" : booking.status;
+}
+
+type AssignableBooking = {
+  status: string;
+  pujari_id?: string | null;
+  needs_reassignment?: boolean | null;
+  /** From the admin booking list: the backend's rule, which also checks the puja date. */
+  can_assign?: boolean | null;
+  needs_attention?: boolean | null;
+};
+
+const ASSIGNABLE_STATUSES = ["pending", "pending_acceptance", "confirmed"];
+
+/** Whether an admin may (re)assign a pujari. Cancelled, completed, in-progress, unpaid and past bookings may not. */
+export function adminBookingCanAssign(booking: AssignableBooking): boolean {
+  if (typeof booking.can_assign === "boolean") return booking.can_assign;
+  // Older API without the flag: same status rule, minus the date check the server still enforces.
+  return (
+    ASSIGNABLE_STATUSES.includes(booking.status) ||
+    (booking.status === "rejected" && Boolean(booking.needs_reassignment))
+  );
+}
+
+/** An assignable booking that still needs an admin: no pujari yet, or the pujari dropped out. */
+export function adminBookingNeedsAttention(booking: AssignableBooking): boolean {
+  if (typeof booking.needs_attention === "boolean") return booking.needs_attention;
+  return (
+    adminBookingCanAssign(booking) &&
+    (!booking.pujari_id || Boolean(booking.needs_reassignment) || booking.status === "rejected")
+  );
 }
 
 export const ADMIN_ASSIGNMENT_FILTERS = [

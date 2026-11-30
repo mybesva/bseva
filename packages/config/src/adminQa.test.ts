@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  adminBookingCanAssign,
+  adminBookingDisplayStatus,
+  adminBookingNeedsAttention,
   chipSelectionValue,
   filterPujariRoles,
   filterServiceCategories,
@@ -75,5 +78,43 @@ describe("filterServiceCategories", () => {
 describe("matchesServiceSearch", () => {
   it("matches aliases", () => {
     expect(matchesServiceSearch({ name: "Puja", search_aliases: ["Ganapati"] }, "ganapati")).toBe(true);
+  });
+});
+
+describe("adminBookingCanAssign", () => {
+  it("trusts the server flag when present", () => {
+    expect(adminBookingCanAssign({ status: "pending", can_assign: false })).toBe(false);
+    expect(adminBookingCanAssign({ status: "confirmed", can_assign: true })).toBe(true);
+  });
+  it("never offers assignment on closed or unpaid bookings", () => {
+    for (const status of ["cancelled", "completed", "in_progress", "awaiting_payment"]) {
+      expect(adminBookingCanAssign({ status })).toBe(false);
+    }
+    expect(adminBookingCanAssign({ status: "rejected", needs_reassignment: false })).toBe(false);
+  });
+  it("allows live bookings and flagged rejections", () => {
+    for (const status of ["pending", "pending_acceptance", "confirmed"]) {
+      expect(adminBookingCanAssign({ status })).toBe(true);
+    }
+    expect(adminBookingCanAssign({ status: "rejected", needs_reassignment: true })).toBe(true);
+  });
+});
+
+describe("adminBookingNeedsAttention", () => {
+  it("does not flag a cancelled booking without a pujari", () => {
+    expect(adminBookingNeedsAttention({ status: "cancelled", pujari_id: null })).toBe(false);
+    expect(adminBookingNeedsAttention({ status: "awaiting_payment", pujari_id: null })).toBe(false);
+  });
+  it("flags an assignable booking with no pujari", () => {
+    expect(adminBookingNeedsAttention({ status: "pending_acceptance", pujari_id: null })).toBe(true);
+    expect(adminBookingNeedsAttention({ status: "confirmed", pujari_id: "p1" })).toBe(false);
+  });
+});
+
+describe("adminBookingDisplayStatus", () => {
+  it("shows Date Passed instead of No Pujari Assigned once the puja day is over", () => {
+    expect(adminBookingDisplayStatus({ status: "pending_acceptance", pujari_id: null, has_open_offer: false, date_passed: true })).toBe("date_passed");
+    expect(adminBookingDisplayStatus({ status: "pending_acceptance", pujari_id: null, has_open_offer: false })).toBe("no_pujari_assigned");
+    expect(adminBookingDisplayStatus({ status: "cancelled", date_passed: false })).toBe("cancelled");
   });
 });

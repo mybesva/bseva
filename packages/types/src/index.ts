@@ -233,6 +233,11 @@ export type Booking = {
   eligible_pujari_found?: boolean;
   admin_assignment_required?: boolean;
   assignment_status?: "assigned" | "offers_sent" | "admin_assignment_required" | string;
+  /** Admin responses only: whether a pujari may be (re)assigned, and why not when false. */
+  can_assign?: boolean;
+  needs_attention?: boolean;
+  assign_block_reason?: string | null;
+  date_passed?: boolean;
   offers_sent?: number;
   meeting_link_visible?: boolean;
   meeting_reveal_note?: string | null;

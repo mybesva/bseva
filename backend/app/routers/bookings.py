@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app import rate_limit
 from app.audit import write_audit
-from app.booking_attention import BOOKING_QUEUES, mark_open_offers
+from app.booking_attention import ASSIGNABLE_SQL, BOOKING_QUEUES, DATE_PASSED_SQL, NEEDS_ATTENTION_SQL, mark_open_offers
 from app.db import get_db
 from app.deps import current_user, require_roles
 from app.rbac import ensure_admin_permission, ensure_booking_access, has_permission, is_admin_like, is_super_admin
@@ -1293,13 +1293,7 @@ def admin_booking_filters(
     if st in BOOKING_QUEUES:
         extra += f" AND {BOOKING_QUEUES[st]} "
     elif st == "needs_reassignment":
-        extra += """
-          AND (
-            COALESCE(b.needs_reassignment, FALSE) = TRUE
-            OR b.status = 'rejected'
-            OR b.pujari_id IS NULL
-          )
-        """
+        extra += f" AND {NEEDS_ATTENTION_SQL} "
     elif st in {
         "pending",
         "pending_acceptance",
@@ -1308,13 +1302,15 @@ def admin_booking_filters(
         "completed",
         "cancelled",
         "rejected",
+        "awaiting_payment",
     }:
         extra += " AND b.status = :status "
         params["status"] = st
 
     assign = (assignment or "").strip().lower()
     if assign in ("unassigned", "needs_assignment"):
-        extra += " AND b.pujari_id IS NULL "
+        # Only bookings a pujari can still be assigned to; cancelled, unpaid and past ones need no one.
+        extra += f" AND b.pujari_id IS NULL AND {ASSIGNABLE_SQL} "
     elif assign == "assigned":
         extra += " AND b.pujari_id IS NOT NULL "
 
@@ -1406,15 +1402,17 @@ def list_bookings(
             text(
                 f"""
                 SELECT b.*, cu.name AS customer_name, pu.name AS pujari_name, s.name AS service_name,
-                       s.duration_minutes, cu.email AS customer_email
+                       s.duration_minutes, cu.email AS customer_email,
+                       cu.public_id AS customer_public_id, pu.public_id AS pujari_public_id,
+                       {ASSIGNABLE_SQL} AS can_assign, {NEEDS_ATTENTION_SQL} AS needs_attention,
+                       {DATE_PASSED_SQL} AS date_passed
                 FROM bookings b
                 JOIN users cu ON cu.id = b.customer_id
                 LEFT JOIN users pu ON pu.id = b.pujari_id
                 JOIN services s ON s.id = b.service_id
                 WHERE 1=1 {extra}
                 ORDER BY
-                  CASE WHEN COALESCE(b.needs_reassignment, FALSE) OR b.pujari_id IS NULL THEN 0 ELSE 1 END,
-                  CASE WHEN b.status = 'rejected' THEN 0 ELSE 1 END,
+                  CASE WHEN {NEEDS_ATTENTION_SQL} THEN 0 ELSE 1 END,
                   b.created_at DESC
                 LIMIT :lim OFFSET :off
                 """

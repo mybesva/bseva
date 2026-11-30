@@ -1,5 +1,5 @@
 import { formatDisplayDate } from "@bseva/locales";
-import { displayTokenLabel, rupees } from "@bseva/config";
+import { adminBookingCanAssign, adminBookingDisplayStatus, displayTokenLabel, rupees } from "@bseva/config";
 import type { AssignablePujari } from "@bseva/config";
 import type { Booking } from "@bseva/types";
 import { useLocalSearchParams } from "expo-router";
@@ -20,10 +20,12 @@ export default function AdminBookingDetail() {
   const { can } = useAdmin();
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["booking", id], queryFn: () => apiClient.getBooking(id), enabled: !!id });
+  // Cancelled, completed, in-progress, unpaid and past bookings cannot take a pujari: don't offer the picker.
+  const canAssign = q.data ? adminBookingCanAssign(q.data as Booking) : false;
   const available = useQuery({
     queryKey: ["available-pujaris", id],
     queryFn: () => apiClient.api<AvailablePujarisResponse>(`/admin/bookings/${id}/available-pujaris`),
-    enabled: !!id && can("manage_bookings"),
+    enabled: !!id && can("manage_bookings") && canAssign,
   });
   const [selected, setSelected] = useState<AssignablePujari | null>(null);
   const [force, setForce] = useState(false);
@@ -90,7 +92,7 @@ export default function AdminBookingDetail() {
         <Card>
           <PujaTitle name={b.service_name} variant="h2" />
           <View style={{ alignSelf: "flex-start", marginTop: 4 }}>
-            <StatusBadge status={b.status} />
+            <StatusBadge status={adminBookingDisplayStatus(b)} />
           </View>
           <AppText>Customer: {b.customer_name}</AppText>
           <AppText>Pujari: {b.pujari_name ? (["pending", "pending_acceptance"].includes(String(b.status)) ? `${b.pujari_name} (awaiting acceptance)` : b.pujari_name) : "Unassigned"}</AppText>
@@ -104,25 +106,33 @@ export default function AdminBookingDetail() {
         {can("manage_bookings") ? (
           <>
             <AppText variant="h3">{t("admin.assign")}</AppText>
-            <AssignPujariPicker
-              data={available.data}
-              loading={available.isLoading}
-              selectedId={selected?.id ?? null}
-              onSelect={(p) => {
-                setSelected(p);
-                setError(null);
-              }}
-            />
-            {available.error ? (
-              <ErrorBanner message={available.error instanceof Error ? available.error.message : "Could not load pujaris"} />
-            ) : null}
-            <PrimaryButton title={force ? "Force Assign ON" : "Force Assign OFF"} variant="ghost" onPress={() => setForce((v) => !v)} />
-            <PrimaryButton
-              title={selected ? `${t("admin.assign")}: ${selected.name || "pujari"}` : t("admin.assign")}
-              loading={busy}
-              disabled={!selected}
-              onPress={requestAssign}
-            />
+            {canAssign ? (
+              <>
+                <AssignPujariPicker
+                  data={available.data}
+                  loading={available.isLoading}
+                  selectedId={selected?.id ?? null}
+                  onSelect={(p) => {
+                    setSelected(p);
+                    setError(null);
+                  }}
+                />
+                {available.error ? (
+                  <ErrorBanner message={available.error instanceof Error ? available.error.message : "Could not load pujaris"} />
+                ) : null}
+                <PrimaryButton title={force ? "Force Assign ON" : "Force Assign OFF"} variant="ghost" onPress={() => setForce((v) => !v)} />
+                <PrimaryButton
+                  title={selected ? `${t("admin.assign")}: ${selected.name || "pujari"}` : t("admin.assign")}
+                  loading={busy}
+                  disabled={!selected}
+                  onPress={requestAssign}
+                />
+              </>
+            ) : (
+              <Card>
+                <AppText variant="small">{b.assign_block_reason || "A pujari cannot be assigned to this booking."}</AppText>
+              </Card>
+            )}
             <PrimaryButton
               title="No-show penalty"
               variant="outline"

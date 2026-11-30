@@ -1,4 +1,10 @@
-import { adminBookingDisplayStatus, assignmentEligibilityLead, displayTokenLabel } from "@bseva/config";
+import {
+  adminBookingCanAssign,
+  adminBookingDisplayStatus,
+  adminBookingNeedsAttention,
+  assignmentEligibilityLead,
+  displayTokenLabel,
+} from "@bseva/config";
 import { useEffect, useState } from "react";
 import { useLocation, useSearch } from "wouter";
 import AdminLayout from "@/components/AdminLayout";
@@ -37,6 +43,7 @@ import {
   parsePage,
   parsePageSize,
 } from "@/components/AdminPager";
+import { PersonCell } from "@/components/admin/PersonCell";
 
 type AvailablePujari = {
   id: string;
@@ -294,6 +301,7 @@ export default function VirtualPuja() {
               <SelectItem value="completed">Completed</SelectItem>
               <SelectItem value="cancelled">Cancelled</SelectItem>
               <SelectItem value="rejected">Rejected</SelectItem>
+              <SelectItem value="awaiting_payment">Awaiting Payment</SelectItem>
               <SelectItem value="needs_reassignment">Needs Reassignment</SelectItem>
               <SelectItem value="waiting_pujari">Waiting for Pujari Response</SelectItem>
               <SelectItem value="needs_assignment">Needs Pujari Assignment</SelectItem>
@@ -400,8 +408,8 @@ export default function VirtualPuja() {
         </TableHeader>
         <TableBody>
           {rows.map((b) => {
-            const needsAttention =
-              Boolean(b.needs_reassignment) || b.status === "rejected" || !b.pujari_id;
+            const canAssign = adminBookingCanAssign(b);
+            const needsAttention = adminBookingNeedsAttention(b);
             const canPenalise = ["confirmed", "in_progress", "completed", "cancelled"].includes(b.status);
             const shownStatus = adminBookingDisplayStatus(b);
             const noPujari = shownStatus === "no_pujari_assigned";
@@ -409,11 +417,10 @@ export default function VirtualPuja() {
               <TableRow key={b.id} className={cn(needsAttention &&"bg-red-50 hover:bg-red-100/70")}>
                 <TableCell>{b.booking_number}</TableCell>
                 <TableCell>{b.service_name ? <PujaTitle name={b.service_name} as="span" /> : "—"}</TableCell>
-                <TableCell>
-                  <div>
-                    <div>{b.customer_name}</div>
-                    <div className="text-xs text-muted-foreground">{b.customer_email || ""}</div>
-                  </div>
+                <TableCell className="max-w-[12rem]">
+                  <PersonCell name={b.customer_name} publicId={b.customer_public_id}>
+                    {b.customer_email ? <div className="truncate text-xs text-muted-foreground">{b.customer_email}</div> : null}
+                  </PersonCell>
                 </TableCell>
                 <TableCell className="text-sm">
                   {(b.customer_country || "—") + " · " + (b.customer_timezone || "—")}
@@ -424,7 +431,9 @@ export default function VirtualPuja() {
                 <TableCell className="text-sm whitespace-nowrap">
                   {b.schedule_display?.india_local || `${formatDisplayDate(b.booking_date)} ${b.start_time} IST`}
                 </TableCell>
-                <TableCell>{b.pujari_name || "—"}</TableCell>
+                <TableCell className="max-w-[10rem]">
+                  <PersonCell name={b.pujari_name} publicId={b.pujari_public_id} />
+                </TableCell>
                 <TableCell>
                   <div>{rupees(b.total_paise)}</div>
                   <div className="text-xs text-muted-foreground">{b.payment_status || ""}</div>
@@ -432,10 +441,10 @@ export default function VirtualPuja() {
                 <TableCell>
                   <div className="flex flex-col items-start gap-1">
                     <Badge variant={noPujari ? "destructive" : statusVariant(b.status)}>{displayTokenLabel(shownStatus)}</Badge>
-                    {!b.pujari_id && !noPujari && (
+                    {canAssign && !b.pujari_id && !noPujari && (
                       <span className="text-xs font-medium text-red-700">Assign pujari</span>
                     )}
-                    {b.pujari_id && b.needs_reassignment && (
+                    {canAssign && b.pujari_id && b.needs_reassignment && (
                       <span className="text-xs font-medium text-red-700">Needs reassignment</span>
                     )}
                     {b.rejection_reason && (
@@ -445,7 +454,7 @@ export default function VirtualPuja() {
                 </TableCell>
                 <TableCell>
                   <div className="flex gap-2 justify-end">
-                    {canManage && (
+                    {canManage && canAssign && (
                     <Button
                       size="sm"
                       variant={needsAttention ? "default" : "outline"}
