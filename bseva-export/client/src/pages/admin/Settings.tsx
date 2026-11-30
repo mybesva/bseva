@@ -899,7 +899,7 @@ export default function Settings() {
           ...SETTING_GROUPS.map((group) => ({ id: `settings-${group.id}`, title: group.title })),
           { id: "settings-cancellation", title: "Cancellation" },
           { id: "settings-pujari-roles", title: "Pujari Roles" },
-          ...(isSuper ? [{ id: "settings-login-methods", title: "Sign-in Methods" }, { id: "settings-captcha", title: "CAPTCHA" }] : []),
+          ...(isSuper ? [{ id: "settings-login-methods", title: "Verification Codes" }, { id: "settings-captcha", title: "CAPTCHA" }] : []),
         ].map((item) => (
           <Button
             key={item.id}

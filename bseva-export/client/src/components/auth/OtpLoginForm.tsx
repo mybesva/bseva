@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { MessageCircle, Mail, Smartphone } from "lucide-react";
+import { MessageCircle, Mail } from "lucide-react";
 import { errorKeyForCode } from "@bseva/locales";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -9,7 +9,7 @@ import {
   loginWithEmailOtp,
   loginWithPhoneOtp,
   requestEmailLoginOtp,
-  requestPhoneLoginOtp,
+  requestPhoneOtp,
   type AuthUser,
   type OtpLoginChannel,
 } from "@/lib/api";
@@ -18,8 +18,8 @@ import { useI18n } from "@/i18n/I18nProvider";
 const RESEND_SECONDS = 60;
 
 /**
- * Two-step code sign-in: email (existing email OTP) or the registered mobile on WhatsApp / SMS (MSG91 widget, sent
- * by the server). The server answers the same whether or not the contact has an account.
+ * Two-step code sign-in: email, or the registered mobile on WhatsApp through the MSG91 OTP widget (sent by the
+ * server). The server answers the same whether or not the contact has an account.
  */
 export default function OtpLoginForm({
   channel,
@@ -66,7 +66,7 @@ export default function OtpLoginForm({
         const out = await requestEmailLoginOtp(contact.trim());
         toast.success(out.message || t("auth.otpSent"));
       } else {
-        const out = await requestPhoneLoginOtp(contact.trim(), channel, portal);
+        const out = await requestPhoneOtp(contact.trim(), "login", portal ? { portal } : {});
         setRequestToken(out.request_token);
         toast.success(out.message || t("auth.otpSent"));
       }
@@ -97,7 +97,7 @@ export default function OtpLoginForm({
     }
   }
 
-  const Icon = channel === "whatsapp" ? MessageCircle : channel === "sms" ? Smartphone : Mail;
+  const Icon = isEmail ? Mail : MessageCircle;
   return (
     <form className="space-y-4" onSubmit={verify} autoComplete="off">
       <div className="space-y-2">
