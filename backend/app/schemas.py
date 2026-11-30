@@ -148,6 +148,18 @@ class OtpVerifyIn(BaseModel):
     purpose: Literal["register", "login", "verify"] = "register"
 
 
+class PhoneOtpRequestIn(BaseModel):
+    """Sign-in code on WhatsApp or SMS (MSG91 OTP widget) for a customer or pujari's registered mobile."""
+    phone: str = Field(max_length=20)
+    channel: Literal["whatsapp", "sms"]
+    portal: Optional[Literal["customer", "pujari"]] = None
+
+
+class PhoneOtpVerifyIn(BaseModel):
+    request_token: str = Field(max_length=2048)
+    code: str = Field(min_length=4, max_length=8)
+
+
 class TokenOut(BaseModel):
     access_token: str
     token_type: str = "bearer"

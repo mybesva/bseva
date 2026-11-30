@@ -21,6 +21,14 @@ export type PublicConfig = {
     customer_login: boolean;
     pujari_login: boolean;
   };
+  /** Customer and pujari sign-in methods offered right now (Super Admin switches; WhatsApp and SMS also need their
+   *  MSG91 widget configured). Admin sign-in always uses the password. Missing = older API: password only. */
+  login_methods?: {
+    email_otp: boolean;
+    whatsapp_otp: boolean;
+    sms_otp: boolean;
+    password: boolean;
+  };
   customer_cancel_fee_over_48h_percent?: number;
   customer_cancel_fee_24_48h_percent?: number;
   customer_cancel_fee_under_24h_percent?: number;
