@@ -30,6 +30,8 @@ class RegisterIn(BaseModel):
     phone: str = Field(min_length=10, max_length=15)
     password: str = Field(min_length=8, max_length=128)
     otp: str = Field(min_length=4, max_length=8)
+    # Set when the code came on WhatsApp through the MSG91 widget (request_token from /auth/phone-otp/request).
+    phone_otp_token: Optional[str] = Field(default=None, max_length=2048)
     location: Optional[str] = None
     latitude: Optional[float] = None
     longitude: Optional[float] = None
@@ -149,10 +151,13 @@ class OtpVerifyIn(BaseModel):
 
 
 class PhoneOtpRequestIn(BaseModel):
-    """Sign-in code on WhatsApp or SMS (MSG91 OTP widget) for a customer or pujari's registered mobile."""
+    """WhatsApp code from the MSG91 OTP widget: to sign in (registered mobile) or to register (the new mobile)."""
     phone: str = Field(max_length=20)
-    channel: Literal["whatsapp", "sms"]
+    purpose: Literal["login", "register"] = "login"
     portal: Optional[Literal["customer", "pujari"]] = None
+    account_type: Optional[Literal["customer", "pujari"]] = None
+    captcha_id: Optional[str] = Field(default=None, max_length=128)
+    captcha_answer: Optional[str] = Field(default=None, max_length=16)
 
 
 class PhoneOtpVerifyIn(BaseModel):

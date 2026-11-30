@@ -6,18 +6,23 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
 import { api } from "@/lib/api";
+import { cn } from "@/lib/utils";
 
-type Method = "email_otp" | "whatsapp_otp" | "sms_otp" | "password";
-type MethodRow = { method: Method; label: string; enabled: boolean; configured: boolean };
-type View = { methods: MethodRow[]; history: { actor_name: string; reason: string; created_at: string }[] };
+type Channel = "email" | "whatsapp" | "sms" | "widget";
+type ChannelRow = { channel: Channel; label: string; selectable: boolean; configured: boolean };
+type View = {
+  selected: Channel;
+  effective: Channel;
+  channels: ChannelRow[];
+  history: { actor_name: string; reason: string; created_at: string }[];
+};
 
-const HINTS: Record<Method, string> = {
-  email_otp: "A code sent to the account's email.",
-  whatsapp_otp: "A code on WhatsApp to the registered mobile (MSG91 OTP widget).",
-  sms_otp: "A code by SMS to the registered mobile (MSG91 OTP widget).",
-  password: "Email or phone with the account password.",
+const HINTS: Record<Channel, string> = {
+  email: "A 6-digit code to the email address.",
+  whatsapp: "A code on WhatsApp from B-Seva's own number.",
+  sms: "A code by SMS to the mobile number.",
+  widget: "A code on WhatsApp through the MSG91 OTP widget (sent from MSG91's \"Verify\" number).",
 };
 
 function when(iso: string) {
@@ -25,29 +30,25 @@ function when(iso: string) {
 }
 
 /**
- * Super Admin only: which sign-in methods customers and pujaris get. Every change asks for the Super Admin MPIN
- * and is recorded in the security audit log. Admin sign-in is not affected.
+ * Super Admin only: the one channel that sends registration and sign-in codes to customers and pujaris.
+ * Changing it asks for the MPIN and is recorded in the security audit log. Password sign-in is always available.
  */
 export default function LoginMethodsCard() {
   const [view, setView] = useState<View | null>(null);
-  const [pending, setPending] = useState<{ row: MethodRow; enabled: boolean } | null>(null);
+  const [pending, setPending] = useState<ChannelRow | null>(null);
   const [mpin, setMpin] = useState("");
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    api<View>("/admin/security/login-methods")
+    api<View>("/admin/security/otp-channel")
       .then(setView)
-      .catch((e: Error) => toast.error(e.message || "Couldn't load sign-in methods"));
+      .catch((e: Error) => toast.error(e.message || "Couldn't load the verification code setting"));
   }, []);
 
-  function ask(row: MethodRow, enabled: boolean) {
-    const othersOn = (view?.methods || []).some((m) => m.method !== row.method && m.enabled);
-    if (!enabled && !othersOn) {
-      toast.error("Keep at least one sign-in method on.");
-      return;
-    }
+  function choose(row: ChannelRow) {
+    if (!row.selectable || row.channel === view?.selected) return;
     setMpin("");
-    setPending({ row, enabled });
+    setPending(row);
   }
 
   async function confirm(e: React.FormEvent) {
@@ -55,12 +56,12 @@ export default function LoginMethodsCard() {
     if (!pending) return;
     setSaving(true);
     try {
-      const next = await api<View>(`/admin/security/login-methods/${pending.row.method}`, {
+      const next = await api<View>("/admin/security/otp-channel", {
         method: "PUT",
-        body: JSON.stringify({ enabled: pending.enabled, mpin }),
+        body: JSON.stringify({ channel: pending.channel, mpin }),
       });
       setView(next);
-      toast.success(`${pending.row.label} turned ${pending.enabled ? "on" : "off"}.`);
+      toast.success(`Codes now go by ${pending.label}.`);
       setPending(null);
     } catch (err: any) {
       toast.error(err.message || "Couldn't save the change");
@@ -73,34 +74,62 @@ export default function LoginMethodsCard() {
   return (
     <Card id="settings-login-methods" className="scroll-mt-24">
       <CardHeader>
-        <CardTitle className="">Sign-in Methods</CardTitle>
+        <CardTitle className="">Verification Codes</CardTitle>
         <p className="text-sm text-muted-foreground">
-          Choose how customers and pujaris can sign in. Each change needs your MPIN. Admins always sign in with their
-          password.
+          Choose where customers and pujaris get their registration and sign-in codes. Password sign-in is always
+          available. Changing this needs your MPIN.
         </p>
       </CardHeader>
       <CardContent className="space-y-3">
         {!view ? <p className="text-sm text-muted-foreground">Loading…</p> : null}
-        {view?.methods.map((row) => (
-          <div key={row.method} className="flex items-start justify-between gap-4 rounded-lg border p-3">
-            <div className="min-w-0">
-              <p className="font-medium">{row.label}</p>
-              <p className="text-sm text-muted-foreground">{HINTS[row.method]}</p>
-              {row.enabled && !row.configured ? (
-                <p className="mt-1 flex items-center gap-1 text-xs text-amber-700 dark:text-amber-300">
-                  <TriangleAlert className="h-3.5 w-3.5" aria-hidden="true" />
-                  On, but not offered yet: its MSG91 widget isn't configured on the server.
-                </p>
-              ) : null}
-            </div>
-            <Switch
-              checked={row.enabled}
-              onCheckedChange={(on) => ask(row, on)}
-              disabled={saving}
-              aria-label={`${row.label} sign-in`}
-            />
-          </div>
-        ))}
+        <div role="radiogroup" aria-label="Verification code channel" className="space-y-3">
+          {view?.channels.map((row) => {
+            const selected = view.selected === row.channel;
+            return (
+              <button
+                key={row.channel}
+                type="button"
+                role="radio"
+                aria-checked={selected}
+                aria-disabled={!row.selectable}
+                onClick={() => choose(row)}
+                disabled={saving}
+                className={cn(
+                  "flex w-full items-start gap-3 rounded-lg border p-3 text-left transition-colors",
+                  selected && "border-primary ring-1 ring-primary",
+                  row.selectable ? "hover:bg-muted/50" : "cursor-not-allowed opacity-60",
+                )}
+              >
+                <span
+                  className={cn(
+                    "mt-1 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border",
+                    selected ? "border-primary" : "border-muted-foreground/50",
+                  )}
+                  aria-hidden="true"
+                >
+                  {selected ? <span className="h-2 w-2 rounded-full bg-primary" /> : null}
+                </span>
+                <span className="min-w-0">
+                  <span className="flex flex-wrap items-center gap-2 font-medium">
+                    {row.label}
+                    {!row.selectable ? (
+                      <span className="rounded-full border px-2 py-0.5 text-xs font-normal text-muted-foreground">
+                        Coming soon
+                      </span>
+                    ) : null}
+                  </span>
+                  <span className="block text-sm text-muted-foreground">{HINTS[row.channel]}</span>
+                  {selected && !row.configured && row.selectable ? (
+                    <span className="mt-1 flex items-center gap-1 text-xs text-amber-700 dark:text-amber-300">
+                      <TriangleAlert className="h-3.5 w-3.5" aria-hidden="true" />
+                      Chosen, but the widget token isn't set on the server yet, so codes go by email for now.
+                    </span>
+                  ) : null}
+                </span>
+              </button>
+            );
+          })}
+        </div>
         {view?.history.length ? (
           <div className="pt-2">
             <p className="mb-1 text-xs font-medium text-muted-foreground">Recent changes</p>
@@ -118,14 +147,12 @@ export default function LoginMethodsCard() {
       <Dialog open={Boolean(pending)} onOpenChange={(open) => !open && !saving && setPending(null)}>
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
-            <DialogTitle className="">
-              {pending ? `Turn ${pending.enabled ? "on" : "off"} ${pending.row.label}?` : ""}
-            </DialogTitle>
+            <DialogTitle className="">{pending ? `Send codes by ${pending.label}?` : ""}</DialogTitle>
           </DialogHeader>
-          <form id="login-method-mpin" className="space-y-2" onSubmit={confirm}>
-            <Label htmlFor="login-method-mpin-input">Enter your MPIN to confirm</Label>
+          <form id="otp-channel-mpin" className="space-y-2" onSubmit={confirm}>
+            <Label htmlFor="otp-channel-mpin-input">Enter your MPIN to confirm</Label>
             <Input
-              id="login-method-mpin-input"
+              id="otp-channel-mpin-input"
               type="password"
               inputMode="numeric"
               autoComplete="off"
@@ -140,7 +167,7 @@ export default function LoginMethodsCard() {
             <Button type="button" variant="outline" onClick={() => setPending(null)} disabled={saving}>
               Cancel
             </Button>
-            <Button type="submit" form="login-method-mpin" disabled={saving || mpin.length < 4}>
+            <Button type="submit" form="otp-channel-mpin" disabled={saving || mpin.length < 4}>
               <KeyRound className="mr-2 h-4 w-4" aria-hidden="true" />
               {saving ? "Saving…" : "Confirm"}
             </Button>

@@ -43,12 +43,12 @@ logger = logging.getLogger("bseva.auth")
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
-# Customers and pujaris: the roles the Super Admin sign-in method switches apply to (app.login_methods).
+# Customers and pujaris: the accounts that may sign in with a phone code.
 SELF_SERVICE_ROLES = ("customer", "pujari", "head_pujari")
 
 
 def _method_disabled():
-    return coded_http(status.HTTP_403_FORBIDDEN, "LOGIN_METHOD_DISABLED", "This sign-in method is turned off. Choose another one.")
+    return coded_http(status.HTTP_403_FORBIDDEN, "OTP_CHANNEL_DISABLED", "Codes are not being sent this way right now. Use your email instead.")
 
 
 OTP_ATTEMPTS_MESSAGE = "Too many incorrect codes. Please request a new OTP."
@@ -71,6 +71,15 @@ def _verify_registration_otp(db: Session, body: RegisterIn, ip: str = "unknown")
     from app.otp_service import verify_email_otp
 
     _check_otp_verify_ip(db, ip)
+    if body.phone_otp_token:
+        # WhatsApp code from the MSG91 widget (Super Admin chose that channel): it must be for this phone number.
+        if login_methods.effective(db) != "widget":
+            raise _method_disabled()
+        claims = _phone_otp_claims(body.phone_otp_token)
+        phone10 = _check_phone_code(db, ip, claims, body.otp, "register")
+        if phone10 != _phone10(body.phone) or (claims.get("at") and claims.get("at") != body.account_type):
+            _raise_otp_failure(db, ip, {"error": "invalid"}, 400)
+        return
     result = verify_email_otp(
         db,
         email=str(body.email),
@@ -182,8 +191,6 @@ def request_otp(body: OtpRequestIn, request: Request, db: Session = Depends(get_
         {"e": email},
     ).mappings().first()
 
-    if purpose == "login" and not login_methods.allowed(db, "email_otp"):
-        raise _method_disabled()
     if purpose == "login":
         # Always return the same message; only send if a non-blocked user exists
         generic = {
@@ -267,8 +274,6 @@ def login_with_otp(body: OtpVerifyIn, request: Request, db: Session = Depends(ge
     email = str(body.email).strip().lower() if body.email else None
     if not email:
         raise HTTPException(400, "Email is required")
-    if not login_methods.allowed(db, "email_otp"):
-        raise _method_disabled()
     ip = rate_limit.client_ip(request)
     _check_otp_verify_ip(db, ip)
     verified = verify_email_otp(db, email=email, code=body.code, purpose="login", consume=True)
@@ -314,16 +319,17 @@ def _phone_login_user(db: Session, phone10: str, portal: str | None) -> dict | N
     return dict(row) if row else None
 
 
-def _phone_otp_token(channel: str, phone10: str, req_id: str, portal: str | None) -> str:
+def _phone_otp_token(purpose: str, phone10: str, req_id: str, portal: str | None, account_type: str | None) -> str:
     import jwt
     from datetime import timedelta
 
     claims = {
         "aud": PHONE_OTP_AUDIENCE,
-        "ch": channel,
+        "pu": purpose,
         "ph": phone10,
         "rid": req_id,
         "po": portal,
+        "at": account_type,
         "exp": datetime.now(timezone.utc) + timedelta(minutes=PHONE_OTP_MINUTES),
     }
     return jwt.encode(claims, settings.jwt_secret, algorithm=settings.jwt_algorithm)
@@ -335,48 +341,83 @@ def _phone_otp_claims(token: str) -> dict:
     try:
         return jwt.decode(token, settings.jwt_secret, algorithms=[settings.jwt_algorithm], audience=PHONE_OTP_AUDIENCE)
     except jwt.PyJWTError:
-        raise coded_http(status.HTTP_401_UNAUTHORIZED, "LOGIN_EXPIRED", "Your sign-in expired. Please start again.") from None
+        raise coded_http(status.HTTP_401_UNAUTHORIZED, "LOGIN_EXPIRED", "Your code expired. Please request a new one.") from None
+
+
+def _check_phone_code(db: Session, ip: str, claims: dict, code: str, purpose: str) -> str:
+    """Verify a widget code for the number in the signed request token; returns that 10-digit number."""
+    from app import msg91_otp
+
+    if claims.get("pu") != purpose:
+        _raise_otp_failure(db, ip, {}, status.HTTP_401_UNAUTHORIZED)
+    req_id = str(claims.get("rid") or "")
+    if not req_id:
+        # Nothing was sent (no account for this number): the same answer as a wrong code.
+        _raise_otp_failure(db, ip, {}, status.HTTP_401_UNAUTHORIZED)
+    try:
+        msg91_otp.verify_otp(req_id, code.strip())
+    except msg91_otp.Msg91OtpError as e:
+        if e.kind == "invalid_otp":
+            _raise_otp_failure(db, ip, {}, status.HTTP_401_UNAUTHORIZED)
+        if e.kind == "limit":
+            _raise_otp_failure(db, ip, {"error": "too_many_attempts"}, status.HTTP_429_TOO_MANY_REQUESTS)
+        raise coded_http(503, "OTP_VERIFY_FAILED", "We couldn't check the code right now. Please try again.") from None
+    return str(claims.get("ph") or "")
 
 
 @router.post("/phone-otp/request")
 def request_phone_otp(body: PhoneOtpRequestIn, request: Request, db: Session = Depends(get_db)):
-    """Send a sign-in code on WhatsApp or SMS through the channel's MSG91 OTP widget.
+    """Send a code on WhatsApp through the MSG91 OTP widget, when the Super Admin chose that channel.
 
-    The answer is the same whether or not an account uses this number (a code is only sent when one does), so it
-    never reveals who is registered. The request token binds MSG91's request id to this number and channel.
+    purpose=login: the answer is the same whether or not an account uses this number (a code is only sent when a
+    customer or pujari does). purpose=register: the code goes to the number being registered. The request token
+    binds MSG91's request id to this number and purpose.
     """
     from app import msg91_otp
     from app.otp_service import OtpStoreUnavailable, reserve_otp_send
 
-    method = f"{body.channel}_otp"
-    if not login_methods.allowed(db, method):
+    if login_methods.effective(db) != "widget":
         raise _method_disabled()
     phone10 = _phone10(body.phone)
     ip = rate_limit.client_ip(request)
     rate_limit.enforce_otp_request_ip(db, ip, settings.otp_requests_per_ip_per_day)
+    if body.purpose == "register":
+        from app import captcha, captcha_settings
+
+        bucket, _limit, window = rate_limit.OTP_REGISTER_IP_DAY
+        rate_limit.enforce(db, (bucket, int(settings.otp_register_requests_per_ip_per_day), window), ip, fail_closed=True)
+        if captcha_settings.register_required(db, body.account_type):
+            captcha.require(db, body.captcha_id, body.captcha_answer, purpose="register", ip=ip)
     try:
         gate = reserve_otp_send(
-            db, email=f"phone:{phone10}", scope="phone_login", cooldown_seconds=PHONE_OTP_RESEND_SECONDS, ip=ip
+            db, email=f"phone:{phone10}", scope=f"phone_{body.purpose}", cooldown_seconds=PHONE_OTP_RESEND_SECONDS, ip=ip
         )
     except OtpStoreUnavailable:
         raise rate_limit.unavailable() from None
     if not gate.get("allowed"):
         raise _otp_refused(gate.get("reason"), gate.get("retry_after_seconds"))
+    send = True
+    if body.purpose == "login":
+        user = _phone_login_user(db, phone10, body.portal)
+        send = bool(user and not user.get("blocked"))
     req_id = ""
-    user = _phone_login_user(db, phone10, body.portal)
-    if user and not user.get("blocked"):
+    if send:
         try:
-            req_id = msg91_otp.send_otp(body.channel, phone10)
+            req_id = msg91_otp.send_otp(phone10)
         except msg91_otp.Msg91OtpError as e:
             if e.kind == "limit":
                 raise _otp_refused("hourly_limit", None) from None
-            raise coded_http(503, "OTP_SEND_FAILED", "We couldn't send the code right now. Please try another sign-in method.") from None
+            raise coded_http(503, "OTP_SEND_FAILED", "We couldn't send the code right now. Please try again shortly.") from None
     else:
-        logger.info("PHONE_OTP_NO_SEND channel=%s", body.channel)
+        logger.info("PHONE_OTP_NO_SEND purpose=login")
     return {
         "ok": True,
-        "message": "If an account uses this number, a code has been sent.",
-        "request_token": _phone_otp_token(body.channel, phone10, req_id, body.portal),
+        "message": (
+            "If an account uses this number, a code has been sent on WhatsApp."
+            if body.purpose == "login"
+            else "A 6-digit code has been sent on WhatsApp."
+        ),
+        "request_token": _phone_otp_token(body.purpose, phone10, req_id, body.portal, body.account_type),
         "expires_in_minutes": PHONE_OTP_MINUTES,
         "resend_after_seconds": PHONE_OTP_RESEND_SECONDS,
     }
@@ -384,30 +425,13 @@ def request_phone_otp(body: PhoneOtpRequestIn, request: Request, db: Session = D
 
 @router.post("/phone-otp/verify", response_model=TokenOut)
 def verify_phone_otp(body: PhoneOtpVerifyIn, request: Request, db: Session = Depends(get_db)):
-    """Check the code with MSG91, confirm which number it proves, and sign the customer or pujari in."""
-    from app import msg91_otp
-
+    """Sign a customer or pujari in with a WhatsApp code from the MSG91 widget."""
     ip = rate_limit.client_ip(request)
     _check_otp_verify_ip(db, ip)
     claims = _phone_otp_claims(body.request_token)
-    channel, phone10, req_id = claims.get("ch"), str(claims.get("ph") or ""), str(claims.get("rid") or "")
-    if channel not in msg91_otp.CHANNELS or not login_methods.allowed(db, f"{channel}_otp"):
+    if login_methods.effective(db) != "widget":
         raise _method_disabled()
-    if not req_id:
-        # No account used this number, so nothing was sent: the same answer as a wrong code.
-        _raise_otp_failure(db, ip, {}, status.HTTP_401_UNAUTHORIZED)
-    try:
-        access_token = msg91_otp.verify_otp(channel, req_id, body.code.strip())
-        identifier = msg91_otp.verified_identifier(access_token)
-    except msg91_otp.Msg91OtpError as e:
-        if e.kind == "invalid_otp":
-            _raise_otp_failure(db, ip, {}, status.HTTP_401_UNAUTHORIZED)
-        if e.kind == "limit":
-            _raise_otp_failure(db, ip, {"error": "too_many_attempts"}, status.HTTP_429_TOO_MANY_REQUESTS)
-        raise coded_http(503, "OTP_VERIFY_FAILED", "We couldn't check the code right now. Please try again.") from None
-    if identifier != msg91_otp.identifier_for(phone10):
-        logger.warning("PHONE_OTP_IDENTIFIER_MISMATCH channel=%s", channel)
-        _raise_otp_failure(db, ip, {}, status.HTTP_401_UNAUTHORIZED)
+    phone10 = _check_phone_code(db, ip, claims, body.code, "login")
     row = _phone_login_user(db, phone10, claims.get("po"))
     if not row:
         _raise_otp_failure(db, ip, {}, status.HTTP_401_UNAUTHORIZED)
@@ -713,8 +737,6 @@ def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
         raise coded_http(status.HTTP_401_UNAUTHORIZED, "LOGIN_FAILED", "Invalid email/phone or password")
     rate_limit.reset(db, rate_limit.LOGIN_FAIL_IDENTIFIER, identifier)
     db.commit()
-    if row["role"] in SELF_SERVICE_ROLES and not login_methods.allowed(db, "password"):
-        raise _method_disabled()
     if row["blocked"]:
         raise coded_http(status.HTTP_403_FORBIDDEN, "ACCOUNT_BLOCKED", ACCOUNT_BLOCKED)
     state_error = account_state_error(row)

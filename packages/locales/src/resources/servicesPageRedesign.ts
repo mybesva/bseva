@@ -715,6 +715,37 @@ const ROWS: readonly Row[] = [
     "ಇಮೇಲ್‌ಗೆ ಕೋಡ್ ಕಳುಹಿಸಿ",
     "ഇമെയിലിലേക്ക് കോഡ് അയയ്ക്കുക",
   ],
+  // Sign-up code on WhatsApp (MSG91 OTP widget), when the Super Admin chose that channel.
+  [
+    "auth.whatsappOtp.label",
+    "WhatsApp verification code",
+    "WhatsApp सत्यापन कोड",
+    "WhatsApp ధృవీకరణ కోడ్",
+    "WhatsApp पडताळणी कोड",
+    "WhatsApp சரிபார்ப்புக் குறியீடு",
+    "WhatsApp ಪರಿಶೀಲನಾ ಕೋಡ್",
+    "WhatsApp പരിശോധനാ കോഡ്",
+  ],
+  [
+    "auth.whatsappOtp.help",
+    "We'll send a 6-digit code on WhatsApp to the mobile number above.",
+    "हम ऊपर दिए गए मोबाइल नंबर पर WhatsApp से 6 अंकों का कोड भेजेंगे।",
+    "పై మొబైల్ నంబర్‌కు WhatsApp ద్వారా 6 అంకెల కోడ్ పంపుతాము.",
+    "वरील मोबाइल नंबरवर आम्ही WhatsApp द्वारे 6 अंकी कोड पाठवू.",
+    "மேலே உள்ள மொபைல் எண்ணுக்கு WhatsApp மூலம் 6 இலக்கக் குறியீட்டை அனுப்புவோம்.",
+    "ಮೇಲಿನ ಮೊಬೈಲ್ ಸಂಖ್ಯೆಗೆ WhatsApp ಮೂಲಕ 6 ಅಂಕಿಯ ಕೋಡ್ ಕಳುಹಿಸುತ್ತೇವೆ.",
+    "മുകളിലെ മൊബൈൽ നമ്പറിലേക്ക് WhatsApp വഴി 6 അക്ക കോഡ് അയയ്ക്കും.",
+  ],
+  [
+    "auth.whatsappOtp.send",
+    "Send code on WhatsApp",
+    "WhatsApp पर कोड भेजें",
+    "WhatsApp‌లో కోడ్ పంపండి",
+    "WhatsApp वर कोड पाठवा",
+    "WhatsApp-இல் குறியீட்டை அனுப்பு",
+    "WhatsApp ನಲ್ಲಿ ಕೋಡ್ ಕಳುಹಿಸಿ",
+    "WhatsApp-ൽ കോഡ് അയയ്ക്കുക",
+  ],
   // Seva event registration: Gotra is required unless "I don't know my Gotra" is ticked.
   [
     "seva.gotraRequired",

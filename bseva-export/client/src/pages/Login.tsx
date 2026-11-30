@@ -19,7 +19,7 @@ import { LogIn } from "lucide-react";
 import { safeReturnUrl } from "@/const";
 import BSevaLogo from "@/components/BSevaLogo";
 
-type LoginMethod = "password" | "email_otp" | "whatsapp_otp" | "sms_otp";
+type LoginMethod = "password" | "email_otp" | "widget_otp";
 
 export default function Login() {
   const [, setLocation] = useLocation();
@@ -47,24 +47,18 @@ export default function Login() {
         ? Boolean(config.captcha?.[`${portal}_login`])
         : Boolean(config.captcha?.customer_login || config.captcha?.pujari_login);
   const showCaptcha = portal !== "admin" && (needCaptcha || loginSwitchOn);
-  // Customer and pujari sign-in methods the Super Admin has switched on. Admin sign-in is always the password.
-  const offered = config.login_methods;
-  const methods: LoginMethod[] =
-    portal === "admin"
-      ? ["password"]
-      : (["password", "email_otp", "whatsapp_otp", "sms_otp"] as LoginMethod[]).filter((m) =>
-          offered ? offered[m] : m === "password",
-        );
-  if (!methods.length) methods.push("password");
+  // Password sign-in is always there; customers and pujaris can also sign in with a code on the channel the Super
+  // Admin chose (email, or WhatsApp through the MSG91 widget). Admin sign-in is always the password.
+  const codeMethod: LoginMethod = config.otp_channel === "widget" ? "widget_otp" : "email_otp";
+  const methods: LoginMethod[] = portal === "admin" ? ["password"] : ["password", codeMethod];
   const [chosenMethod, setChosenMethod] = useState<LoginMethod | null>(null);
   const method: LoginMethod = chosenMethod && methods.includes(chosenMethod) ? chosenMethod : methods[0];
   const methodLabel: Record<LoginMethod, string> = {
     password: t("auth.password"),
     email_otp: t("auth.methodEmailOtp"),
-    whatsapp_otp: t("auth.methodWhatsapp"),
-    sms_otp: t("auth.methodSms"),
+    widget_otp: t("auth.methodWhatsapp"),
   };
-  const otpChannel = { email_otp: "email", whatsapp_otp: "whatsapp", sms_otp: "sms" } as const;
+  const otpChannel = { email_otp: "email", widget_otp: "widget" } as const;
 
   function goAfterLogin(role: string) {
     if (returnUrl && (role === "customer" || !roleHint || roleHint === "customer")) {

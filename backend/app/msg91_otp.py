@@ -1,11 +1,13 @@
 """MSG91 OTP Widget REST API, called server side (https://docs.msg91.com/otp-widget).
 
-    sendOtp            {widgetId, identifier}      -> {"type": "success", "message": <reqId>}
-    verifyOtp          {widgetId, reqId, otp}      -> {"type": "success", "message": <JWT access token>}
-    verifyAccessToken  {"access-token": <JWT>}     -> {"type": "success", "message": <verified identifier>}
+    sendOtp    {widgetId, identifier, tokenAuth}       -> {"type": "success", "message": <reqId>}
+    verifyOtp  {widgetId, reqId, otp, tokenAuth}       -> {"type": "success", "message": <JWT access token>}
 
-Every call sends the account authkey header. MSG91 reports most failures with HTTP 200 and "type": "error", so
-success is decided by the body, never by the status code alone. Identifiers are Indian mobiles as 91XXXXXXXXXX.
+Authenticated with the widget's tokenAuth in the body (MSG91 > OTP > Tokens), which MSG91 accepts in place of
+the account authkey and which is not IP restricted. The server keeps the reqId inside a signed request token
+bound to the number it sent to, so a successful verifyOtp for that reqId proves that number. MSG91 reports
+most failures with HTTP 200 and "type": "error", so success is decided by the body, never by the status code.
+Identifiers are Indian mobiles as 91XXXXXXXXXX.
 """
 from __future__ import annotations
 
@@ -18,8 +20,6 @@ from app.config import settings
 
 logger = logging.getLogger("bseva.msg91_otp")
 
-CHANNELS = ("whatsapp", "sms")
-
 
 class Msg91OtpError(Exception):
     """A call failed or was refused. `kind` is 'invalid_otp', 'limit', 'config' or 'unavailable'."""
@@ -29,16 +29,8 @@ class Msg91OtpError(Exception):
         self.kind = kind
 
 
-def widget_id(channel: str) -> str:
-    if channel == "whatsapp":
-        return settings.msg91_otp_widget_whatsapp.strip()
-    if channel == "sms":
-        return settings.msg91_otp_widget_sms.strip()
-    return ""
-
-
-def channel_configured(channel: str) -> bool:
-    return bool(settings.msg91_authkey.strip() and widget_id(channel))
+def configured() -> bool:
+    return bool(settings.msg91_otp_widget_id.strip() and settings.msg91_otp_widget_token.strip())
 
 
 def identifier_for(phone10: str) -> str:
@@ -47,10 +39,17 @@ def identifier_for(phone10: str) -> str:
 
 def _post(path: str, body: dict[str, Any]) -> str:
     """POST and return the success `message`, or raise Msg91OtpError. Never logs the body (OTPs, tokens)."""
+    if not configured():
+        raise Msg91OtpError("config", "MSG91 OTP widget is not configured")
     url = f"{settings.msg91_otp_api_base.rstrip('/')}/widget/{path}"
-    headers = {"authkey": settings.msg91_authkey.strip(), "content-type": "application/json", "accept": "application/json"}
+    payload = {"widgetId": settings.msg91_otp_widget_id.strip(), "tokenAuth": settings.msg91_otp_widget_token.strip(), **body}
     try:
-        resp = httpx.post(url, json=body, headers=headers, timeout=settings.msg91_request_timeout_seconds)
+        resp = httpx.post(
+            url,
+            json=payload,
+            headers={"content-type": "application/json", "accept": "application/json"},
+            timeout=settings.msg91_request_timeout_seconds,
+        )
     except httpx.HTTPError as e:
         logger.error("MSG91_OTP_UNREACHABLE call=%s error=%s", path, type(e).__name__)
         raise Msg91OtpError("unavailable") from None
@@ -64,7 +63,7 @@ def _post(path: str, body: dict[str, Any]) -> str:
     lowered = message.lower()
     if "limit" in lowered or "exceed" in lowered:
         kind = "limit"
-    elif path in ("verifyOtp", "verifyAccessToken") and resp.status_code == 200:
+    elif path == "verifyOtp" and resp.status_code == 200 and "auth" not in lowered and "widget" not in lowered:
         kind = "invalid_otp"
     elif "auth" in lowered or "widget" in lowered or resp.status_code in (400, 401, 403):
         kind = "config"
@@ -75,22 +74,11 @@ def _post(path: str, body: dict[str, Any]) -> str:
     raise Msg91OtpError(kind, message)
 
 
-def send_otp(channel: str, phone10: str) -> str:
-    """Send a code to this mobile on the channel's widget; returns MSG91's request id."""
-    wid = widget_id(channel)
-    if not (wid and settings.msg91_authkey.strip()):
-        raise Msg91OtpError("config", f"{channel} OTP widget is not configured")
-    return _post("sendOtp", {"widgetId": wid, "identifier": identifier_for(phone10)})
+def send_otp(phone10: str) -> str:
+    """Send a code to this mobile through the widget; returns MSG91's request id."""
+    return _post("sendOtp", {"identifier": identifier_for(phone10)})
 
 
-def verify_otp(channel: str, req_id: str, otp: str) -> str:
-    """Check the code; returns the JWT access token MSG91 issues for a correct code."""
-    wid = widget_id(channel)
-    if not (wid and settings.msg91_authkey.strip()):
-        raise Msg91OtpError("config", f"{channel} OTP widget is not configured")
-    return _post("verifyOtp", {"widgetId": wid, "reqId": req_id, "otp": otp})
-
-
-def verified_identifier(access_token: str) -> str:
-    """Ask MSG91 which identifier this access token proves (e.g. 919999999999). Each token verifies once."""
-    return _post("verifyAccessToken", {"access-token": access_token})
+def verify_otp(req_id: str, otp: str) -> None:
+    """Raise Msg91OtpError unless this code is correct for the request id."""
+    _post("verifyOtp", {"reqId": req_id, "otp": otp})
