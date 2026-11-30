@@ -9,6 +9,7 @@ log_format bseva_noquery '$remote_addr - $remote_user [$time_local] "$request_me
                          '$status $body_bytes_sent $request_time "$http_user_agent" $request_id';
 limit_req_status 429;
 server_tokens off;
+include /etc/nginx/bseva-templates/app-download.conf;
 
 server {
     listen 80 default_server;
