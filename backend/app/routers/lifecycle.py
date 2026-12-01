@@ -1562,6 +1562,8 @@ def public_config(db: Session = Depends(get_db)):
                 "We could not find an eligible BSeva pujari near this location. Please try another address or check again soon.",
             )
         ),
+        # Admin wording for the pujari booking note "customer arranges the samagri"; blank = translated default.
+        "pujari_customer_arranges_samagri_text": str(get_setting(db, "pujari_customer_arranges_samagri_text", "") or ""),
         "customer_timezones": __import__("app.timezones", fromlist=["CUSTOMER_TIMEZONES"]).CUSTOMER_TIMEZONES,
         "bseva_whatsapp_number": str(get_setting(db, "bseva_whatsapp_number", "919014654994")),
         # Blank settings fall back, so existing deployments keep showing the numbers they show today.

@@ -19,7 +19,7 @@ const webUiGaps: Record<string, string> = {
   "web.booking.alankaramDescription": "Flower and deity decoration arranged for the puja.",
   "web.booking.cancelPreviewFailed": "Could not load cancellation details",
   "web.booking.contactUnlock": "Contact details are shared closer to the puja.",
-  "web.booking.customerArranges": "You will arrange this",
+  "web.booking.customerArranges": "The customer will arrange the puja items (samagri).",
   "web.booking.findingPujari": "Finding a pujari",
   "web.booking.foodDescription": "Prasadam / food arrangement for the puja.",
   "web.booking.itemsToArrange": "Items to Arrange",

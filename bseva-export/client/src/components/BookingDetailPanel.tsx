@@ -20,6 +20,7 @@ import { useAuth } from "@/_core/hooks/useAuth";
 import { useI18n } from "@/i18n/I18nProvider";
 import { toast } from "sonner";
 import PreparationChecklist from "@/components/PreparationChecklist";
+import { usePublicConfig } from "@/hooks/usePublicConfig";
 import PujariLiveTrackCard from "@/components/PujariLiveTrackCard";
 import { formatDisplayDate } from "@/lib/formatDate";
 import {
@@ -130,6 +131,7 @@ type Props = {
 export default function BookingDetailPanel({ bookingId, seed, role, onUpdated, compact, initialIntent }: Props) {
   const { t, lang } = useI18n();
   const { user } = useAuth();
+  const { config: publicConfig } = usePublicConfig();
   const viewerRole = role || (user?.role === "pujari" ? "pujari" : user?.role === "admin" || user?.role === "super_admin" ? "admin" : "customer");
   const [booking, setBooking] = useState<BookingDetail | null>(
     seed ? ({ id: bookingId, status: "pending", ...seed } as BookingDetail) : null
@@ -522,7 +524,7 @@ export default function BookingDetailPanel({ bookingId, seed, role, onUpdated, c
                 Boolean((booking as any).alankaram_requested)
               ) ? (
                 <div className="rounded-md border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
-                  {t("web.booking.customerArranges")}
+                  {publicConfig.pujari_customer_arranges_samagri_text?.trim() || t("web.booking.customerArranges")}
                 </div>
               ) : (
                 <PreparationChecklist
