@@ -5,6 +5,9 @@ from typing import Any
 
 from app.mail.smtp_client import send_email
 from app.mail.templates import (
+    customer_pujari_details_email,
+    pujari_booking_details_email,
+    pujari_new_assignment_email,
     BookingEmailData,
     InvoiceEmailData,
     admin_notification_email,
@@ -103,6 +106,30 @@ def send_pujari_assigned_email(
     return _dispatch(
         to,
         pujari_assigned_email(data, pujari_name=pujari_name, recipient=recipient),
+        from_addr=from_addr,
+    )
+
+
+def send_pujari_new_assignment_email(*, to: str, data, from_addr: str | None = None) -> dict[str, Any]:
+    """Email 1 to the pujari: new assignment, area only."""
+    return _dispatch(to, pujari_new_assignment_email(data), from_addr=from_addr)
+
+
+def send_pujari_booking_details_email(*, to: str, data, from_addr: str | None = None) -> dict[str, Any]:
+    """Email 2 to the pujari: full details once the 20-hour window is open."""
+    return _dispatch(to, pujari_booking_details_email(data), from_addr=from_addr)
+
+
+def send_customer_pujari_details_email(
+    *, to: str, data: BookingEmailData, pujari_name: str, join_url: str = "", tracking_minutes: int = 15,
+    virtual: bool = False, from_addr: str | None = None,
+) -> dict[str, Any]:
+    """Email 4 to the customer: their pujari, once accepted and inside the 20-hour window."""
+    return _dispatch(
+        to,
+        customer_pujari_details_email(
+            data, pujari_name=pujari_name, join_url=join_url, tracking_minutes=tracking_minutes, virtual=virtual
+        ),
         from_addr=from_addr,
     )
 

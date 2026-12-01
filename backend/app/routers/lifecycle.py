@@ -210,9 +210,16 @@ def _load_booking_for_documents(db: Session, booking_id: str, user: dict) -> dic
         raise HTTPException(403, "Not allowed")
 
 
+def _no_receipt_for_pujari(user: dict) -> None:
+    """The booking receipt lists what the customer paid; it is for the customer and admins only."""
+    if user.get("role") in ("pujari", "head_pujari"):
+        raise HTTPException(403, "The booking receipt is available to the customer only")
+
+
 @router.get("/bookings/{booking_id}/receipt/html")
 def booking_receipt_html(booking_id: str, user=Depends(current_user), db: Session = Depends(get_db)):
     ensure_booking_access(db, user, booking_id, "view")
+    _no_receipt_for_pujari(user)
     from fastapi.responses import HTMLResponse
     from app.booking_receipt_docs import render_booking_receipt_html
 
@@ -223,6 +230,7 @@ def booking_receipt_html(booking_id: str, user=Depends(current_user), db: Sessio
 @router.get("/bookings/{booking_id}/receipt/pdf")
 def booking_receipt_pdf(booking_id: str, user=Depends(current_user), db: Session = Depends(get_db)):
     ensure_booking_access(db, user, booking_id, "view")
+    _no_receipt_for_pujari(user)
     from fastapi.responses import Response
     from app.booking_receipt_docs import receipt_pdf_filename, render_booking_receipt_pdf
 
@@ -343,7 +351,9 @@ def accept_booking(booking_id: str, body: AcceptIn, user=Depends(require_roles("
                 customer_email=str((cust_email_row or {}).get("email") or ""),
                 pujari_email=str(user.get("email") or ""),
                 duration_minutes=int((dur or {}).get("duration_minutes") or 90),
-                send_google_invites=True,
+                # No invite on acceptance: guests are added when the details window opens
+                # (app.booking_details_notify), so neither side gets the link or the other's details early.
+                send_google_invites=False,
             )
             if meet_info.get("meeting_url"):
                 b = {**dict(b), **meet_info}
