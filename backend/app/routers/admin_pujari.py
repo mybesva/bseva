@@ -62,8 +62,18 @@ def _load_admin_pujari(db: Session, pujari_id: str) -> dict:
     out["qualifications"] = parse_json_list(out.get("qualifications"))
     out["languages"] = parse_json_list(out.get("languages"))
     out["specializations"] = parse_json_list(out.get("specializations"))
-    pct = pujari_completion(out)
+    # Same inputs as the pujari's own profile view (name split from the account name, account phone), so the
+    # admin sees the same completion % and the same missing list as the pujari.
+    from app.name_parts import split_display_name
+    from app.profile_utils import pujari_profile_missing_required
+
+    merged = dict(out)
+    if not (merged.get("first_name") or "").strip() and not (merged.get("last_name") or "").strip():
+        merged["first_name"], _middle, merged["last_name"] = split_display_name(merged.get("full_name") or merged.get("name"))
+    merged["mobile_number"] = merged.get("mobile_number") or merged.get("phone")
+    pct = pujari_completion(merged)
     out["profile_completion_percentage"] = pct
+    out["missing_fields"] = pujari_profile_missing_required(merged)
     out["profile_complete"] = bool(out.get("profile_complete")) or pct >= 100
     out["profile_incomplete"] = not out["profile_complete"]
     return out
