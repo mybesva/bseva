@@ -103,3 +103,13 @@ def test_ios_tokens_kept_when_apns_not_configured(monkeypatch):
     result = firebase_notifications.send_to_tokens([IOS_TOKEN], title="t", body="b")
     assert result.invalid_tokens == []
     assert result.skipped_reason == "apns_not_configured"
+
+
+def test_reaches_qa_copies_of_the_apps(monkeypatch):
+    """B-Seva QA / B-Seva Pujari QA (TestFlight, against the QA environment) get iPhone push like the live apps."""
+    _configure(monkeypatch)
+    for topic in ("com.bseva.app.qa", "com.bseva.pujari.qa"):
+        apns_push._route_cache.clear()
+        client = FakeClient(apns_push.PRODUCTION_HOST, topic)
+        assert apns_push.send_apns(client, [IOS_TOKEN], title="t", body="b", data={}) == (1, 0, [])
+        assert client.calls[-1] == (apns_push.PRODUCTION_HOST, topic)

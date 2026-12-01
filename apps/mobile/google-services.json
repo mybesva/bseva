@@ -26,9 +26,47 @@
     },
     {
       "client_info": {
+        "mobilesdk_app_id": "1:8471741307:android:f7b0dd211fd674d6e673de",
+        "android_client_info": {
+          "package_name": "com.bseva.app.qa"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCPBbLJWGSh171Cr9PPkz1vmZQhVLIaM_w"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
         "mobilesdk_app_id": "1:8471741307:android:3c15e059b560c072e673de",
         "android_client_info": {
           "package_name": "com.bseva.pujari"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCPBbLJWGSh171Cr9PPkz1vmZQhVLIaM_w"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:8471741307:android:01f93ab93a9e2007e673de",
+        "android_client_info": {
+          "package_name": "com.bseva.pujari.qa"
         }
       },
       "oauth_client": [],

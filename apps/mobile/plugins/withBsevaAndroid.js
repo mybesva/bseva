@@ -5,6 +5,8 @@
  * With `variants: true` this project also builds two apps from one codebase:
  *   (no flag)         -> com.bseva.app     customer app, no background location
  *   -PbsevaApp=pujari -> com.bseva.pujari  name and icon from android-variants/pujari/res
+ * Adding -PbsevaQa=true builds the QA copy of either app (com.bseva.app.qa / com.bseva.pujari.qa): own name, QA icon
+ * and qa.b-seva.com app links from android-variants/<app>-qa/, same upload key as the live app.
  */
 const fs = require("fs");
 const path = require("path");
@@ -56,22 +58,25 @@ const VARIANT_SETUP = `/**
  * B-Seva app variant, chosen at build time. Same JS code for both apps:
  *   (no flag)         -> com.bseva.app    B-Seva customer app
  *   -PbsevaApp=pujari -> com.bseva.pujari B-Seva Pujari (name + icon from src/variants/pujari/res)
+ *   -PbsevaQa=true    -> the QA copy of the app above (.qa id, name + icon + links from src/variants/<app>-qa)
  */
 def bsevaApp = (findProperty('bsevaApp') ?: '').toString().trim()
+def bsevaQa = (findProperty('bsevaQa') ?: 'false').toString().trim().toBoolean()
 def bsevaAppIds = [pujari: 'com.bseva.pujari']
 if (bsevaApp && !bsevaAppIds.containsKey(bsevaApp)) {
     throw new GradleException("Unknown -PbsevaApp=\${bsevaApp}; use pujari, or no flag for the customer app")
 }
-def bsevaApplicationId = bsevaAppIds[bsevaApp] ?: 'com.bseva.app'
+def bsevaApplicationId = (bsevaAppIds[bsevaApp] ?: 'com.bseva.app') + (bsevaQa ? '.qa' : '')
+def bsevaVariantDir = bsevaQa ? "\${bsevaApp ?: 'customer'}-qa" : bsevaApp
 def bsevaKeyProps = new File(System.getProperty('user.home'), "bseva-keys/\${bsevaApp ?: 'customer'}.properties")
 
 `;
 
-const VARIANT_SOURCES = `    if (bsevaApp) {
+const VARIANT_SOURCES = `    if (bsevaVariantDir) {
         sourceSets {
-            debug.res.srcDirs += "src/variants/\${bsevaApp}/res"
-            release.res.srcDirs += "src/variants/\${bsevaApp}/res"
-            release.manifest.srcFile "src/variants/\${bsevaApp}/AndroidManifest.xml"
+            debug.res.srcDirs += "src/variants/\${bsevaVariantDir}/res"
+            release.res.srcDirs += "src/variants/\${bsevaVariantDir}/res"
+            release.manifest.srcFile "src/variants/\${bsevaVariantDir}/AndroidManifest.xml"
         }
     } else {
         sourceSets {
