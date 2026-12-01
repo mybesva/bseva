@@ -8,6 +8,7 @@ import * as Application from "expo-application";
  * - `com.bseva.app`      → "customer"  (B-Seva, the existing store app, now customers only)
  * - `com.bseva.customer` → "customer"  (older test builds)
  * - `com.bseva.pujari`   → "pujari"    (B-Seva Pujari, the new app)
+ * - `com.bseva.app.qa` / `com.bseva.pujari.qa` → the same apps, QA copies (B-Seva QA, B-Seva Pujari QA)
  * - anything else (e.g. Expo Go) → "combined": both roles, for development.
  */
 export type AppVariant = "combined" | "customer" | "pujari";
@@ -16,9 +17,15 @@ const BUNDLE_VARIANTS: Record<string, AppVariant> = {
   "com.bseva.app": "customer",
   "com.bseva.customer": "customer",
   "com.bseva.pujari": "pujari",
+  "com.bseva.app.qa": "customer",
+  "com.bseva.pujari.qa": "pujari",
 };
 
 export const APP_VARIANT: AppVariant = BUNDLE_VARIANTS[Application.applicationId ?? ""] ?? "combined";
+
+/** QA copies of the apps (B-Seva QA, B-Seva Pujari QA) always use the QA environment, whatever the build set. */
+export const IS_QA_APP = /\.qa$/.test(Application.applicationId ?? "");
+export const QA_ORIGIN = "https://qa.b-seva.com";
 
 export const isCustomerApp = APP_VARIANT === "customer";
 export const isPujariApp = APP_VARIANT === "pujari";
