@@ -33,6 +33,8 @@ export default function RegisterScreen() {
   // Super Admin switch for this account type, or the server asked for it.
   const [captchaAsked, setCaptchaAsked] = useState(false);
   const showCaptcha = captchaAsked || Boolean(flags[`${accountType}_register`]);
+  // Super Admin choice: the sign-up code goes to the email, or on WhatsApp to the phone (MSG91 OTP widget).
+  const codeOnWhatsapp = config.data?.otp_channel === "widget";
   const captchaRef = useRef<CaptchaHandle>(null);
   const [name, setName] = useState("");
   const [firstName, setFirstName] = useState("");
@@ -47,6 +49,7 @@ export default function RegisterScreen() {
   const [otpSent, setOtpSent] = useState(false);
   const [otpSending, setOtpSending] = useState(false);
   const [otpSentTo, setOtpSentTo] = useState("");
+  const [phoneOtpToken, setPhoneOtpToken] = useState("");
   const [otpValidMins, setOtpValidMins] = useState(5);
   const [otpExpiresAt, setOtpExpiresAt] = useState<number | null>(null);
   const [otpSecondsLeft, setOtpSecondsLeft] = useState(0);
@@ -74,6 +77,34 @@ export default function RegisterScreen() {
     setError(null);
     const e164 = toE164(countryCode, phone);
     const emailNorm = email.trim().toLowerCase();
+    if (codeOnWhatsapp) {
+      if (!e164) {
+        setError(t("auth.checkDetails"));
+        return;
+      }
+      setOtpSending(true);
+      try {
+        const out = await apiClient.requestPhoneOtp({
+          phone: e164,
+          purpose: "register",
+          account_type: accountType,
+          ...(showCaptcha ? captchaRef.current?.values() : {}),
+        });
+        const mins = out.expires_in_minutes ?? 15;
+        setPhoneOtpToken(out.request_token);
+        setOtpSentTo(e164);
+        setOtpValidMins(mins);
+        setOtpExpiresAt(Date.now() + mins * 60 * 1000);
+        setOtpSent(true);
+      } catch (e: unknown) {
+        if (e instanceof ApiError && isCaptchaErrorCode(e.code)) setCaptchaAsked(true);
+        setError(e instanceof Error ? e.message : "Could not send the code");
+      } finally {
+        if (showCaptcha) captchaRef.current?.refresh();
+        setOtpSending(false);
+      }
+      return;
+    }
     if (!emailNorm) {
       // The registration code is emailed, so an email address is needed first.
       setError(t("contact.errEmail"));
@@ -145,6 +176,7 @@ export default function RegisterScreen() {
         phone: phoneE164,
         password,
         otp,
+        ...(codeOnWhatsapp && phoneOtpToken ? { phone_otp_token: phoneOtpToken } : {}),
         language,
         calendar_preference: "solar",
         registration_consent: true,
@@ -239,11 +271,11 @@ export default function RegisterScreen() {
               </View>
               <Field label={t("auth.referralOptional")} value={referralCode} onChangeText={setReferralCode} autoCapitalize="characters" />
               <AppText variant="small" color={colors.mutedForeground}>
-                {t("auth.emailOtp.help")}
+                {t(codeOnWhatsapp ? "auth.whatsappOtp.help" : "auth.emailOtp.help")}
               </AppText>
               {showCaptcha ? <CaptchaField ref={captchaRef} purpose="register" disabled={otpSending} /> : null}
               <PrimaryButton
-                title={otpSent ? t("auth.resendOtp") : t("auth.emailOtp.send")}
+                title={otpSent ? t("auth.resendOtp") : t(codeOnWhatsapp ? "auth.whatsappOtp.send" : "auth.emailOtp.send")}
                 variant="outline"
                 loading={otpSending}
                 disabled={!canResendOtp}
@@ -273,7 +305,7 @@ export default function RegisterScreen() {
               ) : null}
               <Field
                 required
-                label={t("auth.emailOtp.label")}
+                label={t(codeOnWhatsapp ? "auth.whatsappOtp.label" : "auth.emailOtp.label")}
                 placeholder={t("auth.emailOtp.placeholder")}
                 value={otp}
                 onChangeText={setOtp}

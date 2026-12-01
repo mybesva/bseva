@@ -746,6 +746,27 @@ const ROWS: readonly Row[] = [
     "WhatsApp ನಲ್ಲಿ ಕೋಡ್ ಕಳುಹಿಸಿ",
     "WhatsApp-ൽ കോഡ് അയയ്ക്കുക",
   ],
+  // Pujari profile: what is still missing before verification (shown in red as soon as the profile opens).
+  [
+    "pujari.missing.title",
+    "Still needed for verification",
+    "सत्यापन के लिए अभी भी आवश्यक",
+    "ధృవీకరణకు ఇంకా అవసరం",
+    "पडताळणीसाठी अजून आवश्यक",
+    "சரிபார்ப்புக்கு இன்னும் தேவை",
+    "ಪರಿಶೀಲನೆಗೆ ಇನ್ನೂ ಅಗತ್ಯ",
+    "പരിശോധനയ്ക്ക് ഇനിയും ആവശ്യമുള്ളത്",
+  ],
+  [
+    "pujari.missing.photo",
+    "Profile photo",
+    "प्रोफ़ाइल फ़ोटो",
+    "ప్రొఫైల్ ఫోటో",
+    "प्रोफाइल फोटो",
+    "சுயவிவரப் படம்",
+    "ಪ್ರೊಫೈಲ್ ಫೋಟೋ",
+    "പ്രൊഫൈൽ ഫോട്ടോ",
+  ],
   // Seva event registration: Gotra is required unless "I don't know my Gotra" is ticked.
   [
     "seva.gotraRequired",

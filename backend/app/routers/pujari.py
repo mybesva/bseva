@@ -202,6 +202,10 @@ def _profile_out(row: dict, user: dict, angikara=None) -> dict:
     }
     pct = _completion(merged)
     d["profile_completion_percentage"] = pct
+    # What still blocks verification (same rules as the submit check), so screens can mark those fields red.
+    from app.profile_utils import pujari_profile_missing_required
+
+    d["missing_fields"] = pujari_profile_missing_required(merged)
     # Where payouts go: the pujari's choice when complete, else bank account first, then UPI (app.payouts.service).
     has_bank = bool(row.get("bank_account_number") and row.get("bank_ifsc"))
     has_upi = bool(row.get("upi_id"))

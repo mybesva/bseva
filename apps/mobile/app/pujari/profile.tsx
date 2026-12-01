@@ -1,7 +1,7 @@
 import { DeleteAccountRow } from "@/components/DeleteAccountRow";
 import { DobPickerField } from "@/components/DobPickerField";
 import { Ionicons } from "@expo/vector-icons";
-import { PUJARI_QUALS, SAMPRADAYA_OPTS, translatedTokenLabel } from "@bseva/config";
+import { PUJARI_QUALS, SAMPRADAYA_OPTS, pujariMissingLabelKeys, translatedTokenLabel } from "@bseva/config";
 import { useQuery } from "@tanstack/react-query";
 import { useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
@@ -91,6 +91,8 @@ export default function PujariProfile() {
 
   const quals = Array.isArray(p.qualifications) ? (p.qualifications as string[]) : [];
   const pct = Number(p.profile_completion_percentage || 0);
+  // What still blocks verification (from the server), shown in red as soon as the profile opens.
+  const missingKeys = pujariMissingLabelKeys(Array.isArray(p.missing_fields) ? (p.missing_fields as string[]) : []);
 
   return (
     <Screen>
@@ -118,6 +120,16 @@ export default function PujariProfile() {
             percent: pct,
           })}
         </AppText>
+        {missingKeys.length ? (
+          <View style={{ backgroundColor: colors.destructive + "18", borderRadius: 10, padding: 12, gap: 4 }}>
+            <AppText style={{ color: colors.destructive, fontWeight: "700" }}>{t("pujari.missing.title")}</AppText>
+            {missingKeys.map((key) => (
+              <AppText key={key} variant="small" style={{ color: colors.destructive }}>
+                • {t(key).replace(/\s*\*\s*$/, "")}
+              </AppText>
+            ))}
+          </View>
+        ) : null}
         {photo && photoOk ? (
           <Image
             source={photo}

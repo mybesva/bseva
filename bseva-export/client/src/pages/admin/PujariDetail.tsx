@@ -1,4 +1,5 @@
-import { displayTokenLabel } from "@bseva/config";
+import { displayTokenLabel, pujariMissingLabelKeys } from "@bseva/config";
+import { translate } from "@bseva/locales";
 import { useEffect, useState } from "react";
 import { Link, useLocation, useParams, useSearch } from "wouter";
 import AdminLayout from "@/components/AdminLayout";
@@ -386,6 +387,14 @@ export default function PujariDetailPage({ headView = false }: { headView?: bool
               </span>
             )}
           </p>
+          {pujariMissingLabelKeys(profile.missing_fields).length ? (
+            <div className="mt-2 rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-500/50 dark:bg-red-500/10 dark:text-red-200">
+              <span className="font-semibold">Still needed for verification: </span>
+              {pujariMissingLabelKeys(profile.missing_fields)
+                .map((key) => translate("en", key).replace(/\s*\*$/, ""))
+                .join(", ")}
+            </div>
+          ) : null}
         </div>
         <div className="flex flex-wrap gap-2">
           {!canEdit ? null : !editing ? (

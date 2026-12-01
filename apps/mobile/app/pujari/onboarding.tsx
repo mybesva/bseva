@@ -6,6 +6,7 @@ import {
   TERMS_VERSION,
   dakshinaLabel,
   rupees,
+  pujariMissingLabelKeys,
 } from "@bseva/config";
 import { parsePhoneParts, settlementPayload, validatePujariOnboardingStep, validateSettlement } from "@bseva/validation";
 import { Ionicons } from "@expo/vector-icons";
@@ -161,6 +162,7 @@ export default function PujariOnboarding() {
   const [payingFee, setPayingFee] = useState(false);
   const [consent, setConsent] = useState(false);
   const [photo, setPhoto] = useState<ImageSourcePropType | null>(null);
+  const [checkOnOpen, setCheckOnOpen] = useState(false);
   const [signature, setSignature] = useState<ImageSourcePropType | null>(null);
   const [cc, setCc] = useState("+91");
   const [national, setNational] = useState("");
@@ -206,11 +208,26 @@ export default function PujariOnboarding() {
     setConsent(!!p.final_submission_consent);
     if (p.profile_photo_path) setPhoto(await apiClient.pujariMediaUri("photo"));
     if (p.signature_path) setSignature(await apiClient.pujariMediaUri("signature"));
+    // Mark what is still missing in red as soon as the form opens, not only after Continue.
+    if (Array.isArray(p.missing_fields) && p.missing_fields.length) setCheckOnOpen(true);
   }
 
   useEffect(() => {
     void load().catch((e) => setError(e.message));
   }, []);
+
+  useEffect(() => {
+    if (!checkOnOpen || !profile) return;
+    setCheckOnOpen(false);
+    if (page === "profile") {
+      // Red fields only; the overall "Still needed" list above already names them (no second error box).
+      const errs = validatePujariOnboardingStep(1, { ...profile, mobile_number: mobileE164 }, { hasPhoto: Boolean(photo) });
+      const translated: Record<string, string> = {};
+      for (const [key, msg] of Object.entries(errs as Record<string, string>)) translated[key] = t(String(msg));
+      setFieldErrors(translated);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [checkOnOpen, profile]);
 
   function set(key: string, value: unknown) {
     setProfile((p) => ({ ...(p || {}), [key]: value }));
@@ -271,6 +288,7 @@ export default function PujariOnboarding() {
   const quals = Array.isArray(profile.qualifications) ? (profile.qualifications as string[]) : [];
   const langs = Array.isArray(profile.languages) ? (profile.languages as string[]) : [];
   const mobileE164 = national ? `${cc}${national}` : "";
+  const missingKeys = pujariMissingLabelKeys(Array.isArray(profile?.missing_fields) ? (profile?.missing_fields as string[]) : []);
   const docRows = (docs.data || []) as { id: string; document_type: string; status?: string }[];
   const hasLicence = ["driving_licence", "cab_commercial"].includes(String(profile.licence_type || "").toLowerCase());
   const addr: AddressFormValue = {
@@ -346,7 +364,10 @@ export default function PujariOnboarding() {
       <ScreenHeader title={t("mobile.onboardingStep", { step })} back />
       <ScrollView ref={scroll} scrollEnabled={!drawing} contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 48 }} keyboardShouldPersistTaps="handled">
         <Progress step={step} />
-        <ErrorList title={error} items={Object.values(fieldErrors)} />
+        {missingKeys.length ? (
+          <ErrorList title={t("pujari.missing.title")} items={missingKeys.map((key) => plain(t(key)))} />
+        ) : null}
+        <ErrorList title={error} items={error ? Object.values(fieldErrors) : []} />
 
         {page === "profile" ? (
           <>

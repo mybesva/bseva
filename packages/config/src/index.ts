@@ -479,3 +479,6 @@ export {
 
 // Legal documents shown on the website and in the apps (one source, same text everywhere).
 export * from "./legal";
+
+// Missing pujari profile fields -> translated names (web, app and admin).
+export { isPujariFieldMissing, PUJARI_MISSING_LABEL_KEYS, pujariMissingLabelKeys } from "./pujariMissing";
