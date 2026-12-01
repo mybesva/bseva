@@ -687,26 +687,16 @@ def assign_pujari_to_booking(
             language=ctx.get("language") or "en",
             extra={"status": "pending_acceptance"},
         )
+        from app.booking_details_notify import send_pujari_assignment
+        from app.booking_visibility import pujari_hours_before_full
+
+        data.details_hours = int(pujari_hours_before_full(db))
         if ctx.get("email"):
-            send_pujari_assigned_email(
-                to=ctx["email"],
-                data=data,
-                pujari_name=str(pujari_user.get("name") if pujari_user else ""),
-                recipient="customer",
-            )
-        if pujari_user and pujari_user.get("email"):
-            pdata = booking_email_data_from_row(
-                dict(b),
-                customer_name=str(pujari_user.get("name") or ""),
-                service_name=svc_name,
-                language="en",
-            )
-            send_pujari_assigned_email(
-                to=str(pujari_user["email"]),
-                data=pdata,
-                pujari_name=str(pujari_user.get("name") or ""),
-                recipient="pujari",
-            )
+            # Email 3: no pujari name; the customer sees the pujari after acceptance, inside the 20-hour window.
+            send_pujari_assigned_email(to=ctx["email"], data=data, recipient="customer")
+        if pujari_user:
+            # Email 1 (area only), or Email 2 at once when the puja is already inside the 20-hour window.
+            send_pujari_assignment(db, booking_id)
             create_notification(
                 db,
                 user_id=str(pujari_user["id"]),

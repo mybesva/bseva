@@ -19,6 +19,46 @@ def can_pujari_see_full(db: Session, booking_date: date, start: time) -> bool:
     return hours_until(booking_date, start) <= pujari_hours_before_full(db)
 
 
+# What the customer pays and how. The pujari sees only their own amount (pujari_payable_paise) and the
+# Samagri / Alankaram / Food amounts they are reimbursed for.
+CUSTOMER_PRICE_KEYS = (
+    "base_price_paise",
+    "main_puja_charge_paise",
+    "platform_fee_paise",
+    "customer_platform_fee_paise",
+    "gst_amount_paise",
+    "gst_percent",
+    "gateway_fee_paise",
+    "gateway_fee_percent",
+    "gateway_name",
+    "discount_paise",
+    "peak_fee_paise",
+    "total_paise",
+    "payment_status",
+    "payment_provider",
+    "payment_expires_at",
+    "refund_paise",
+    "wallet_credit_paise",
+    "cancel_fee_paise",
+)
+
+
+def fallback_pujari_payable(data: dict) -> int:
+    """For older bookings without a stored pujari amount: the same rule the web screens used (base price
+    minus B-Seva's fee, 15% when the fee was not recorded)."""
+    base = int(data.get("base_price_paise") or 0)
+    fee = int(data.get("platform_fee_paise") or 0) or round(base * 0.15)
+    return max(0, base - fee)
+
+
+def hide_customer_prices(data: dict) -> None:
+    """Keep the pujari's own Dakshina, drop the customer's prices and payment details."""
+    if data.get("pujari_payable_paise") is None:
+        data["pujari_payable_paise"] = fallback_pujari_payable(data)
+    for key in CUSTOMER_PRICE_KEYS:
+        data.pop(key, None)
+
+
 PUBLIC_PUJARI_KEYS = {
     "id",
     "name",
@@ -203,6 +243,7 @@ def booking_for_role(db: Session, booking: dict, user: dict) -> dict:
                     data["location_area"] = data["location_label"]
             if invited:
                 data["pujari_accept_required"] = True
+            hide_customer_prices(data)
             _attach_invite_urls(db, data, reveal_meet=full)
             return _finish()
     raise PermissionError("Not allowed")

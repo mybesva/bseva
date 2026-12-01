@@ -105,7 +105,8 @@ def _do_meeting(db: Session, b: dict) -> dict:
         customer_email=str(emails.get("customer_email") or ""),
         pujari_email=str(emails.get("pujari_email") or ""),
         duration_minutes=int(svc.get("duration_minutes") or 90),
-        send_google_invites=True,
+        # No invites at booking: guests are added when the details window opens (app.booking_details_notify).
+        send_google_invites=False,
     )
     return {"meeting_url": info.get("meeting_url"), "public_invite_url": info.get("public_invite_url")}
 
