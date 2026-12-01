@@ -5,6 +5,8 @@ export type PublicConfig = {
   virtual_puja_enabled: boolean;
   service_area_unavailable_heading?: string;
   service_area_unavailable_description?: string;
+  /** Admin wording for the pujari booking note when the customer arranges the samagri. Blank = translated default. */
+  pujari_customer_arranges_samagri_text?: string;
   customer_timezones?: { id: string; label: string }[];
   bseva_whatsapp_number: string;
   support_phone?: string;

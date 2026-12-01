@@ -114,6 +114,13 @@ const PLATFORM_KEYS: PlatformKey[] = [
     multiline: true,
     hint: "Explain that service is unavailable at this location and how the customer can get help or check back later.",
   },
+  {
+    key: "pujari_customer_arranges_samagri_text",
+    label: "Pujari Note When Customer Arranges Samagri",
+    type: "string",
+    group: "booking",
+    hint: "Shown to the pujari on a booking without B-Seva's Samagri or Alankaram. Leave blank to use the standard text in the pujari's language: “The customer will arrange the puja items (samagri).” Text entered here is shown as typed, in every language.",
+  },
   { key: "puja_start_otp_before_minutes", label: "Start OTP Available Minutes Before Start", type: "number", group: "booking", hint: "Default 15." },
   {
     key: "pujari_location_tracking_before_minutes",
