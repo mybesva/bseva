@@ -6,9 +6,15 @@
  *
  * BSEVA_IOS_BUNDLE_ID overrides the iOS bundle id (set by the eas.json profiles).
  *
+ * BSEVA_QA=1 builds the QA copy of the chosen app for testers: same app, pointed at qa.b-seva.com, installable next
+ * to the live app.
+ *   BSEVA_QA=1                   -> B-Seva QA         com.bseva.app.qa
+ *   BSEVA_QA=1 BSEVA_APP=pujari  -> B-Seva Pujari QA  com.bseva.pujari.qa
+ * Differences from the live app: name, QA icon, Firebase app registration and app links (qa.b-seva.com only).
+ *
  * Android is NOT selected here: android.package stays com.bseva.app and the Pujari Android app is the
- * Gradle flag -PbsevaApp=pujari (plugins/withBsevaAndroid.js + android-variants/). Use BSEVA_APP for iOS
- * builds only.
+ * Gradle flag -PbsevaApp=pujari (plugins/withBsevaAndroid.js + android-variants/); the QA copies add
+ * -PbsevaQa=true. Use BSEVA_APP / BSEVA_QA for iOS builds only.
  */
 import fs from "fs";
 import path from "path";
@@ -19,6 +25,12 @@ type Variant = "customer" | "pujari";
 
 /** Canonical website hosts (www.b-seva.com redirects, so it cannot carry app links). */
 const APP_LINK_HOSTS = ["b-seva.com", "qa.b-seva.com"];
+/** The QA apps open only QA links; qa.b-seva.com lists them in its apple-app-site-association. */
+const QA_APP_LINK_HOSTS = ["qa.b-seva.com"];
+
+function readQa(): boolean {
+  return /^(1|true|yes)$/i.test((process.env.BSEVA_QA || "").trim());
+}
 
 const PUJARI_LOCATION_ALWAYS =
   "B-Seva Pujari uses your location during the pre-Puja travel period, including when the app is in the background, so the customer can track your arrival.";
@@ -97,17 +109,29 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     delete infoPlist.NSLocationAlwaysUsageDescription;
   }
 
+  const qa = readQa();
+  if (qa) {
+    // QA copy: own name, bundle id, icon and Firebase app; everything else identical to the live app.
+    name = `${name} QA`;
+    infoPlist.CFBundleDisplayName = name;
+    ios.bundleIdentifier = process.env.BSEVA_IOS_BUNDLE_ID?.trim() || `${ios.bundleIdentifier}.qa`;
+    ios.icon = variant === "pujari" ? "./assets/icon-pujari-qa.png" : "./assets/icon-qa.png";
+    const qaPlist = variant === "pujari" ? "./GoogleService-Info.pujari-qa.plist" : "./GoogleService-Info.qa.plist";
+    if (fs.existsSync(path.join(__dirname, qaPlist))) ios.googleServicesFile = qaPlist;
+    else delete ios.googleServicesFile;
+  }
+
   infoPlist.UIBackgroundModes = IOS_BACKGROUND_MODES[variant];
   ios.infoPlist = infoPlist;
   // Universal links: b-seva.com links (WhatsApp, email, SMS) open in the app instead of the website. Which paths
-  // go to which app is set on the website (deploy/nginx/well-known/apple-app-site-association).
-  ios.associatedDomains = APP_LINK_HOSTS.map((host) => `applinks:${host}`);
+  // go to which app is set on the website (deploy/nginx/well-known*/apple-app-site-association).
+  ios.associatedDomains = (qa ? QA_APP_LINK_HOSTS : APP_LINK_HOSTS).map((host) => `applinks:${host}`);
 
   return {
     ...base,
     name,
     ios,
     plugins: [[withIosBackgroundModes, IOS_BACKGROUND_MODES[variant]], ...plugins] as ExpoConfig["plugins"],
-    extra: { ...(base.extra || {}), bsevaApp: variant },
+    extra: { ...(base.extra || {}), bsevaApp: variant, bsevaQa: qa },
   };
 };

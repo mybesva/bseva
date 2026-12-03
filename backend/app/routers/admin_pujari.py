@@ -62,8 +62,18 @@ def _load_admin_pujari(db: Session, pujari_id: str) -> dict:
     out["qualifications"] = parse_json_list(out.get("qualifications"))
     out["languages"] = parse_json_list(out.get("languages"))
     out["specializations"] = parse_json_list(out.get("specializations"))
-    pct = pujari_completion(out)
+    # Same inputs as the pujari's own profile view (name split from the account name, account phone), so the
+    # admin sees the same completion % and the same missing list as the pujari.
+    from app.name_parts import split_display_name
+    from app.profile_utils import pujari_profile_missing_required
+
+    merged = dict(out)
+    if not (merged.get("first_name") or "").strip() and not (merged.get("last_name") or "").strip():
+        merged["first_name"], _middle, merged["last_name"] = split_display_name(merged.get("full_name") or merged.get("name"))
+    merged["mobile_number"] = merged.get("mobile_number") or merged.get("phone")
+    pct = pujari_completion(merged)
     out["profile_completion_percentage"] = pct
+    out["missing_fields"] = pujari_profile_missing_required(merged)
     out["profile_complete"] = bool(out.get("profile_complete")) or pct >= 100
     out["profile_incomplete"] = not out["profile_complete"]
     return out
@@ -75,6 +85,8 @@ def get_pujari_detail(
     user=Depends(require_any_permission("view_pujaris", "verify_pujaris", "edit_pujaris")),
     db: Session = Depends(get_db),
 ):
+    from app.referrals_admin import referral_details
+
     profile = _load_admin_pujari(db, pujari_id)
     docs = db.execute(
         text(
@@ -112,6 +124,7 @@ def get_pujari_detail(
         "verification_history": [row_dict(h) for h in history],
         "referral_code": referral[0] if referral else None,
         "public_id": referral[1] if referral else None,
+        "referrals": referral_details(db, pujari_id, "pujari"),
     }
 
 
@@ -375,6 +388,11 @@ def available_pujaris_for_booking(
     ).mappings().first()
     if not b:
         raise HTTPException(404, "Booking not found")
+    from app.booking_attention import assign_block_reason
+
+    blocked = assign_block_reason(b["status"], b.get("needs_reassignment"), b.get("booking_date"))
+    if blocked:
+        raise HTTPException(400, blocked)
     required = int(b["required_level"] or 1)
     rings_raw = get_setting(db, "assign_distance_rings_km", [10, 15, 20, 30])
     try:
@@ -554,8 +572,11 @@ def assign_pujari_to_booking(
     ).mappings().first()
     if not b:
         raise HTTPException(404, "Booking not found")
-    if b["status"] in ("cancelled", "completed"):
-        raise HTTPException(400, "Cannot assign pujari on a cancelled or completed booking")
+    from app.booking_attention import assign_block_reason
+
+    blocked = assign_block_reason(b["status"], b.get("needs_reassignment"), b.get("booking_date"))
+    if blocked:
+        raise HTTPException(400, blocked)
     pujari = db.execute(
         text(
             """
@@ -666,26 +687,16 @@ def assign_pujari_to_booking(
             language=ctx.get("language") or "en",
             extra={"status": "pending_acceptance"},
         )
+        from app.booking_details_notify import send_pujari_assignment
+        from app.booking_visibility import pujari_hours_before_full
+
+        data.details_hours = int(pujari_hours_before_full(db))
         if ctx.get("email"):
-            send_pujari_assigned_email(
-                to=ctx["email"],
-                data=data,
-                pujari_name=str(pujari_user.get("name") if pujari_user else ""),
-                recipient="customer",
-            )
-        if pujari_user and pujari_user.get("email"):
-            pdata = booking_email_data_from_row(
-                dict(b),
-                customer_name=str(pujari_user.get("name") or ""),
-                service_name=svc_name,
-                language="en",
-            )
-            send_pujari_assigned_email(
-                to=str(pujari_user["email"]),
-                data=pdata,
-                pujari_name=str(pujari_user.get("name") or ""),
-                recipient="pujari",
-            )
+            # Email 3: no pujari name; the customer sees the pujari after acceptance, inside the 20-hour window.
+            send_pujari_assigned_email(to=ctx["email"], data=data, recipient="customer")
+        if pujari_user:
+            # Email 1 (area only), or Email 2 at once when the puja is already inside the 20-hour window.
+            send_pujari_assignment(db, booking_id)
             create_notification(
                 db,
                 user_id=str(pujari_user["id"]),

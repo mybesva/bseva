@@ -168,7 +168,7 @@ def test_real_nginx_access_log_has_no_token():
         root = Path(tmp)
         inc = root / "templates"
         inc.mkdir()
-        for name in ("common.inc", "proxy.inc", "security.inc"):
+        for name in ("common.inc", "proxy.inc", "security.inc", "app-download.conf", "app-links.conf"):
             text = (TEMPLATES / name).read_text().replace("/etc/nginx/bseva-templates", str(inc))
             text = text.replace("http://api:8000", f"http://127.0.0.1:{upstream.server_port}")
             text = text.replace("root /usr/share/nginx/html;", f"root {root};")

@@ -262,6 +262,7 @@ export function StatusBadge({ status }: { status: string }) {
     pending: colors.warning,
     pending_acceptance: colors.warning,
     no_pujari_assigned: colors.destructive,
+    date_passed: colors.warning,
     under_review: colors.warning,
     in_progress: colors.info,
     cancelled: colors.destructive,

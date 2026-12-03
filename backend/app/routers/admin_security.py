@@ -223,3 +223,53 @@ def update_captcha_setting(
 
     cs.save(db, feature, body.enabled, user, rate_limit.client_ip(request))
     return _captcha_view(db)
+
+
+class OtpChannelIn(BaseModel):
+    channel: Literal["email", "whatsapp", "sms", "widget"]
+    mpin: str = Field(min_length=4, max_length=12)
+
+
+def _otp_channel_view(db: Session) -> dict:
+    from app import login_methods as lm
+
+    saved = lm.saved(db)
+    history = db.execute(
+        text(
+            """
+            SELECT actor_name, reason, created_at FROM security_audit_log
+            WHERE action = 'otp_channel_change' AND status = 'success' ORDER BY created_at DESC LIMIT 20
+            """
+        )
+    ).mappings().all()
+    return {
+        "selected": saved,
+        "effective": lm.effective(db),
+        "channels": [
+            # selectable=false: shown but disabled (WhatsApp and SMS for now). configured=false: chosen but cannot
+            # deliver yet (widget token missing), so email is used meanwhile.
+            {"channel": k, "label": v, "selectable": k in lm.SELECTABLE, "configured": lm.available(k)}
+            for k, v in lm.CHANNELS.items()
+        ],
+        "history": [row_dict(r) for r in history],
+    }
+
+
+@router.get("/otp-channel")
+def otp_channel_view(user=Depends(require_super_admin), db: Session = Depends(get_db)):
+    return _otp_channel_view(db)
+
+
+@router.put("/otp-channel")
+def update_otp_channel(body: OtpChannelIn, request: Request, user=Depends(require_super_admin), db: Session = Depends(get_db)):
+    """Choose the channel for registration and sign-in codes. Needs the Super Admin MPIN; audited."""
+    from app import login_methods as lm
+
+    sa.check_mpin(db, user, body.mpin, "otp_channel_change")
+    try:
+        lm.save(db, body.channel, user, rate_limit.client_ip(request))
+    except lm.OtpChannelError as e:
+        raise HTTPException(400, str(e)) from None
+    sa.clear_mpin_failures(db, str(user["id"]))
+    db.commit()
+    return _otp_channel_view(db)

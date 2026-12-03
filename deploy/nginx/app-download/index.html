@@ -1,0 +1,57 @@
+<!doctype html>
+<!-- Served by Nginx for /app and /pujari-app on desktops and unknown devices (deploy/nginx/templates/common.inc).
+     __APP_NAME__, __IOS_URL__ and __ANDROID_URL__ are filled in by Nginx from app-download.conf. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Download the __APP_NAME__ app</title>
+  <link rel="icon" href="/bseva-mark.png">
+  <style>
+    :root { --navy: #1B2B4B; --orange: #F07820; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+      padding: 24px; background: #FFF8EE; color: var(--navy);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    }
+    main {
+      width: 100%; max-width: 420px; text-align: center; background: #fff; border-radius: 20px;
+      padding: 36px 28px; border: 1px solid #F3E2CC; border-top: 6px solid var(--orange);
+    }
+    img { width: 96px; height: 96px; object-fit: contain; }
+    h1 { margin: 16px 0 6px; font-size: 26px; }
+    p { margin: 0 0 28px; color: #4A5568; line-height: 1.5; }
+    .stores { display: flex; flex-direction: column; gap: 12px; }
+    .store {
+      display: flex; align-items: center; justify-content: center; gap: 10px; padding: 14px 18px;
+      border-radius: 12px; font-size: 17px; font-weight: 600; text-decoration: none;
+    }
+    .store svg { width: 22px; height: 22px; flex: none; }
+    .apple { background: var(--navy); color: #fff; }
+    .google { background: var(--orange); color: #fff; }
+    .store:hover, .store:focus-visible { filter: brightness(1.1); }
+    .store:focus-visible { outline: 3px solid var(--navy); outline-offset: 3px; }
+    .site { display: inline-block; margin-top: 24px; color: var(--navy); font-size: 14px; }
+  </style>
+</head>
+<body>
+  <main>
+    <img src="/bseva-mark.png" alt="B-Seva">
+    <h1>__APP_NAME__</h1>
+    <p>Get the __APP_NAME__ app on your phone.</p>
+    <div class="stores">
+      <a class="store apple" href="__IOS_URL__" rel="noopener">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16.37 12.6c-.02-2.3 1.88-3.4 1.96-3.46-1.07-1.56-2.73-1.78-3.32-1.8-1.41-.14-2.76.83-3.47.83-.72 0-1.82-.81-2.99-.79-1.54.02-2.96.9-3.75 2.27-1.6 2.78-.41 6.89 1.15 9.14.76 1.1 1.67 2.34 2.86 2.3 1.15-.05 1.58-.74 2.97-.74 1.38 0 1.77.74 2.98.72 1.23-.02 2.01-1.12 2.76-2.23.87-1.28 1.23-2.52 1.25-2.58-.03-.01-2.38-.92-2.4-3.66zM14.1 5.86c.63-.77 1.06-1.83.94-2.89-.91.04-2.02.61-2.67 1.37-.58.67-1.1 1.76-.96 2.8 1.02.08 2.05-.52 2.69-1.28z"/></svg>
+        Download on the App Store
+      </a>
+      <a class="store google" href="__ANDROID_URL__" rel="noopener">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4.1 2.3a1.5 1.5 0 0 0-.6 1.2v17a1.5 1.5 0 0 0 .6 1.2l9.3-9.7-9.3-9.7zm10.4 10.8 2.6 2.7-11.2 6.3 8.6-9zm0-2.2-8.6-9 11.2 6.3-2.6 2.7zm3.9-1.6 2.9 1.6c.9.5.9 1.8 0 2.3l-2.9 1.6-2.8-2.8 2.8-2.7z"/></svg>
+        Get it on Google Play
+      </a>
+    </div>
+    <a class="site" href="/">Visit the B-Seva website</a>
+  </main>
+</body>
+</html>

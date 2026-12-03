@@ -476,8 +476,8 @@ def apply_reschedule(db: Session, quote: dict[str, Any], user: dict, *, paid_onl
     )
     write_audit(db, str(user["id"]), f"booking_rescheduled:{prior + 1}", "booking", booking_id)
 
-    old_label = f"{old_date.strftime('%d-%m-%Y')} {old_start.strftime('%H:%M')}"
-    new_label = f"{slot['date'].strftime('%d-%m-%Y')} {slot['start'].strftime('%H:%M')}"
+    old_label = f"{old_date.strftime('%d-%m-%Y')} {old_start.strftime('%I:%M %p').lstrip('0')}"
+    new_label = f"{slot['date'].strftime('%d-%m-%Y')} {slot['start'].strftime('%I:%M %p').lstrip('0')}"
     service_name = str(
         db.execute(text("SELECT name FROM services WHERE id = CAST(:id AS uuid)"), {"id": str(b["service_id"])}).scalar()
         or "Puja"

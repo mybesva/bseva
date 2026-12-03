@@ -142,8 +142,9 @@ def create_google_meet_event(
             }
         },
         "guestsCanModify": False,
-        "guestsCanInviteOthers": True,
-        "guestsCanSeeOtherGuests": True,
+        # Customer and pujari must not see each other's email address on the invite.
+        "guestsCanInviteOthers": False,
+        "guestsCanSeeOtherGuests": False,
     }
     params = {"conferenceDataVersion": "1", "sendUpdates": "all"}
     url = f"{CALENDAR_API}/calendars/{calendar_id}/events"
@@ -185,7 +186,7 @@ def patch_google_meet_attendees(*, event_id: str, attendee_emails: list[str]) ->
             url,
             params={"sendUpdates": "all"},
             headers={"Authorization": f"Bearer {token}"},
-            json={"attendees": attendees},
+            json={"attendees": attendees, "guestsCanSeeOtherGuests": False, "guestsCanInviteOthers": False},
         )
         if res.status_code >= 400:
             logger.warning("Google Calendar patch attendees failed: %s %s", res.status_code, res.text[:300])

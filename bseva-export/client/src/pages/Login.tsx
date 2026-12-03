@@ -5,6 +5,7 @@ import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import PasswordInput from "@/components/PasswordInput";
 import SuperAdminOtpForm, { type LoginChallenge } from "@/components/auth/SuperAdminOtpForm";
+import OtpLoginForm from "@/components/auth/OtpLoginForm";
 import { ACCOUNT_DELETION_PENDING, dashboardPath, loginApi, type AuthUser, type LoginPortal } from "@/lib/api";
 import { usePublicConfig } from "@/hooks/usePublicConfig";
 import { useAuth } from "@/_core/hooks/useAuth";
@@ -17,6 +18,8 @@ import { toast } from "sonner";
 import { LogIn } from "lucide-react";
 import { safeReturnUrl } from "@/const";
 import BSevaLogo from "@/components/BSevaLogo";
+
+type LoginMethod = "password" | "email_otp" | "widget_otp";
 
 export default function Login() {
   const [, setLocation] = useLocation();
@@ -44,6 +47,18 @@ export default function Login() {
         ? Boolean(config.captcha?.[`${portal}_login`])
         : Boolean(config.captcha?.customer_login || config.captcha?.pujari_login);
   const showCaptcha = portal !== "admin" && (needCaptcha || loginSwitchOn);
+  // Password sign-in is always there; customers and pujaris can also sign in with a code on the channel the Super
+  // Admin chose (email, or WhatsApp through the MSG91 widget). Admin sign-in is always the password.
+  const codeMethod: LoginMethod = config.otp_channel === "widget" ? "widget_otp" : "email_otp";
+  const methods: LoginMethod[] = portal === "admin" ? ["password"] : ["password", codeMethod];
+  const [chosenMethod, setChosenMethod] = useState<LoginMethod | null>(null);
+  const method: LoginMethod = chosenMethod && methods.includes(chosenMethod) ? chosenMethod : methods[0];
+  const methodLabel: Record<LoginMethod, string> = {
+    password: t("auth.password"),
+    email_otp: t("auth.methodEmailOtp"),
+    widget_otp: t("auth.methodWhatsapp"),
+  };
+  const otpChannel = { email_otp: "email", widget_otp: "widget" } as const;
 
   function goAfterLogin(role: string) {
     if (returnUrl && (role === "customer" || !roleHint || roleHint === "customer")) {
@@ -61,6 +76,7 @@ export default function Login() {
   useEffect(() => {
     setIdentifier("");
     setPassword("");
+    setChosenMethod(null);
   }, [roleHint]);
 
   async function finishLogin(signedIn: AuthUser) {
@@ -118,6 +134,42 @@ export default function Login() {
         ? t("auth.pujariLoginDescription")
         : t("auth.loginDesc");
 
+  const footer = (
+    <>
+      <p className="text-sm text-center text-muted-foreground">
+        {t("auth.newToBseva")}{" "}
+        <Link
+          href={
+            (() => {
+              const p = new URLSearchParams();
+              if (roleHint) p.set("role", roleHint);
+              if (returnUrl) p.set("returnUrl", returnUrl);
+              const q = p.toString();
+              return q ? `/register?${q}` : "/register";
+            })()
+          }
+          className="text-primary font-semibold"
+        >
+          {t("mobile.createAccount")}
+        </Link>
+      </p>
+      <p className="text-sm text-center">
+        <Link href="/" className="text-muted-foreground hover:text-primary">{t("auth.backHome")}</Link>
+      </p>
+      <p className="text-xs text-center text-muted-foreground">
+        By signing in you agree to our{" "}
+        <Link href={roleHint === "pujari" ? "/pujari-terms" : "/customer-terms"} className="underline hover:text-primary">
+          Terms
+        </Link>{" "}
+        and{" "}
+        <Link href="/privacy-policy" className="underline hover:text-primary">
+          Privacy Policy
+        </Link>
+        .
+      </p>
+    </>
+  );
+
   return (
     <Layout publicOnly>
       <div className="min-h-[70vh] flex items-center justify-center py-16 px-4 bg-gradient-to-b from-secondary/30 to-background">
@@ -132,8 +184,39 @@ export default function Login() {
             </CardDescription>
           </CardHeader>
           <CardContent>
+            {!challenge && methods.length > 1 ? (
+              <div className="mb-5">
+                <p className="mb-2 text-sm text-muted-foreground">{t("auth.signInWith")}</p>
+                <div role="tablist" className="grid gap-1 rounded-lg bg-muted p-1" style={{ gridTemplateColumns: `repeat(${methods.length}, minmax(0, 1fr))` }}>
+                  {methods.map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      role="tab"
+                      aria-selected={method === m}
+                      onClick={() => setChosenMethod(m)}
+                      className={
+                        "rounded-md px-2 py-1.5 text-sm font-medium transition-colors " +
+                        (method === m ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")
+                      }
+                    >
+                      {methodLabel[m]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
             {challenge ? (
               <SuperAdminOtpForm challenge={challenge} onDone={finishLogin} onBack={() => setChallenge(null)} />
+            ) : method !== "password" ? (
+              <div className="space-y-4">
+                <OtpLoginForm
+                  channel={otpChannel[method]}
+                  portal={portal === "customer" || portal === "pujari" ? portal : undefined}
+                  onDone={finishLogin}
+                />
+                {footer}
+              </div>
             ) : (
             <form key={roleHint || "default"} className="space-y-4" onSubmit={onSubmit} autoComplete="off">
               <div className="space-y-2">
@@ -182,37 +265,7 @@ export default function Login() {
                 <LogIn className="w-4 h-4 mr-2" />
                 {pending ? t("auth.loggingIn") : t("auth.login")}
               </Button>
-              <p className="text-sm text-center text-muted-foreground">
-                {t("auth.newToBseva")}{" "}
-                <Link
-                  href={
-                    (() => {
-                      const p = new URLSearchParams();
-                      if (roleHint) p.set("role", roleHint);
-                      if (returnUrl) p.set("returnUrl", returnUrl);
-                      const q = p.toString();
-                      return q ? `/register?${q}` : "/register";
-                    })()
-                  }
-                  className="text-primary font-semibold"
-                >
-                  {t("mobile.createAccount")}
-                </Link>
-              </p>
-              <p className="text-sm text-center">
-                <Link href="/" className="text-muted-foreground hover:text-primary">{t("auth.backHome")}</Link>
-              </p>
-              <p className="text-xs text-center text-muted-foreground">
-                By signing in you agree to our{" "}
-                <Link href={roleHint === "pujari" ? "/pujari-terms" : "/customer-terms"} className="underline hover:text-primary">
-                  Terms
-                </Link>{" "}
-                and{" "}
-                <Link href="/privacy-policy" className="underline hover:text-primary">
-                  Privacy Policy
-                </Link>
-                .
-              </p>
+              {footer}
             </form>
             )}
           </CardContent>

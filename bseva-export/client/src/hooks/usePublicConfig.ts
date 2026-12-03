@@ -5,6 +5,8 @@ export type PublicConfig = {
   virtual_puja_enabled: boolean;
   service_area_unavailable_heading?: string;
   service_area_unavailable_description?: string;
+  /** Admin wording for the pujari booking note when the customer arranges the samagri. Blank = translated default. */
+  pujari_customer_arranges_samagri_text?: string;
   customer_timezones?: { id: string; label: string }[];
   bseva_whatsapp_number: string;
   support_phone?: string;
@@ -21,6 +23,9 @@ export type PublicConfig = {
     customer_login: boolean;
     pujari_login: boolean;
   };
+  /** Where registration and "sign in with a code" send the code (Super Admin choice). "widget" = WhatsApp through
+   *  the MSG91 OTP widget. Password sign-in is always available. Missing = older API: email. */
+  otp_channel?: "email" | "whatsapp" | "sms" | "widget";
   customer_cancel_fee_over_48h_percent?: number;
   customer_cancel_fee_24_48h_percent?: number;
   customer_cancel_fee_under_24h_percent?: number;

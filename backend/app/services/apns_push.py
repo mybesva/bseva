@@ -8,7 +8,7 @@ Configuration (backend only):
   APNS_TEAM_ID         Apple team ID
   APNS_AUTH_KEY_FILE   path to the AuthKey_<id>.p8 file (servers: /run/bseva-secrets/apns_auth_key.p8)
   APNS_AUTH_KEY        alternatively the .p8 contents (literal "\\n" sequences are accepted)
-  APNS_TOPICS          optional comma list of bundle IDs to try (default: the three B-Seva apps)
+  APNS_TOPICS          optional comma list of bundle IDs to try (default: the B-Seva apps and their QA copies)
 """
 from __future__ import annotations
 
@@ -25,7 +25,8 @@ logger = logging.getLogger(__name__)
 
 PRODUCTION_HOST = "https://api.push.apple.com"
 SANDBOX_HOST = "https://api.sandbox.push.apple.com"
-DEFAULT_TOPICS = ("com.bseva.app", "com.bseva.pujari", "com.bseva.admin")
+# Live apps, then the QA copies (B-Seva QA, B-Seva Pujari QA) that testers use against the QA environment.
+DEFAULT_TOPICS = ("com.bseva.app", "com.bseva.pujari", "com.bseva.admin", "com.bseva.app.qa", "com.bseva.pujari.qa")
 # APNs device tokens are hex (32 bytes today). FCM registration tokens always contain ":" or "-"/"_".
 _APNS_TOKEN_RE = re.compile(r"[0-9a-fA-F]{64,200}")
 # Reasons meaning "this token is dead": deactivate it.

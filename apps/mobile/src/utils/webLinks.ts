@@ -1,5 +1,6 @@
 import { mapNotificationLinkToMobile } from "@bseva/config";
 import { Linking } from "react-native";
+import { IS_QA_APP, QA_ORIGIN } from "@/config/appVariant";
 
 const PRODUCTION_SITE = "https://www.b-seva.com";
 
@@ -10,6 +11,7 @@ const PRODUCTION_SITE = "https://www.b-seva.com";
  * because the dev API host does not serve the website.
  */
 export function resolveWebBase(): string {
+  if (IS_QA_APP) return QA_ORIGIN;
   const explicit = (process.env.EXPO_PUBLIC_WEB_URL || "").trim().replace(/\/$/, "");
   if (explicit) return explicit;
   const api = (process.env.EXPO_PUBLIC_API_URL || "").trim();

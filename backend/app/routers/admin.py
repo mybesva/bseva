@@ -507,6 +507,10 @@ def list_users(
     order = _sql_order(sort_by, sort_dir, _USER_SORT_COLUMNS, "u.created_at")
     sql += f" {order} LIMIT :lim OFFSET :off"
     items = [row_dict(r) for r in db.execute(text(sql), params).mappings().all()]
+    if role in ("customer", "pujari", "head_pujari"):
+        from app.referrals_admin import attach_referral_summary
+
+        attach_referral_summary(db, items, "customer" if role == "customer" else "pujari")
     return {
         "items": items,
         "total": total,
@@ -514,6 +518,26 @@ def list_users(
         "page_size": page_size,
         "pages": max(1, (total + page_size - 1) // page_size) if total else 1,
     }
+
+
+@router.get("/users/{user_id}/referrals")
+def user_referrals(
+    user_id: str,
+    user=Depends(require_any_permission("view_customers", "view_pujaris")),
+    db: Session = Depends(get_db),
+):
+    """Who referred this customer or pujari, and whom they referred (same side only)."""
+    from app.booking_access import is_uuid
+    from app.referrals_admin import referral_details
+
+    if not is_uuid(user_id):
+        raise HTTPException(404, "User not found")
+    target = db.execute(text("SELECT role FROM users WHERE id = CAST(:id AS uuid)"), {"id": user_id}).first()
+    if not target or target[0] not in _ROLE_VIEW_PERMISSION:
+        raise HTTPException(404, "User not found")
+    if not is_super_admin(user) and not has_permission(db, user, _ROLE_VIEW_PERMISSION[target[0]]):
+        raise HTTPException(403, "You do not have permission to view this account")
+    return referral_details(db, user_id, "customer" if target[0] == "customer" else "pujari")
 
 
 @router.post("/users/{user_id}/block")
@@ -775,6 +799,9 @@ def list_pujaris(
     from app.pujari_services import enrich_pujari_rows_with_service_counts
 
     items = enrich_pujari_rows_with_service_counts(db, [row_dict(r) for r in rows])
+    from app.referrals_admin import attach_referral_summary
+
+    attach_referral_summary(db, items, "pujari")
     return {
         "items": items,
         "total": total,

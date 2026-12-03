@@ -504,6 +504,42 @@ export function createApiClient(opts: ApiClientOptions) {
       return api("/auth/otp/request", { method: "POST", body: JSON.stringify(body) });
     },
 
+    /** Sign in with an emailed code (purpose "login" in requestOtp first). */
+    async loginWithEmailOtp(email: string, code: string) {
+      const out = await api<TokenOut>("/auth/login/otp", {
+        method: "POST",
+        body: JSON.stringify({ email, code, purpose: "login" }),
+      });
+      await opts.tokenStore.setToken(out.access_token);
+      return out;
+    },
+
+    /** WhatsApp code from the MSG91 OTP widget, sent by the server when the Super Admin chose that channel
+     *  (public config `otp_channel === "widget"`). Keep `request_token`: sign-in passes it to loginWithPhoneOtp,
+     *  registration sends it to register() as `phone_otp_token`. */
+    async requestPhoneOtp(
+      body: {
+        phone: string;
+        purpose: "login" | "register";
+        portal?: "customer" | "pujari";
+        account_type?: "customer" | "pujari";
+      } & CaptchaAnswer
+    ) {
+      return api<{ ok: boolean; message: string; request_token: string; expires_in_minutes: number; resend_after_seconds: number }>(
+        "/auth/phone-otp/request",
+        { method: "POST", body: JSON.stringify(body) }
+      );
+    },
+
+    async loginWithPhoneOtp(request_token: string, code: string) {
+      const out = await api<TokenOut>("/auth/phone-otp/verify", {
+        method: "POST",
+        body: JSON.stringify({ request_token, code }),
+      });
+      await opts.tokenStore.setToken(out.access_token);
+      return out;
+    },
+
     /** A new 5-character image CAPTCHA (the answer never leaves the server). `replaces` retires the old one. */
     async newCaptcha(purpose: "contact" | "register" | "login", replaces?: string) {
       return api<CaptchaChallenge>("/captcha", { method: "POST", body: JSON.stringify({ purpose, replaces }) });

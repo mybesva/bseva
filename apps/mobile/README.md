@@ -70,3 +70,35 @@ website. Paths: customer app `/my-bookings`, `/booking/<id>`, `/customer/...`, p
 - In the app, `app/+native-intent.tsx` maps the URL to the screen.
 
 Only builds made after this change open links; installed older builds keep opening the website.
+
+## QA apps (B-Seva QA, B-Seva Pujari QA)
+
+Testers use separate QA copies of the apps, so they can keep the live apps installed next to them. A QA app is the
+same app with its own id, name and icon, always pointed at **qa.b-seva.com** (`IS_QA_APP` in
+`src/config/appVariant.ts` forces the QA API and website whatever the build sets).
+
+| | Customer | Pujari |
+|---|---|---|
+| Name | B-Seva QA | B-Seva Pujari QA |
+| App id (Android and iOS) | `com.bseva.app.qa` | `com.bseva.pujari.qa` |
+| Icon | `assets/icon-qa.png`, `android-variants/customer-qa/` | `assets/icon-pujari-qa.png`, `android-variants/pujari-qa/` |
+| Firebase (project b-seva-61ab7) | `google-services.json`, `GoogleService-Info.qa.plist` | `google-services.json`, `GoogleService-Info.pujari-qa.plist` |
+| App links | qa.b-seva.com only (`deploy/nginx/well-known-qa`) | qa.b-seva.com only |
+| Store | Play Console internal testing, TestFlight | Play Console internal testing, TestFlight |
+
+Build them from `develop`:
+
+```bash
+# Android (signed with the same upload keys as the live apps, ~/bseva-keys)
+EXPO_PUBLIC_API_URL=https://qa.b-seva.com npx expo prebuild --platform android --clean
+cd android && ./gradlew bundleRelease -PbsevaQa=true                      # B-Seva QA
+cd android && ./gradlew bundleRelease -PbsevaQa=true -PbsevaApp=pujari    # B-Seva Pujari QA
+
+# iOS
+BSEVA_QA=1 EXPO_PUBLIC_API_URL=https://qa.b-seva.com npx expo prebuild --platform ios --clean                   # B-Seva QA
+BSEVA_QA=1 BSEVA_APP=pujari EXPO_PUBLIC_API_URL=https://qa.b-seva.com npx expo prebuild --platform ios --clean  # B-Seva Pujari QA
+```
+
+iPhone push to the QA apps comes from the QA server's APNs settings (`DEFAULT_TOPICS` in
+`backend/app/services/apns_push.py` includes the QA ids). Android push needs the QA server to have Firebase Admin
+credentials for project b-seva-61ab7.

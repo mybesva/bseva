@@ -5,10 +5,14 @@
 """
 from __future__ import annotations
 
+import logging
+
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.db import SessionLocal
+
+logger = logging.getLogger("bseva.jobs.booking_reminders")
 
 
 def send_upcoming_booking_reminders(db: Session | None = None, hours_ahead: int = 24) -> dict:
@@ -348,7 +352,16 @@ def notify_location_unlocked(db: Session | None = None) -> dict:
             )
             created += 1
         session.commit()
-        return {"created": created, "skipped": skipped, "hours": hours}
+        # Same window: Email 2 (pujari), Email 4 (customer) and calendar guests, in person and virtual.
+        try:
+            from app.booking_details_notify import run_details_window
+
+            details = run_details_window(session)
+        except Exception:
+            session.rollback()
+            logger.exception("details_window_job_failed")
+            details = {"error": True}
+        return {"created": created, "skipped": skipped, "hours": hours, "details_emails": details}
     finally:
         if own:
             session.close()

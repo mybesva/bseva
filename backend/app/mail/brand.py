@@ -147,6 +147,14 @@ def paragraph(text: str) -> str:
     return f'<p style="margin:0 0 12px;color:{TEXT};">{_esc(text)}</p>'
 
 
+def link_line(label: str, url: str) -> str:
+    """A labelled link on its own line (directions, join link)."""
+    return (
+        f'<p style="margin:0 0 12px;"><a href="{_esc(url)}" '
+        f'style="color:{NAVY};font-weight:600;text-decoration:underline;">{_esc(label)}</a></p>'
+    )
+
+
 def muted(text: str) -> str:
     return f'<p style="margin:0 0 12px;color:{MUTED};font-size:13px;">{_esc(text)}</p>'
 

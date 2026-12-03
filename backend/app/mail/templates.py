@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import date, datetime, time
 from typing import Any
 
 from app.mail.brand import (
@@ -10,6 +11,7 @@ from app.mail.brand import (
     detail_rows,
     format_inr_paise,
     heading,
+    link_line,
     muted,
     otp_box,
     paragraph,
@@ -48,6 +50,8 @@ class BookingEmailData:
     extra_rows: list[tuple[str, str]] = field(default_factory=list)
     checklist: list[tuple[str, list[str]]] = field(default_factory=list)
     test_mode: bool = False
+    # Hours before the puja when pujari and customer details are shared (admin setting).
+    details_hours: int = 20
 
 
 @dataclass
@@ -69,6 +73,36 @@ class InvoiceEmailData:
     test_mode: bool = False
 
 
+def email_date(value: Any) -> str:
+    """Dates in emails are day-month-year (04-12-2026). Unknown text is returned unchanged."""
+    if isinstance(value, datetime):
+        value = value.date()
+    if isinstance(value, date):
+        return value.strftime("%d-%m-%Y")
+    raw = str(value or "").strip()
+    if not raw:
+        return ""
+    try:
+        return date.fromisoformat(raw[:10]).strftime("%d-%m-%Y")
+    except ValueError:
+        return raw
+
+
+def email_time(value: Any) -> str:
+    """Times in emails are 12-hour (10:30 AM). A muhurtham written as text is returned unchanged."""
+    if isinstance(value, datetime):
+        value = value.time()
+    if isinstance(value, time):
+        return value.strftime("%I:%M %p").lstrip("0")
+    raw = str(value or "").strip()
+    if not raw:
+        return ""
+    try:
+        return time.fromisoformat(raw[:8]).strftime("%I:%M %p").lstrip("0")
+    except ValueError:
+        return raw
+
+
 def _greet(name: str, language: str) -> str:
     return email_greet(name, language)
 
@@ -84,8 +118,8 @@ def _booking_detail_rows(data: BookingEmailData) -> list[tuple[str, str]]:
         (L("customer"), data.customer_name),
         (L("bookingId"), data.booking_number or data.booking_id),
         (L("service"), data.service_name),
-        (L("date"), data.booking_date),
-        (L("timeMuhurtham"), data.muhurtham or data.start_time),
+        (L("date"), email_date(data.booking_date)),
+        (L("timeMuhurtham"), email_time(data.muhurtham or data.start_time)),
         (L("location"), data.location or "—"),
         (L("package"), data.package or "—"),
         (L("mainPuja"), format_inr_paise(data.main_puja_paise)),
@@ -282,23 +316,25 @@ def pujari_assigned_email(
     pujari_name: str = "",
     recipient: str = "customer",
 ) -> EmailContent:
-    subject = f"BSeva — Pujari assigned ({data.booking_number or data.booking_id})" + (
+    """Customer email when a pujari is assigned (Email 3).
+
+    The pujari's name is not included: customers see their pujari only once the pujari has accepted and the
+    20-hour window has opened (app.booking_visibility), and then by customer_pujari_details_email.
+    Pujaris get pujari_new_assignment_email instead. pujari_name/recipient are kept for older callers.
+    """
+    subject = f"BSeva — Your booking is being arranged ({data.booking_number or data.booking_id})" + (
         " [TEST]" if data.test_mode else ""
     )
-    if recipient == "pujari":
-        intro = "A new booking has been assigned to you. Please review and accept."
-        title = "New Booking Assignment"
-    else:
-        intro = f"Pujari {pujari_name or 'has been'} assigned to your booking." if pujari_name else "A pujari has been assigned to your booking."
-        title = "Pujari Assigned"
-    rows = _booking_detail_rows(data)
-    if pujari_name:
-        rows.insert(2, ("Pujari", pujari_name))
+    intro = (
+        f"We have found a pujari for your {data.service_name} on {email_date(data.booking_date)} at "
+        f"{email_time(data.muhurtham or data.start_time)}. Your pujari's details will be shared "
+        f"{data.details_hours} hours before the puja."
+    )
     body = (
-        heading(title)
+        heading("Booking Update")
         + paragraph(_greet(data.customer_name, data.language))
         + paragraph(intro)
-        + detail_rows(rows)
+        + detail_rows(_booking_detail_rows(data))
     )
     html = render_email(
         title=subject,
@@ -309,12 +345,177 @@ def pujari_assigned_email(
         language=data.language,
         test_banner=data.test_mode,
     )
-    return EmailContent(
-        subject=subject,
-        html=html,
-        text=_booking_text(data, intro),
-        template_id="pujari_assigned",
+    return EmailContent(subject=subject, html=html, text=_booking_text(data, intro), template_id="pujari_assigned")
+
+
+@dataclass
+class PujariBookingEmailData:
+    """What a pujari may see about a booking. Never the customer's prices, totals or payment status."""
+
+    pujari_name: str = ""
+    booking_id: str = ""
+    booking_number: str = ""
+    service_name: str = "Puja"
+    package: str = ""
+    booking_date: Any = ""
+    start_time: Any = ""
+    duration: str = ""
+    virtual: bool = False
+    area: str = ""
+    # Filled only once the 20-hour window has opened (pujari_booking_details_email).
+    customer_name: str = ""
+    address: str = ""
+    directions_url: str = ""
+    join_url: str = ""
+    special_instructions: str = ""
+    samagri: str = ""
+    dakshina_paise: int = 0
+    details_hours: int = 20
+    otp_minutes: int = 15
+    test_mode: bool = False
+
+
+def _pujari_booking_url(booking_id: str) -> str:
+    """The pujari's own booking page (not the customer's /booking page)."""
+    from app.mail.smtp_config import app_base_url
+
+    return f"{app_base_url()}/pujari/bookings/{booking_id}"
+
+
+def _pujari_common_rows(d: PujariBookingEmailData) -> list[tuple[str, str]]:
+    return [
+        ("Booking ID", d.booking_number or d.booking_id),
+        ("Service", d.service_name),
+        ("Package", d.package.title() if d.package else ""),
+        ("Date", email_date(d.booking_date)),
+        ("Time / Muhurtham", email_time(d.start_time)),
+        ("Duration", d.duration),
+    ]
+
+
+def _pujari_email(d: PujariBookingEmailData, *, subject: str, title: str, intro: str, rows, extra_html: str,
+                  note: str, template_id: str) -> EmailContent:
+    rows = [(k, v) for k, v in rows if v not in (None, "")]
+    body = heading(title) + paragraph(f"Namaste {d.pujari_name or 'Pujari ji'},") + paragraph(intro) + detail_rows(rows)
+    body += extra_html + (muted(note) if note else "")
+    html = render_email(
+        title=subject,
+        preheader=intro,
+        body_html=body,
+        cta_label="View Booking",
+        cta_url=_pujari_booking_url(d.booking_id) if d.booking_id else None,
+        test_banner=d.test_mode,
     )
+    lines = [f"Namaste {d.pujari_name or 'Pujari ji'},", "", intro, ""] + [f"{k}: {v}" for k, v in rows]
+    if d.directions_url:
+        lines.append(f"Directions: {d.directions_url}")
+    if d.join_url:
+        lines.append(f"Join link: {d.join_url}")
+    if note:
+        lines += ["", note]
+    if d.booking_id:
+        lines += ["", f"View booking: {_pujari_booking_url(d.booking_id)}"]
+    if d.test_mode:
+        lines.insert(0, "[TEST EMAIL — Not a real booking or payment]\n")
+    return EmailContent(subject=subject, html=html, text="\n".join(lines), template_id=template_id)
+
+
+def pujari_new_assignment_email(d: PujariBookingEmailData) -> EmailContent:
+    """Email 1: sent when a pujari is assigned, before the 20-hour window. Area only, no customer details."""
+    number = d.booking_number or d.booking_id
+    rows = _pujari_common_rows(d) + [
+        ("Area", "Online" if d.virtual else d.area),
+        ("Puja type", "Virtual Puja" if d.virtual else "In-Person Puja"),
+        ("Samagri", d.samagri),
+        ("Your Dakshina", format_inr_paise(d.dakshina_paise)),
+    ]
+    what = "join link" if d.virtual else "address and contact details"
+    return _pujari_email(
+        d,
+        subject=f"BSeva — New booking for you ({number})" + (" [TEST]" if d.test_mode else ""),
+        title="New Booking Assignment",
+        intro="A new booking has been assigned to you. Please review and accept it in the BSeva app.",
+        rows=rows,
+        extra_html="",
+        note=f"The customer's {what} will be shared {d.details_hours} hours before the puja.",
+        template_id="pujari_new_assignment",
+    )
+
+
+def pujari_booking_details_email(d: PujariBookingEmailData) -> EmailContent:
+    """Email 2: sent when the 20-hour window opens (or at once for a late booking). Full puja details."""
+    number = d.booking_number or d.booking_id
+    rows = [r for r in _pujari_common_rows(d) if r[0] not in ("Package", "Duration")] + [
+        ("Customer", d.customer_name),
+        ("Join link" if d.virtual else "Address", d.join_url if d.virtual else d.address),
+        ("Special Instructions", d.special_instructions),
+        ("Samagri", d.samagri),
+        ("Your Dakshina", format_inr_paise(d.dakshina_paise)),
+    ]
+    links = ""
+    if d.virtual and d.join_url:
+        links = link_line("Join Puja", d.join_url)
+    elif d.directions_url:
+        links = link_line("Get Directions", d.directions_url)
+    return _pujari_email(
+        d,
+        subject=f"BSeva — Booking details now available ({number})" + (" [TEST]" if d.test_mode else ""),
+        title="Your Puja Details",
+        intro="The full details for your upcoming puja are now available.",
+        rows=rows,
+        extra_html=links,
+        note=f"The puja start code (OTP) will be available {d.otp_minutes} minutes before the start time.",
+        template_id="pujari_booking_details",
+    )
+
+
+def customer_pujari_details_email(
+    data: BookingEmailData,
+    *,
+    pujari_name: str,
+    join_url: str = "",
+    tracking_minutes: int = 15,
+    virtual: bool = False,
+) -> EmailContent:
+    """Email 4: the customer's pujari, sent once the pujari has accepted and the 20-hour window has opened.
+    The pujari's phone and email are not included; the customer contacts the pujari from the app."""
+    number = data.booking_number or data.booking_id
+    subject = f"BSeva — Your pujari for your puja ({number})" + (" [TEST]" if data.test_mode else "")
+    intro = (
+        f"Your pujari for {data.service_name} on {email_date(data.booking_date)} at "
+        f"{email_time(data.muhurtham or data.start_time)}:"
+    )
+    rows = [
+        ("Booking ID", number),
+        ("Pujari", pujari_name),
+        ("Contact", "Call or chat from the BSeva app"),
+    ]
+    if virtual:
+        rows.append(("Join link", join_url))
+    else:
+        rows.append(("Live tracking", f"Available {tracking_minutes} minutes before the puja"))
+    rows = [(k, v) for k, v in rows if v]
+    body = (
+        heading("Your Pujari")
+        + paragraph(_greet(data.customer_name, data.language))
+        + paragraph(intro)
+        + detail_rows(rows)
+        + (link_line("Join Puja", join_url) if virtual and join_url else "")
+    )
+    html = render_email(
+        title=subject,
+        preheader=f"Your pujari: {pujari_name}",
+        body_html=body,
+        cta_label="View Booking",
+        cta_url=booking_url(data.booking_id) if data.booking_id else None,
+        language=data.language,
+        test_banner=data.test_mode,
+    )
+    text_lines = [_greet(data.customer_name, data.language), "", intro, ""] + [f"{k}: {v}" for k, v in rows]
+    if data.booking_id:
+        text_lines += ["", f"View booking: {booking_url(data.booking_id)}"]
+    text_lines += ["", _closing(data.language)]
+    return EmailContent(subject=subject, html=html, text="\n".join(text_lines), template_id="customer_pujari_details")
 
 
 def payment_confirmation_email(data: BookingEmailData, *, transaction_id: str = "", method: str = "") -> EmailContent:
@@ -363,8 +564,8 @@ def invoice_receipt_email(data: InvoiceEmailData) -> EmailContent:
             ("Booking ID", data.booking_number or data.booking_id),
             ("Customer", data.customer_name),
             ("Service", data.service_name),
-            ("Booking Date", data.booking_date),
-            ("Payment Date", data.payment_date),
+            ("Booking Date", email_date(data.booking_date)),
+            ("Payment Date", email_date(data.payment_date)),
             ("Payment Method", data.payment_method or "—"),
             ("Transaction / reference", data.transaction_id or "—"),
         ]
@@ -397,7 +598,7 @@ def invoice_receipt_email(data: InvoiceEmailData) -> EmailContent:
         f"Booking: {data.booking_number or data.booking_id}",
         f"Service: {data.service_name}",
         f"Amount paid: {format_inr_paise(data.total_paid_paise)}",
-        f"Service date: {data.booking_date}",
+        f"Service date: {email_date(data.booking_date)}",
         "",
         "Thank you for choosing BSeva.",
         "",
@@ -490,7 +691,7 @@ def booking_rescheduled_email(
     )
     extra = list(data.extra_rows)
     if previous_date or previous_time:
-        extra.append(("Previous Schedule", f"{previous_date} {previous_time}".strip()))
+        extra.append(("Previous Schedule", f"{email_date(previous_date)} {email_time(previous_time)}".strip()))
     payload = BookingEmailData(**{**data.__dict__, "extra_rows": extra})
     body = (
         heading("Booking Rescheduled / Updated")

@@ -6,7 +6,7 @@ import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import PasswordInput, { passwordStrengthOk } from "@/components/PasswordInput";
 import { LegalInlineLink } from "@/components/LegalModal";
-import { api, registerApi } from "@/lib/api";
+import { api, registerApi, requestPhoneOtp } from "@/lib/api";
 import { REGISTRATION_CONSENT_LABEL, TERMS_VERSION, PRIVACY_VERSION } from "@/lib/legal";
 import { useI18n } from "@/i18n/I18nProvider";
 import { PREFERRED_LANGUAGES, uiLangFromPreferred, type PreferredLang } from "@/lib/languages";
@@ -48,6 +48,8 @@ export default function Register() {
   // Super Admin switch for this account type (Settings > CAPTCHA); also shown if the server asks for it.
   const [captchaAsked, setCaptchaAsked] = useState(false);
   const otpCaptchaEnabled = captchaAsked || Boolean(publicConfig.captcha?.[`${accountType}_register`]);
+  // Super Admin choice: the sign-up code goes to the email, or on WhatsApp to the phone (MSG91 OTP widget).
+  const codeOnWhatsapp = publicConfig.otp_channel === "widget";
   const [name, setName] = useState("");
   const [pujariName, setPujariName] = useState<PersonNameParts>({
     first_name: "",
@@ -66,6 +68,7 @@ export default function Register() {
   const [otpExpiresAt, setOtpExpiresAt] = useState<number | null>(null);
   const [otpSecondsLeft, setOtpSecondsLeft] = useState(0);
   const [otpSending, setOtpSending] = useState(false);
+  const [phoneOtpToken, setPhoneOtpToken] = useState("");
   const [consent, setConsent] = useState(false);
   const [pending, setPending] = useState(false);
   const [referralCode, setReferralCode] = useState(() => {
@@ -124,6 +127,21 @@ export default function Register() {
     setOtpSending(true);
     try {
       const phoneE164 = toE164(countryCode, phoneDigits);
+      if (codeOnWhatsapp) {
+        const sent = await requestPhoneOtp(phoneE164, "register", {
+          account_type: accountType,
+          ...(otpCaptchaEnabled ? otpCaptchaRef.current?.values() : {}),
+        });
+        const mins = sent.expires_in_minutes ?? 15;
+        setPhoneOtpToken(sent.request_token);
+        setOtpWindowSec(mins * 60);
+        setOtpSent(true);
+        setOtpExpiresAt(Date.now() + mins * 60 * 1000);
+        setOtpMessage(`${sent.message} Valid for ${mins} minutes.`);
+        setFieldErrors((prev) => ({ ...prev, otp: undefined }));
+        toast.success(sent.message);
+        return;
+      }
       const out = await api<{
         ok: boolean;
         message?: string;
@@ -184,7 +202,7 @@ export default function Register() {
       return;
     }
     if (!otpSent) {
-      toast.error("Send the OTP to your email first");
+      toast.error(codeOnWhatsapp ? "Send the code on WhatsApp first" : "Send the OTP to your email first");
       return;
     }
     if (otpExpired) {
@@ -193,7 +211,7 @@ export default function Register() {
     }
     if (!otp.trim()) {
       setFieldErrors((prev) => ({ ...prev, otp: "Enter the verification code" }));
-      toast.error("Enter the verification code sent to your email");
+      toast.error(codeOnWhatsapp ? "Enter the code sent on WhatsApp" : "Enter the verification code sent to your email");
       return;
     }
     if (accountType === "pujari") {
@@ -231,6 +249,7 @@ export default function Register() {
         phone: phoneE164,
         password,
         otp: otp.trim(),
+        ...(codeOnWhatsapp && phoneOtpToken ? { phone_otp_token: phoneOtpToken } : {}),
         language,
         calendar_preference: "solar",
         // Service level is assigned by Admin only — not chosen at registration
@@ -381,8 +400,8 @@ export default function Register() {
                 </div>
               </div>
               <div className="space-y-2">
-                <Label>{t("auth.emailOtp.label")} <span className="text-destructive">*</span></Label>
-                <p className="text-xs text-muted-foreground">{t("auth.emailOtp.help")}</p>
+                <Label>{t(codeOnWhatsapp ? "auth.whatsappOtp.label" : "auth.emailOtp.label")} <span className="text-destructive">*</span></Label>
+                <p className="text-xs text-muted-foreground">{t(codeOnWhatsapp ? "auth.whatsappOtp.help" : "auth.emailOtp.help")}</p>
                 <div className="flex gap-2">
                   <Input
                     value={otp}
@@ -397,7 +416,7 @@ export default function Register() {
                     aria-invalid={!!fieldErrors.otp}
                   />
                   <Button type="button" variant="secondary" disabled={!canResendOtp} onClick={() => void sendOtp()}>
-                    {otpSending ? "Sending…" : otpSent ? "Resend" : t("auth.emailOtp.send")}
+                    {otpSending ? "Sending…" : otpSent ? "Resend" : t(codeOnWhatsapp ? "auth.whatsappOtp.send" : "auth.emailOtp.send")}
                   </Button>
                 </div>
                 {otpCaptchaEnabled ? <CaptchaField ref={otpCaptchaRef} purpose="register" disabled={otpSending} /> : null}

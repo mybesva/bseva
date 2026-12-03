@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Pujari QA app (-PbsevaApp=pujari -PbsevaQa=true): own name and QA icon. -->
+<resources>
+  <string name="app_name">B-Seva Pujari QA</string>
+</resources>

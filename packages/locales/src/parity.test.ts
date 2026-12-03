@@ -28,6 +28,8 @@ const IDENTICAL_OK = new Set([
   "pujari.public.gotra",
   "pujari.angikara.address",
   "footer.rights",
+  "auth.methodWhatsapp",
+  "auth.methodSms",
   "home.brandClose",
   "booking.basic",
   "booking.standard",

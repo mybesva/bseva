@@ -286,9 +286,12 @@ def ensure_booking_access(db: Session, user: dict, booking_id: str, action: str 
     Non-admin roles are untouched (their ownership checks live in the endpoints)."""
     if user.get("role") not in ("admin", "super_admin") or is_super_admin(user):
         return
-    row = db.execute(
-        text("SELECT mode FROM bookings WHERE id = CAST(:id AS uuid)"), {"id": booking_id}
-    ).first()
+    from app.booking_access import is_uuid
+
+    # GET /bookings/{ref} also accepts a booking number; never cast a non-UUID (Postgres would abort the transaction).
+    ref = str(booking_id or "").strip()
+    sql = "SELECT mode FROM bookings WHERE id = CAST(:id AS uuid)" if is_uuid(ref) else "SELECT mode FROM bookings WHERE booking_number = :id"
+    row = db.execute(text(sql), {"id": ref}).first()
     mode = row[0] if row else None
     if not has_permission(db, user, *booking_permissions(mode, action)):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "You do not have permission for this booking")

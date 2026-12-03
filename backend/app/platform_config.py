@@ -17,6 +17,9 @@ _DEFAULTS: dict[str, Any] = {
         "We could not find an eligible BSeva pujari near this location. "
         "Please try another address or check again soon."
     ),
+    # Note on the pujari's booking screen when the customer did not take B-Seva's Samagri/Alankaram kit.
+    # Blank = the built-in translated text in the pujari's own language.
+    "pujari_customer_arranges_samagri_text": "",
     "pujari_settlement_days": 3,
     "reschedule_enabled": True,
     "reschedule_cutoff_hours": 48,

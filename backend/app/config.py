@@ -85,6 +85,13 @@ class Settings(BaseSettings):
     msg91_whatsapp_number: str = "919014654994"
     msg91_template_namespace: str = "a95fd426_accf_44f7_b1fe_43fc50769841"
     msg91_request_timeout_seconds: float = 10.0
+    # Verification codes through the MSG91 OTP widget "BSevaOTP" (app.msg91_otp; WhatsApp, sent from MSG91's
+    # "Verify" business number), called server side. MSG91_OTP_WIDGET_TOKEN is the widget's tokenAuth (MSG91 > OTP >
+    # Tokens), kept in the secret store; it needs no IP whitelisting, unlike MSG91_AUTHKEY. The widget option stays
+    # unavailable until the token is set. Captcha and Invisible OTP stay OFF in the widget settings.
+    msg91_otp_api_base: str = "https://api.msg91.com/api/v5"
+    msg91_otp_widget_id: str = "366b4465416e353237343939"
+    msg91_otp_widget_token: str = ""
     # Online payments. PAYMENT_GATEWAY names the gateway new checkouts use. Default "cashfree": it is used wherever
     # its keys are configured (CASHFREE_PG_*); with no keys there is no online gateway. Set it empty to turn online
     # payments off. Each stored payment keeps its own provider, so refunds and status checks never follow this.

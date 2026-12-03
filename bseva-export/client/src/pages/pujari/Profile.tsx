@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { pujariMissingLabelKeys } from "@bseva/config";
 import { useLocation, useSearch } from "wouter";
 import PujariOnboardingWalkthrough, { usePujariOnboardingGate } from "@/components/PujariOnboardingWalkthrough";
 import { PujariPortal } from "@/components/RolePortals";
@@ -61,6 +62,8 @@ function ProfileForm({ setupBanner }: { setupBanner?: boolean }) {
   const [countryCode, setCountryCode] = useState("+91");
   const [phoneNational, setPhoneNational] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  // Set once the profile and photo have loaded, so missing fields are marked red as soon as the page opens.
+  const [checkOnOpen, setCheckOnOpen] = useState(false);
 
   async function load() {
     const p = await api<any>("/pujari/profile");
@@ -71,6 +74,7 @@ function ProfileForm({ setupBanner }: { setupBanner?: boolean }) {
     setSameAddr(!!p.permanent_address && p.permanent_address === p.present_address);
     setSameWa(!!p.mobile_number && p.mobile_number === p.whatsapp_number);
     await loadMedia(p);
+    if ((p.missing_fields || []).length) setCheckOnOpen(true);
   }
 
   async function loadMedia(p: any) {
@@ -96,6 +100,13 @@ function ProfileForm({ setupBanner }: { setupBanner?: boolean }) {
   useEffect(() => {
     void load().catch((e) => toast.error(e.message));
   }, []);
+
+  useEffect(() => {
+    if (!checkOnOpen || !profile) return;
+    setCheckOnOpen(false);
+    setFieldErrors(validateForm());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [checkOnOpen, profile]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -243,6 +254,7 @@ function ProfileForm({ setupBanner }: { setupBanner?: boolean }) {
       on ? Array.from(new Set([...langs, item])) : langs.filter((x) => x !== item),
     );
   }
+  const missingKeys = pujariMissingLabelKeys(profile.missing_fields);
   const isVerified =
     profile.profile_status === "verified" ||
     (profile.verification_status === "approved" && (!!profile.profile_submitted_at || pct >= 100));
@@ -278,6 +290,16 @@ function ProfileForm({ setupBanner }: { setupBanner?: boolean }) {
         <p className={`text-sm mt-2 ${isVerified || pct >= 100 ? "text-muted-foreground" : "font-medium text-primary"}`}>
           {isVerified || pct >= 100 ? t("pujari.profile.done") : t("pujari.profile.prompt")}
         </p>
+        {!isVerified && missingKeys.length ? (
+          <div className="mt-3 rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-500/50 dark:bg-red-500/10 dark:text-red-200">
+            <p className="font-semibold">{t("pujari.missing.title")}</p>
+            <ul className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+              {missingKeys.map((key) => (
+                <li key={key}>• {t(key).replace(/\s*\*$/, "")}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
         {!isVerified && pct < 100 && (
           <p className="text-xs text-muted-foreground mt-1">
             Status: <span className="font-semibold text-orange-600">Not verified</span> until profile is 100% and submitted.

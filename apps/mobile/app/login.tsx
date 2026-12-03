@@ -5,7 +5,7 @@ import { loginSchema } from "@bseva/validation";
 import { ApiError, isCaptchaErrorCode, type CaptchaFlags } from "@bseva/api-client";
 import { useQuery } from "@tanstack/react-query";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CaptchaField, type CaptchaHandle } from "@/components/CaptchaField";
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -49,6 +49,96 @@ export default function LoginScreen() {
   const [captchaAsked, setCaptchaAsked] = useState(false);
   const showCaptcha = captchaAsked || loginSwitchOn;
   const captchaRef = useRef<CaptchaHandle>(null);
+  // Password is always there; customers and pujaris can also sign in with a code on the Super Admin's channel:
+  // email, or WhatsApp through the MSG91 OTP widget.
+  const codeOnWhatsapp = config.data?.otp_channel === "widget";
+  const [method, setMethod] = useState<"password" | "code">("password");
+  const [contact, setContact] = useState("");
+  const [code, setCode] = useState("");
+  const [codeSent, setCodeSent] = useState(false);
+  const [requestToken, setRequestToken] = useState("");
+  const [codeSending, setCodeSending] = useState(false);
+  const [resendIn, setResendIn] = useState(0);
+  useEffect(() => {
+    if (resendIn <= 0) return;
+    const id = setTimeout(() => setResendIn((s) => s - 1), 1000);
+    return () => clearTimeout(id);
+  }, [resendIn]);
+  useEffect(() => {
+    setContact("");
+    setCode("");
+    setCodeSent(false);
+    setRequestToken("");
+    setResendIn(0);
+  }, [codeOnWhatsapp]);
+
+  async function finishSignIn(user: { role: string }) {
+    if (!roleAllowedInApp(user.role)) {
+      // Valid account, wrong app: end this session and point to the right app.
+      await logout();
+      setError(t(wrongAppMessageKey(user.role)));
+      return;
+    }
+    await refresh();
+    if (isAdminRole(user.role)) {
+      router.replace("/admin-web");
+      return;
+    }
+    router.replace(routeForRole(user.role) as never);
+  }
+
+  function showError(e: unknown) {
+    const code = e instanceof ApiError ? e.code : undefined;
+    const key = errorKeyForCode(code);
+    setError(key ? userMessage(t, key, t("errors.loginFailed")) || t("errors.loginFailed") : apiErrorMessage(t, e, "errors.loginFailed"));
+  }
+
+  async function sendCode() {
+    setError(null);
+    if (!contact.trim()) {
+      setError(t("auth.checkDetails"));
+      return;
+    }
+    setCodeSending(true);
+    try {
+      if (codeOnWhatsapp) {
+        const out = await apiClient.requestPhoneOtp({
+          phone: contact.trim(),
+          purpose: "login",
+          ...(roleHint ? { portal: roleHint } : {}),
+        });
+        setRequestToken(out.request_token);
+      } else {
+        await apiClient.requestOtp({ email: contact.trim().toLowerCase(), purpose: "login" });
+      }
+      setCodeSent(true);
+      setCode("");
+      setResendIn(60);
+    } catch (e: unknown) {
+      showError(e);
+    } finally {
+      setCodeSending(false);
+    }
+  }
+
+  async function verifyCode() {
+    setError(null);
+    if (!code.trim()) {
+      setError(t("auth.checkDetails"));
+      return;
+    }
+    setPending(true);
+    try {
+      const out = codeOnWhatsapp
+        ? await apiClient.loginWithPhoneOtp(requestToken, code.trim())
+        : await apiClient.loginWithEmailOtp(contact.trim().toLowerCase(), code.trim());
+      await finishSignIn(out.user);
+    } catch (e: unknown) {
+      showError(e);
+    } finally {
+      setPending(false);
+    }
+  }
 
   async function onSubmit() {
     setError(null);
@@ -65,18 +155,7 @@ export default function LoginScreen() {
         ...(roleHint ? { portal: roleHint } : {}),
         ...(showCaptcha ? captchaRef.current?.values() : {}),
       });
-      if (!roleAllowedInApp(out.user.role)) {
-        // Valid account, wrong app: end this session and point to the right app.
-        await logout();
-        setError(t(wrongAppMessageKey(out.user.role)));
-        return;
-      }
-      await refresh();
-      if (isAdminRole(out.user.role)) {
-        router.replace("/admin-web");
-        return;
-      }
-      router.replace(routeForRole(out.user.role) as never);
+      await finishSignIn(out.user);
     } catch (e: unknown) {
       const code = e instanceof ApiError ? e.code : undefined;
       // Each image works once.
@@ -119,6 +198,64 @@ export default function LoginScreen() {
             <LanguagePicker />
             <View style={{ gap: 14 }}>
               <ErrorBanner message={error} />
+              <AppText variant="small" color={colors.mutedForeground}>
+                {t("auth.signInWith")}
+              </AppText>
+              <View style={{ flexDirection: "row", gap: 8 }}>
+                {(["password", "code"] as const).map((m) => (
+                  <View key={m} style={{ flex: 1 }}>
+                    <PrimaryButton
+                      title={m === "password" ? t("auth.password") : codeOnWhatsapp ? t("auth.methodWhatsapp") : t("auth.methodEmailOtp")}
+                      variant={method === m ? "primary" : "outline"}
+                      onPress={() => {
+                        setError(null);
+                        setMethod(m);
+                      }}
+                    />
+                  </View>
+                ))}
+              </View>
+              {method === "code" ? (
+                <>
+                  <Field
+                    label={codeOnWhatsapp ? t("auth.phone") : t("auth.email")}
+                    value={contact}
+                    onChangeText={setContact}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    keyboardType={codeOnWhatsapp ? "phone-pad" : "email-address"}
+                    editable={!codeSent}
+                  />
+                  {codeSent ? (
+                    <>
+                      <Field
+                        label={t("auth.otp")}
+                        value={code}
+                        onChangeText={(v: string) => setCode(v.replace(/\D/g, ""))}
+                        keyboardType="number-pad"
+                        textContentType="oneTimeCode"
+                        maxLength={8}
+                      />
+                      <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+                        <Pressable hitSlop={8} onPress={() => setCodeSent(false)}>
+                          <AppText variant="small" color={colors.primary} style={{ fontWeight: "700" }}>
+                            {t("auth.changeContact")}
+                          </AppText>
+                        </Pressable>
+                        <Pressable hitSlop={8} disabled={resendIn > 0 || codeSending} onPress={() => void sendCode()}>
+                          <AppText variant="small" color={resendIn > 0 ? colors.mutedForeground : colors.primary} style={{ fontWeight: "700" }}>
+                            {resendIn > 0 ? t("auth.resendIn", { seconds: resendIn }) : t("auth.resendOtp")}
+                          </AppText>
+                        </Pressable>
+                      </View>
+                      <PrimaryButton title={pending ? t("auth.signingIn") : t("auth.verifyOtp")} loading={pending} onPress={verifyCode} />
+                    </>
+                  ) : (
+                    <PrimaryButton title={t("auth.sendOtp")} loading={codeSending} onPress={sendCode} />
+                  )}
+                </>
+              ) : null}
+              <View style={{ gap: 14, display: method === "password" ? "flex" : "none" }}>
               <Field
                 label={t("auth.emailOrPhone")}
                 value={identifier}
@@ -161,6 +298,7 @@ export default function LoginScreen() {
                 </AppText>
               </Pressable>
               <PrimaryButton title={pending ? t("auth.signingIn") : t("auth.signIn")} loading={pending} onPress={onSubmit} />
+              </View>
               <Pressable onPress={() => router.push({ pathname: "/register", params: roleHint ? { role: roleHint } : {} })}>
                 <AppText color={colors.primary} style={{ textAlign: "center", fontWeight: "700" }}>
                   {t("mobile.createAccount")}

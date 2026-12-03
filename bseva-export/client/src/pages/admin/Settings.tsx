@@ -23,6 +23,7 @@ import { Pencil, Plus, Trash2, X } from "lucide-react";
 import type { PujariLevelRow } from "@/hooks/usePujariLevels";
 import { useAuth } from "@/_core/hooks/useAuth";
 import CaptchaSettingsCard from "@/components/admin/CaptchaSettingsCard";
+import LoginMethodsCard from "@/components/admin/LoginMethodsCard";
 
 const emptyRoleForm = { title: "", summary: "", examplesText: "" };
 
@@ -112,6 +113,13 @@ const PLATFORM_KEYS: PlatformKey[] = [
     group: "service_area",
     multiline: true,
     hint: "Explain that service is unavailable at this location and how the customer can get help or check back later.",
+  },
+  {
+    key: "pujari_customer_arranges_samagri_text",
+    label: "Pujari Note When Customer Arranges Samagri",
+    type: "string",
+    group: "booking",
+    hint: "Shown to the pujari on a booking without B-Seva's Samagri or Alankaram. Leave blank to use the standard text in the pujari's language: “The customer will arrange the puja items (samagri).” Text entered here is shown as typed, in every language.",
   },
   { key: "puja_start_otp_before_minutes", label: "Start OTP Available Minutes Before Start", type: "number", group: "booking", hint: "Default 15." },
   {
@@ -898,7 +906,7 @@ export default function Settings() {
           ...SETTING_GROUPS.map((group) => ({ id: `settings-${group.id}`, title: group.title })),
           { id: "settings-cancellation", title: "Cancellation" },
           { id: "settings-pujari-roles", title: "Pujari Roles" },
-          ...(isSuper ? [{ id: "settings-captcha", title: "CAPTCHA" }] : []),
+          ...(isSuper ? [{ id: "settings-login-methods", title: "Verification Codes" }, { id: "settings-captcha", title: "CAPTCHA" }] : []),
         ].map((item) => (
           <Button
             key={item.id}
@@ -966,6 +974,7 @@ export default function Settings() {
           );
         })}
 
+        {isSuper && <LoginMethodsCard />}
         {isSuper && <CaptchaSettingsCard />}
 
         <Card id="settings-cancellation" className="scroll-mt-24">

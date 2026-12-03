@@ -39,6 +39,7 @@ import { nextSort, personLocation, SortableHead, StaticHead, type SortDir } from
 import { AdminPager, DEFAULT_PAGE_SIZE, parsePage, parsePageSize } from "@/components/AdminPager";
 import { notifyBadgesChanged } from "@/components/NotificationBell";
 import { useAdminCan } from "@/hooks/useAdminPermissions";
+import { ReferralCountChip, ReferredByCell } from "@/components/admin/Referrals";
 
 const emptyForm = { name: "", email: "", phone: "", password: "", requested_level: 2, location: "" };
 
@@ -144,7 +145,18 @@ function PujariRow({
 
   return (
     <TableRow>
-      <TableCell className="font-mono text-xs whitespace-nowrap">{u.public_id || "—"}</TableCell>
+      <TableCell className="font-mono text-xs whitespace-nowrap">
+        <div>{u.public_id || "—"}</div>
+        {!readOnly && u.referred_count != null ? (
+          <ReferralCountChip
+            userId={u.id}
+            count={u.referred_count}
+            ownerName={u.name}
+            kind="pujari"
+            detailHref={`${basePath}/${u.id}#referrals`}
+          />
+        ) : null}
+      </TableCell>
       <TableCell className="min-w-[9rem] whitespace-normal">
         <button
           type="button"
@@ -162,6 +174,11 @@ function PujariRow({
           {u.profile_completion_percentage != null ? `${u.profile_completion_percentage}% profile` : ""}
         </div>
       </TableCell>
+      {!readOnly ? (
+        <TableCell className="whitespace-normal">
+          <ReferredByCell person={u.referred_by} profilePath={(id) => `${basePath}/${id}`} />
+        </TableCell>
+      ) : null}
       <TableCell className="text-sm text-muted-foreground">{formatIndianPhone(u.phone)}</TableCell>
       <TableCell className="min-w-[8rem] max-w-[10rem] whitespace-normal text-sm" title={personLocation(u)}>
         <span className="line-clamp-2">{personLocation(u)}</span>
@@ -576,6 +593,7 @@ export default function PujarisPage({ headView = false }: { headView?: boolean }
           <TableRow className="hover:bg-transparent">
             <SortableHead label="ID" column="id" sortBy={sortBy} sortDir={sortDir} onSort={(c) => updateFilters(nextSort(sortBy, sortDir, c))} className="w-[6.25rem]" />
             <SortableHead label="Name" column="name" sortBy={sortBy} sortDir={sortDir} onSort={(c) => updateFilters(nextSort(sortBy, sortDir, c))} />
+            {!headView ? <StaticHead label="Referred By" /> : null}
             <SortableHead label="Phone" column="phone" sortBy={sortBy} sortDir={sortDir} onSort={(c) => updateFilters(nextSort(sortBy, sortDir, c))} className="max-w-[12.5rem]" />
             <SortableHead label="Location" column="location" sortBy={sortBy} sortDir={sortDir} onSort={(c) => updateFilters(nextSort(sortBy, sortDir, c))} />
             <SortableHead label="Approved Level" column="approved_level" sortBy={sortBy} sortDir={sortDir} onSort={(c) => updateFilters(nextSort(sortBy, sortDir, c))} />
