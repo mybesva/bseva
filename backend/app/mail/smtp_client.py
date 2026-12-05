@@ -4,14 +4,32 @@ from __future__ import annotations
 import logging
 import os
 import smtplib
+import sys
 import time
 from email.message import EmailMessage
-from email.utils import formataddr
+from email.utils import formataddr, formatdate, make_msgid
 from typing import Any
 
 from app.mail.smtp_config import load_smtp_config, smtp_status as _smtp_status
 
 logger = logging.getLogger("bseva.email")
+# The API process sets no logging config, so INFO lines were dropped (only WARNING+ reached the container log)
+# and successful sends were invisible. Give this logger its own stdout handler at INFO, without changing the
+# level of any other logger.
+if not logger.handlers:
+    _handler = logging.StreamHandler(sys.stdout)
+    _handler.setFormatter(logging.Formatter("%(levelname)s %(name)s %(message)s"))
+    logger.addHandler(_handler)
+    logger.setLevel(logging.INFO)
+    logger.propagate = False
+
+
+def mask_email(addr: str) -> str:
+    """k***@yahoo.com: enough to match a support complaint to a log line without logging full addresses."""
+    local, _, domain = (addr or "").partition("@")
+    if not domain:
+        return "***"
+    return f"{local[:1]}***@{domain}"
 
 MAX_ATTEMPTS = 3
 RETRY_BACKOFF_SEC = (0.5, 1.5, 3.0)
@@ -23,6 +41,11 @@ def smtp_configured() -> bool:
 
 def smtp_status() -> dict[str, Any]:
     return _smtp_status()
+
+
+def _sender_domain(from_addr: str) -> str:
+    domain = (from_addr or "").rpartition("@")[2].strip().strip(">").lower()
+    return domain or "b-seva.com"
 
 
 def recipient_allowed(to_addr: str) -> bool:
@@ -62,7 +85,7 @@ def send_email(
 
     cfg = load_smtp_config()
     if not cfg:
-        logger.info("EMAIL_QUEUED (SMTP not configured) to=%s subject=%s", to_addr, subject)
+        logger.info("EMAIL_QUEUED (SMTP not configured) to=%s subject=%s", mask_email(to_addr), subject)
         return {
             "ok": True,
             "status": "queued",
@@ -77,6 +100,10 @@ def send_email(
     msg["Subject"] = subject
     msg["From"] = formataddr((display_name, display_from)) if display_name else display_from
     msg["To"] = to_addr
+    # Required by RFC 5322. smtplib/EmailMessage add neither; Yahoo, Gmail and strict company mail servers
+    # penalise or reject mail without them. The Message-ID is also what Zoho's mail logs can be searched by.
+    msg["Date"] = formatdate(localtime=False, usegmt=True)
+    msg["Message-ID"] = make_msgid(domain=_sender_domain(display_from))
     if reply_to:
         msg["Reply-To"] = reply_to
     msg.set_content(text_body or "")
@@ -101,9 +128,10 @@ def send_email(
                 smtp.login(cfg.username, cfg.password)
                 smtp.send_message(msg)
             logger.info(
-                "EMAIL_SENT to=%s subject=%s attempt=%s",
-                to_addr,
+                "EMAIL_SENT to=%s subject=%s message_id=%s attempt=%s",
+                mask_email(to_addr),
                 subject,
+                msg["Message-ID"],
                 attempt,
             )
             return {
@@ -118,7 +146,7 @@ def send_email(
             last_error = f"{type(e).__name__}: {e}"
             logger.warning(
                 "EMAIL_ATTEMPT_FAILED to=%s subject=%s attempt=%s error=%s",
-                to_addr,
+                mask_email(to_addr),
                 subject,
                 attempt,
                 last_error,
@@ -129,7 +157,7 @@ def send_email(
             if attempt < MAX_ATTEMPTS:
                 time.sleep(RETRY_BACKOFF_SEC[min(attempt - 1, len(RETRY_BACKOFF_SEC) - 1)])
 
-    logger.error("EMAIL_FAILED to=%s subject=%s error=%s", to_addr, subject, last_error)
+    logger.error("EMAIL_FAILED to=%s subject=%s error=%s", mask_email(to_addr), subject, last_error)
     return {
         "ok": False,
         "status": "failed",
