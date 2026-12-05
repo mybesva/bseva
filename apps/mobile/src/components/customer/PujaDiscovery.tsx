@@ -7,7 +7,7 @@ import type { CatalogService } from "@bseva/types";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
-import { Pressable, ScrollView, TextInput, View } from "react-native";
+import { Platform, Pressable, ScrollView, SectionList, TextInput, View } from "react-native";
 import { PujaServiceCard } from "@/components/PujaImage";
 import { AppText, EmptyState, ErrorBanner, LoadingBlock } from "@/components/ui";
 import { apiClient } from "@/services/api";
@@ -73,6 +73,14 @@ export function PujaDiscovery({
     return slug ? pujas.filter((s) => s.slug === slug) : pujas;
   }, [servicesQ.data, slug]);
   const { available, upcoming } = useMemo(() => splitAvailableUpcoming(rows), [rows]);
+  const sections = useMemo(
+    () =>
+      [
+        { key: "available", title: t("services.availablePujas"), data: available },
+        { key: "upcoming", title: t("services.upcomingServices"), data: upcoming },
+      ].filter((sec) => sec.data.length > 0),
+    [available, upcoming, t]
+  );
 
   const openService = (s: CatalogService) => router.push(`/service/${s.slug}`);
   const loading = servicesQ.isLoading;
@@ -135,9 +143,36 @@ export function PujaDiscovery({
           })}
         </ScrollView>
       </View>
-      <ScrollView
+      {/*
+        Lazy list: only the cards on screen (plus a few ahead) are built and their photos downloaded; the rest load
+        as the customer scrolls. Rendering all ~90 cards at once asked for every photo together, and on mobile data
+        the lower cards waited so long they looked blank.
+      */}
+      <SectionList
+        sections={sections}
+        keyExtractor={(s) => String(s.id)}
+        renderItem={({ item }) => <PujaServiceCard service={item} onPress={() => openService(item)} />}
+        renderSectionHeader={({ section }) => (
+          <AppText variant="h3" style={{ paddingTop: section.key === "upcoming" ? 8 : 0, paddingBottom: 2 }}>
+            {section.title}
+          </AppText>
+        )}
+        stickySectionHeadersEnabled={false}
+        ItemSeparatorComponent={() => <View style={{ height: 10 }} />}
+        SectionSeparatorComponent={() => <View style={{ height: 10 }} />}
+        initialNumToRender={4}
+        maxToRenderPerBatch={4}
+        windowSize={5}
+        removeClippedSubviews={Platform.OS === "android"}
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ padding: 16, gap: 10, paddingBottom: 32 }}
+        contentContainerStyle={{ padding: 16, paddingBottom: 32 }}
+        ListHeaderComponent={
+          <View style={{ gap: 10 }}>
+            <ErrorBanner message={errorMessage} />
+            {loading ? <LoadingBlock /> : null}
+            {!loading && !errorMessage && rows.length === 0 ? <EmptyState title={t("services.noPujas")} /> : null}
+          </View>
+        }
         refreshControl={
           <PullToRefresh
             onRefresh={() =>
@@ -148,29 +183,7 @@ export function PujaDiscovery({
             }
           />
         }
-      >
-        <ErrorBanner message={errorMessage} />
-        {loading ? <LoadingBlock /> : null}
-        {!loading && !errorMessage && rows.length === 0 ? <EmptyState title={t("services.noPujas")} /> : null}
-        {available.length > 0 ? (
-          <>
-            <AppText variant="h3">{t("services.availablePujas")}</AppText>
-            {available.map((s) => (
-              <PujaServiceCard key={s.id} service={s} onPress={() => openService(s)} />
-            ))}
-          </>
-        ) : null}
-        {upcoming.length > 0 ? (
-          <>
-            <AppText variant="h3" style={{ marginTop: available.length > 0 ? 8 : 0 }}>
-              {t("services.upcomingServices")}
-            </AppText>
-            {upcoming.map((s) => (
-              <PujaServiceCard key={s.id} service={s} onPress={() => openService(s)} />
-            ))}
-          </>
-        ) : null}
-      </ScrollView>
+      />
     </View>
   );
 }

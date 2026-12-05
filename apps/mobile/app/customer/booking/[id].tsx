@@ -1,3 +1,4 @@
+import { Ionicons } from "@expo/vector-icons";
 import { isPujariRole, rupees } from "@bseva/config";
 import { formatPujaTitleText } from "@bseva/locales";
 import type { ChargeCheckout } from "@bseva/api-client";
@@ -9,14 +10,18 @@ import * as FileSystem from "expo-file-system";
 import * as Sharing from "expo-sharing";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
-import { Alert, Linking, ScrollView, Share, StyleSheet, View } from "react-native";
+import { Alert, Linking, Pressable, ScrollView, Share, StyleSheet, View } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { LegalAcceptRow } from "@/components/LegalAcceptRow";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { PujaTitle } from "@/components/PujaTitle";
 import { BookingContactSupport } from "@/components/customer/BookingContactSupport";
 import { RescheduleSection } from "@/components/customer/RescheduleSection";
+import { LiveTrackCard } from "@/components/LiveTrackCard";
 import { TrackingMap } from "@/components/TrackingMap";
+import { StartOtpSheet, StartOtpTimeHint } from "@/components/StartOtpSheet";
+import { CompleteOtpCard } from "@/components/CompleteOtpPanel";
+import { clockLabel, completeCodeAt, startCodeAt } from "@/utils/otpTiming";
 import { AppText, Card, ChoiceChips, ErrorBanner, Field, LoadingBlock, PrimaryButton, Screen, StatusBadge } from "@/components/ui";
 import { useAuth } from "@/providers/AuthProvider";
 import { apiClient } from "@/services/api";
@@ -25,7 +30,7 @@ import { isPujariTrackingStarted } from "@/services/pujariTracking";
 import { useAppTheme } from "@/theme/ThemeContext";
 import { confirmDestructiveAction, showSuccessAlert } from "@/utils/actionFeedback";
 import { formatDisplaySlot } from "@/utils/formatDate";
-import { openMapsDirections, openMapsSearch } from "@/utils/maps";
+import { openMapsDirections } from "@/utils/maps";
 import { useI18n } from "@/providers/I18nProvider";
 import { navigateBackToBookingList } from "@/utils/bookingNavigation";
 import { text as ctext } from "@/content/compliance";
@@ -44,34 +49,9 @@ type BusyAction =
   | "general"
   | null;
 
-type LocationPing = {
-  available?: boolean;
-  tracking_active?: boolean;
-  latitude?: number | null;
-  longitude?: number | null;
-  recorded_at?: string | null;
-  message?: string | null;
-  poll_interval_seconds?: number;
-  distance_m?: number | null;
-  destination_latitude?: number | null;
-  destination_longitude?: number | null;
-  arrived?: boolean;
-  stale?: boolean;
-};
-
-function lastUpdatedLabel(iso: string | null | undefined, _justNow?: string) {
-  // A missing timestamp is unknown, never "just now" (BUG-19).
-  if (!iso) return "—";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "—";
-  const sameDay = d.toDateString() === new Date().toDateString();
-  return sameDay
-    ? d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
-    : d.toLocaleString([], { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
-}
-
-function CustomerStartOtp({ bookingId }: { bookingId: string }) {
-  const { t } = useI18n();
+function CustomerStartOtp({ booking }: { booking: Booking }) {
+  const bookingId = String(booking.id);
+  const { t, lang } = useI18n();
   const { colors } = useAppTheme();
   const otpQ = useQuery({
     queryKey: ["start-otp", bookingId],
@@ -93,119 +73,28 @@ function CustomerStartOtp({ bookingId }: { bookingId: string }) {
         </>
       ) : (
         <AppText variant="small" color={colors.mutedForeground}>
-          {otpQ.data.message || t("track.notAvailable")}
+          {(() => {
+            const at = startCodeAt(booking, otpQ.data.window_minutes);
+            return at
+              ? t("otp.startAtCustomer", { time: clockLabel(at, lang), minutes: otpQ.data.window_minutes ?? 15 })
+              : otpQ.data.message || t("track.notAvailable");
+          })()}
         </AppText>
       )}
     </Card>
   );
 }
 
-function PujariCompleteOtp({ bookingId }: { bookingId: string }) {
-  const { t } = useI18n();
+/** Customer, once the puja has started: when the pujari gets the completion code. */
+function CustomerCompleteTiming({ bookingId }: { bookingId: string }) {
+  const { t, lang } = useI18n();
   const { colors } = useAppTheme();
-  const otpQ = useQuery({
-    queryKey: ["complete-otp", bookingId],
-    queryFn: () => apiClient.getCompleteOtp(bookingId),
-    refetchInterval: 30_000,
-  });
-  if (!otpQ.data) return null;
+  const q = useQuery({ queryKey: ["complete-otp", bookingId], queryFn: () => apiClient.getCompleteOtp(bookingId), refetchInterval: 30_000 });
+  const timing = completeCodeAt(q.data?.expected_end_at, q.data?.window_minutes);
   return (
-    <Card>
-      <AppText variant="h3">{t("otp.completeTitle")}</AppText>
-      {otpQ.data.code ? (
-        <>
-          <AppText variant="h1" color={colors.primary} style={{ letterSpacing: 4 }}>
-            {otpQ.data.code}
-          </AppText>
-          <AppText variant="small" color={colors.mutedForeground}>
-            {t("otp.completeShare")}
-          </AppText>
-        </>
-      ) : (
-        <AppText variant="small" color={colors.mutedForeground}>
-          {otpQ.data.message || t("mobile.waitingCompletion")}
-        </AppText>
-      )}
-    </Card>
-  );
-}
-
-function LiveTrackCard({ bookingId, role }: { bookingId: string; role: "customer" | "pujari" }) {
-  const { t } = useI18n();
-  const { colors } = useAppTheme();
-  const loc = useQuery({
-    queryKey: ["booking-loc", bookingId],
-    queryFn: () => apiClient.getBookingLocation(bookingId) as Promise<LocationPing>,
-    refetchInterval: (q) => {
-      const secs = (q.state.data as LocationPing | undefined)?.poll_interval_seconds || 60;
-      return Math.max(15_000, secs * 1000);
-    },
-  });
-  const ping = loc.data;
-  const lat = ping?.latitude != null ? Number(ping.latitude) : null;
-  const lng = ping?.longitude != null ? Number(ping.longitude) : null;
-  const destLat = ping?.destination_latitude != null ? Number(ping.destination_latitude) : null;
-  const destLng = ping?.destination_longitude != null ? Number(ping.destination_longitude) : null;
-  const hasCoords = lat != null && lng != null && Number.isFinite(lat) && Number.isFinite(lng);
-  const trackingOn = ping?.tracking_active !== false && ping?.available !== false;
-
-  if (!ping && loc.isLoading) return null;
-  if (!trackingOn && !hasCoords) {
-    return (
-      <Card>
-        <AppText variant="h3">{t("track.title")}</AppText>
-        <AppText variant="small" color={colors.mutedForeground}>
-          {ping?.message || t("track.notAvailable")}
-        </AppText>
-      </Card>
-    );
-  }
-
-  const km = ping?.distance_m != null ? `${(Number(ping.distance_m) / 1000).toFixed(1)} km` : null;
-
-  return (
-    <Card style={{ gap: 8 }}>
-      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
-        <View style={{ flex: 1 }}>
-          <AppText variant="h3">{t("track.title")}</AppText>
-          {hasCoords ? (
-            <AppText variant="small" color={ping?.stale ? "#92400E" : "#047857"} style={{ fontWeight: "700" }}>
-              {ping?.stale ? t("track.lastKnown") : t("track.live")}
-            </AppText>
-          ) : null}
-          <AppText variant="small" color={colors.mutedForeground}>
-            {hasCoords
-              ? `${t("track.lastUpdated")}: ${lastUpdatedLabel(ping?.recorded_at)}`
-              : t("track.waitingPujari")}
-          </AppText>
-        </View>
-        <PrimaryButton title={t("track.refresh")} variant="outline" onPress={() => void loc.refetch()} />
-      </View>
-      {km ? (
-        <AppText variant="small">
-          {t("track.distance")}: {km}
-        </AppText>
-      ) : null}
-      {ping?.stale || ping?.message ? (
-        <AppText variant="small" color={colors.mutedForeground}>
-          {ping.message || t("track.stale")}
-        </AppText>
-      ) : null}
-      {hasCoords ? (
-        <>
-          <TrackingMap latitude={lat!} longitude={lng!} destLat={destLat} destLng={destLng} />
-          {role === "customer" ? (
-            <PrimaryButton title={t("track.openMaps")} variant="outline" onPress={() => void openMapsSearch(lat!, lng!)} />
-          ) : destLat != null && destLng != null ? (
-            <PrimaryButton
-              title={t("mobile.directionsToPuja")}
-              variant="outline"
-              onPress={() => void openMapsDirections({ destLat, destLng, originLat: lat, originLng: lng })}
-            />
-          ) : null}
-        </>
-      ) : null}
-    </Card>
+    <AppText variant="small" color={colors.mutedForeground}>
+      {timing ? t("otp.completeAtCustomer", { time: clockLabel(timing.at, lang) }) : t("otp.completeEnter")}
+    </AppText>
   );
 }
 
@@ -246,7 +135,7 @@ export default function BookingDetail() {
   const prep = useQuery({ queryKey: ["prep", id], queryFn: () => apiClient.bookingPreparation(id), enabled: !!id });
   const paymentConfigQ = useQuery({ queryKey: ["payment-config"], queryFn: () => apiClient.paymentConfig() });
   const walletEnabled = paymentConfigQ.data?.wallet_enabled !== false;
-  const [otp, setOtp] = useState("");
+  const [startOtpOpen, setStartOtpOpen] = useState(false);
   const [completeCode, setCompleteCode] = useState("");
   const [stars, setStars] = useState("5");
   const [comment, setComment] = useState("");
@@ -389,6 +278,11 @@ export default function BookingDetail() {
     });
   }
 
+  function navigateToPuja() {
+    if (destLat == null || destLng == null) return;
+    void openMapsDirections({ destLat, destLng, originLat: pujariOrigin?.lat, originLng: pujariOrigin?.lng });
+  }
+
   async function shareBooking() {
     try {
       await Share.share({
@@ -482,32 +376,60 @@ export default function BookingDetail() {
               {String(b.pujari_reveal_note || (b.awaiting_pujari_assignment ? t("booking.confirmedAssign") : t("booking.pujariSharedLater")))}
             </AppText>
           ) : null}
-          <AppText variant="price" color={colors.primary} style={{ marginTop: 4 }}>
-            {rupees(b.total_paise)}
-          </AppText>
-          <AppText variant="small">{t("mobile.paymentStatus", {
-              status: b.payment_status
-                ? t(`status.${b.payment_status}`) === `status.${b.payment_status}`
-                  ? String(b.payment_status)
-                  : t(`status.${b.payment_status}`)
-                : "—",
-            })}</AppText>
+          {/* The customer's total and payment status; the server hides both from the pujari, so they are not shown there. */}
+          {!pujari ? (
+            <>
+              <AppText variant="price" color={colors.primary} style={{ marginTop: 4 }}>
+                {rupees(b.total_paise)}
+              </AppText>
+              <AppText variant="small">{t("mobile.paymentStatus", {
+                  status: b.payment_status
+                    ? t(`status.${b.payment_status}`) === `status.${b.payment_status}`
+                      ? String(b.payment_status)
+                      : t(`status.${b.payment_status}`)
+                    : "—",
+                })}</AppText>
+            </>
+          ) : null}
           {pujari && destReady && (b.status === "confirmed" || b.status === "in_progress") ? (
             <View style={{ gap: 8, marginTop: 4 }}>
-              <AppText variant="h3">{t("detail.serviceLocation")}</AppText>
-              <PrimaryButton title={t("track.openMaps")} variant="outline" onPress={() => void openMapsSearch(destLat!, destLng!)} />
-              <PrimaryButton
-                title={t("mobile.directionsToPuja")}
-                variant="outline"
-                onPress={() =>
-                  void openMapsDirections({
-                    destLat: destLat!,
-                    destLng: destLng!,
-                    originLat: pujariOrigin?.lat,
-                    originLng: pujariOrigin?.lng,
-                  })
-                }
-              />
+              {/* Where the puja happens, with a map pin; Directions to Puja opens the route in Maps. */}
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                <View
+                  style={{
+                    width: 40,
+                    height: 40,
+                    borderRadius: 12,
+                    backgroundColor: "#FFF1E2",
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                >
+                  <Ionicons name="map" size={22} color={colors.primary} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <AppText variant="h3">{t("detail.pujaLocation")}</AppText>
+                  {b.location_label || b.address ? (
+                    <AppText variant="small" color={colors.mutedForeground} numberOfLines={2}>
+                      {b.location_label || b.address}
+                    </AppText>
+                  ) : null}
+                </View>
+              </View>
+              {/* Map preview of the puja location; tapping it or the button opens turn-by-turn directions in Maps. */}
+              <Pressable
+                onPress={navigateToPuja}
+                accessibilityRole="button"
+                accessibilityLabel={t("mobile.navigateToPuja")}
+              >
+                <View pointerEvents="none">
+                  <TrackingMap latitude={destLat!} longitude={destLng!} height={150} pin />
+                </View>
+              </Pressable>
+              <PrimaryButton icon="navigate" title={t("mobile.navigateToPuja")} onPress={navigateToPuja} />
+              <AppText variant="small" color={colors.mutedForeground}>
+                {t("mobile.mapsRouteHint")}
+              </AppText>
             </View>
           ) : null}
           {pujari && b.status === "confirmed" && isPujariTrackingStarted() ? (
@@ -542,11 +464,28 @@ export default function BookingDetail() {
           </Card>
         ) : null}
 
-        {!pujari && b.pujari_details_visible && b.status === "confirmed" ? <CustomerStartOtp bookingId={b.id} /> : null}
-        {pujari && b.status === "in_progress" ? <PujariCompleteOtp bookingId={b.id} /> : null}
+        {!pujari && b.pujari_details_visible && b.status === "confirmed" ? <CustomerStartOtp booking={b} /> : null}
+        {pujari && b.status === "in_progress" ? <CompleteOtpCard bookingId={String(b.id)} /> : null}
 
-        {b.mode !== "virtual" && (pujari ? Boolean(b.pujari_id) : b.pujari_details_visible === true) && (b.status === "confirmed" || b.status === "in_progress") ? (
-          <LiveTrackCard bookingId={b.id} role={pujari ? "pujari" : "customer"} />
+        {/* Start the puja from the top of the screen: the start-code sheet (also used on the booking cards). */}
+        {pujari && b.status === "confirmed" ? (
+          <>
+            <PrimaryButton icon="key-outline" title={t("mobile.startWithOtp")} onPress={() => setStartOtpOpen(true)} />
+            <StartOtpTimeHint booking={b} />
+            <StartOtpSheet
+              booking={b}
+              bookingId={String(b.id)}
+              pujaName={b.service_name}
+              visible={startOtpOpen}
+              onClose={() => setStartOtpOpen(false)}
+              onStarted={() => void q.refetch()}
+            />
+          </>
+        ) : null}
+
+        {/* Track Pujari Live is for the customer; the pujari has Navigate to Puja above. */}
+        {!pujari && b.mode !== "virtual" && b.pujari_details_visible === true && (b.status === "confirmed" || b.status === "in_progress") ? (
+          <LiveTrackCard bookingId={b.id} role="customer" />
         ) : null}
 
         {preparation ? (
@@ -746,9 +685,7 @@ export default function BookingDetail() {
         {!pujari && b.status === "in_progress" ? (
           <Card style={{ gap: 8 }}>
             <AppText variant="h3">{t("mobile.verifyCompletion")}</AppText>
-            <AppText variant="small" color={colors.mutedForeground}>
-              {t("otp.completeEnter")}
-            </AppText>
+            <CustomerCompleteTiming bookingId={String(b.id)} />
             <Field label={t("mobile.otp")} value={completeCode} onChangeText={setCompleteCode} keyboardType="number-pad" maxLength={8} />
             <PrimaryButton
               title={busyAction === "verify-complete" ? t("mobile.verifying") : t("mobile.completePuja")}
@@ -810,24 +747,6 @@ export default function BookingDetail() {
 
         {pujari && b.status === "confirmed" ? (
           <>
-            <Field label={t("mobile.customerOtp")} value={otp} onChangeText={setOtp} keyboardType="number-pad" maxLength={8} />
-            <PrimaryButton
-              title={busyAction === "verify-start" ? t("mobile.verifying") : t("mobile.verifyStart")}
-              loading={busyAction === "verify-start"}
-              disabled={busy || otp.trim().length < 4}
-              onPress={() =>
-                void run("verify-start", () => apiClient.verifyStartOtp(b.id, otp.trim()), () =>
-                  showSuccessAlert(t("mobile.pujaStartedSuccess")),
-                )
-              }
-            />
-            <PrimaryButton
-              title={resendWait > 0 ? t("otp.cooldown", { seconds: resendWait }) : t("otp.resend")}
-              variant="outline"
-              loading={busyAction === "resend-start"}
-              disabled={busy || resendWait > 0}
-              onPress={() => void resendOtp("start")}
-            />
             <Field
               label={t("mobile.cancelReasonOptional")}
               value={cancelReason}

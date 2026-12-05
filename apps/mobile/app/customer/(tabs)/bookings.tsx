@@ -1,11 +1,11 @@
 import { BOOKING_TYPE_FILTERS, DONE_BOOKING_STATUSES, rupees, sevaTypeFilter } from "@bseva/config";
 import type { Booking, SevaRegistration } from "@bseva/types";
 import { useQuery } from "@tanstack/react-query";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { AppText, Card, ChoiceChips, EmptyState, LoadingBlock, Screen, StatusBadge } from "@/components/ui";
+import { AppText, Card, ChoiceChips, EmptyState, LoadingBlock, PrimaryButton, Screen, StatusBadge } from "@/components/ui";
 import { SevaRegistrationCard } from "@/components/customer/SevaRegistrationCard";
 import { PujaTitle } from "@/components/PujaTitle";
 import { apiClient } from "@/services/api";
@@ -13,6 +13,7 @@ import { useAppTheme } from "@/theme/ThemeContext";
 import { formatDisplayDate, formatDisplaySlot } from "@/utils/formatDate";
 import { useI18n } from "@/providers/I18nProvider";
 import { PullToRefresh } from "@/components/PullToRefresh";
+import { isOngoingPuja } from "@/utils/ongoingBookings";
 
 type TypeFilter = (typeof BOOKING_TYPE_FILTERS)[number]["id"] | "live";
 
@@ -33,8 +34,25 @@ function sevaMatches(reg: SevaRegistration, type: TypeFilter): boolean {
 export default function CustomerBookings() {
   const { colors } = useAppTheme();
   const router = useRouter();
-  const { from, type: typeParam } = useLocalSearchParams<{ from?: string; type?: string }>();
+  const { from, type: typeParam, show, nav } = useLocalSearchParams<{
+    from?: string;
+    type?: string;
+    show?: string;
+    nav?: string;
+  }>();
   const [type, setType] = useState<TypeFilter>("all");
+  // Opened from Home's Ongoing Puja "View All": only the ongoing pujas, until the customer asks for all bookings.
+  const [onlyOngoing, setOnlyOngoing] = useState(show === "ongoing");
+  const navigation = useNavigation();
+  useEffect(() => {
+    setOnlyOngoing(show === "ongoing");
+  }, [show, nav]);
+  function showAllBookings() {
+    setOnlyOngoing(false);
+    router.setParams({ show: undefined, nav: undefined } as never);
+  }
+  // Tapping the My Bookings tab always shows every booking.
+  useEffect(() => navigation.addListener("tabPress" as never, showAllBookings), [navigation]);
   const { t } = useI18n();
   const listReturnTo = from === "more" ? "/customer/(tabs)/more" : "/customer/(tabs)/bookings";
   const q = useQuery({ queryKey: ["bookings"], queryFn: () => apiClient.listBookings() });
@@ -45,11 +63,16 @@ export default function CustomerBookings() {
   useEffect(() => {
     if (TYPE_FILTERS.some((f) => f.id === typeParam)) setType(typeParam as TypeFilter);
   }, [typeParam]);
-  const rows = type === "all" || type === "bookings" ? q.data || [] : [];
-  const registrations = type === "bookings" ? [] : ((seva.data || []) as SevaRegistration[]).filter((r) => sevaMatches(r, type));
+  const rows = onlyOngoing
+    ? (q.data || []).filter((b) => isOngoingPuja(b))
+    : type === "all" || type === "bookings"
+      ? q.data || []
+      : [];
+  const registrations =
+    onlyOngoing || type === "bookings" ? [] : ((seva.data || []) as SevaRegistration[]).filter((r) => sevaMatches(r, type));
   const sevaDone = (r: SevaRegistration) => ["completed", "cancelled", "refunded"].includes(String(r.status));
   const upcoming = rows.filter((b) => !DONE_BOOKING_STATUSES.includes(b.status as never));
-  const past = rows.filter((b) => DONE_BOOKING_STATUSES.includes(b.status as never));
+  const past = onlyOngoing ? [] : rows.filter((b) => DONE_BOOKING_STATUSES.includes(b.status as never));
   return (
     <Screen>
       <SafeAreaView edges={["top"]} style={{ paddingHorizontal: 16, paddingTop: 8 }}>
@@ -68,9 +91,17 @@ export default function CustomerBookings() {
           />
         }
       >
-        <ChoiceChips options={TYPE_FILTERS} value={type} onChange={(next) => setType(next as TypeFilter)} />
+        {onlyOngoing ? (
+          <View style={{ gap: 8 }}>
+            <AppText variant="h3">{t("customer.ongoingPuja")}</AppText>
+            <PrimaryButton title={t("mobile.viewAllBookings")} variant="outline" onPress={showAllBookings} />
+          </View>
+        ) : (
+          <ChoiceChips options={TYPE_FILTERS} value={type} onChange={(next) => setType(next as TypeFilter)} />
+        )}
         {q.isLoading || seva.isLoading ? <LoadingBlock /> : null}
-        {!q.isLoading && !seva.isLoading && rows.length === 0 && registrations.length === 0 ? <EmptyState title={t("mobile.noBookings")} subtitle={t("mobile.bookFromServices")} /> : null}
+        {onlyOngoing && !q.isLoading && rows.length === 0 ? <EmptyState title={t("mobile.noOngoingPuja")} /> : null}
+        {!onlyOngoing && !q.isLoading && !seva.isLoading && rows.length === 0 && registrations.length === 0 ? <EmptyState title={t("mobile.noBookings")} subtitle={t("mobile.bookFromServices")} /> : null}
         {upcoming.map((b: Booking) => (
           <Pressable
             key={b.id}
