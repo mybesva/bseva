@@ -1,3 +1,4 @@
+import { PujaPhoto } from "@/components/PujaPhoto";
 import { PujaTitle } from "@/components/PujaTitle";
 import { PujariPortal } from "@/components/RolePortals";
 import BookingDetailPanel from "@/components/BookingDetailPanel";
@@ -201,8 +202,9 @@ function PujariDashboardContent() {
 
   const ongoing = useMemo(() => {
     const nowMs = Date.now();
+    // Same rule as the apps: in progress until completed, or confirmed from 24h before start until 2h after.
+    // (No "expired" cut-off at the start time: a pujari running late still needs it to enter the start code.)
     return rows.filter((r) => {
-      if (isExpiredBooking(r, now)) return false;
       if (r.booking.status === "in_progress") return true;
       if (r.booking.status !== "confirmed") return false;
       const start = bookingStartAt(r);
@@ -266,12 +268,22 @@ function PujariDashboardContent() {
   const BookingListItem = ({
     row,
     showAcceptReject = false,
+    ongoing = false,
   }: {
     row: BookingRow;
     showAcceptReject?: boolean;
+    /** In the Ongoing Puja card: never shown as Expired (it is within the 2h grace after start). */
+    ongoing?: boolean;
   }) => {
-    const hint = actionHint(row);
-    const shown = displayStatus(row, now);
+    const status = row.booking.status;
+    const hint = ongoing
+      ? status === "confirmed"
+        ? "Start with OTP"
+        : status === "in_progress"
+          ? "Complete when done"
+          : null
+      : actionHint(row);
+    const shown = ongoing ? status : displayStatus(row, now);
     const openDetail = (intent: "accept" | "reject" | null = null) => {
       setDetailIntent(intent);
       setSelectedBooking(row);
@@ -280,7 +292,12 @@ function PujariDashboardContent() {
       <div className="w-full rounded-2xl border border-[#EFE2CF] bg-white p-4 text-left transition-all hover:-translate-y-0.5 hover:border-[#FF7A00]/50 hover:shadow-[0_14px_28px_-22px_rgba(255,122,0,0.6)] dark:border-white/10 dark:bg-[#152238]">
         <button type="button" onClick={() => openDetail(null)} className="w-full text-left">
           <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
+            <PujaPhoto
+              serviceId={row.booking.serviceId}
+              alt={row.pujaType.name}
+              className="hidden h-20 w-28 sm:block"
+            />
+            <div className="min-w-0 flex-1">
               <div className="font-semibold text-foreground flex items-center gap-2 flex-wrap">
                 <PujaTitle name={row.pujaType.name} className="min-w-0" nameClassName="truncate" />
                 {row.booking.samagriRequested ? (
@@ -493,7 +510,7 @@ function PujariDashboardContent() {
                 No puja in progress right now. Confirmed bookings appear under Ready to start when it is time to begin.
               </p>
             ) : (
-              ongoing.map((row) => <BookingListItem key={row.booking.id} row={row} />)
+              ongoing.map((row) => <BookingListItem key={row.booking.id} row={row} ongoing />)
             )}
           </CardContent>
         </Card>

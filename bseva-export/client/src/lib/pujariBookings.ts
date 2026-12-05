@@ -29,6 +29,8 @@ export type PujariBookingRow = {
     specialInstructions: string | null;
     customerName: string | null;
     serviceName: string;
+    /** For the puja photo (GET /services/{id}/image). */
+    serviceId?: string | null;
     samagriRequested?: boolean;
     offerInvited?: boolean;
     offerDistanceKm?: number | null;
@@ -65,6 +67,7 @@ export function mapApiBooking(b: any): PujariBookingRow {
       specialInstructions: null,
       customerName: b.customer_name,
       serviceName: b.service_name,
+      serviceId: b.service_id ? String(b.service_id) : null,
       samagriRequested: Boolean(b.samagri_requested),
       offerInvited: Boolean(b.pujari_offer_invited),
       offerDistanceKm:

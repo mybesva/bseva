@@ -15,6 +15,7 @@ import {
 import { notifyBookingBlocked } from "@/lib/notifyBookingBlocked";
 import { formatStartingFrom } from "@/lib/servicePricing";
 import { serviceImageUrl } from "@/lib/serviceImage";
+import { PujaPhoto } from "@/components/PujaPhoto";
 import ServiceCard from "@/components/ServiceCard";
 import { PujaTitle } from "@/components/PujaTitle";
 import { useStartBooking } from "@/hooks/useStartBooking";
@@ -185,8 +186,16 @@ function CustomerDashboardContent() {
               const otp = otpByBooking[String(booking.id)];
               const showStartOtp = booking.status === "confirmed" && booking.pujari_id;
               return (
-                <div key={booking.id} className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_17rem]">
+                <div key={booking.id} className="grid items-center gap-5 lg:grid-cols-[minmax(0,1fr)_24rem]">
                   <div className="min-w-0 space-y-4">
+                    {/* Photo beside the details, so the card's middle is not empty space. */}
+                    <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
+                    <PujaPhoto
+                      serviceId={booking.service_id}
+                      alt={String(booking.service_name || "")}
+                      className="h-40 w-full sm:h-32 sm:w-44"
+                    />
+                    <div className="min-w-0 flex-1 space-y-3">
                     <div className="flex flex-wrap items-center gap-2">
                       <StatusPill status={customerStatus(booking)} label={customerStatusLabel(booking)} />
                       <span className="rounded-full bg-[#FFF1E2] px-2.5 py-1 text-[0.7188rem] font-extrabold text-[#C25E00] dark:bg-[#FF7A00]/15 dark:text-[#FFB066]">
@@ -196,13 +205,15 @@ function CustomerDashboardContent() {
                         #{booking.booking_number}
                       </span>
                     </div>
-                    <h3 className="font-display text-2xl font-semibold text-foreground">
+                    <h3 className="font-display text-2xl font-semibold leading-tight text-foreground">
                       <PujaTitle name={booking.service_name} />
                     </h3>
-                    <div className="grid gap-2 text-sm font-semibold text-muted-foreground sm:grid-cols-2">
+                    <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm font-semibold text-muted-foreground">
                       <span className="flex items-center gap-2"><Calendar size="1rem" className="text-[#FF7A00]" />{formatDisplayDate(booking.booking_date)}</span>
-                      <span className="flex items-center gap-2"><Clock size="1rem" className="text-[#FF7A00]" />{booking.start_time || "—"}</span>
-                      <span className="flex items-center gap-2 sm:col-span-2"><MapPin size="1rem" className="text-[#FF7A00]" />{booking.location_label || displayTokenLabel(booking.mode, "")}</span>
+                      <span className="flex items-center gap-2"><Clock size="1rem" className="text-[#FF7A00]" />{booking.start_time ? String(booking.start_time).slice(0, 5) : "—"}</span>
+                      <span className="flex w-full items-center gap-2"><MapPin size="1rem" className="text-[#FF7A00]" />{booking.location_label || displayTokenLabel(booking.mode, "")}</span>
+                    </div>
+                    </div>
                     </div>
 
                     {booking.mode === "virtual" && (booking.meeting_url || booking.public_invite_url) && (
@@ -233,7 +244,7 @@ function CustomerDashboardContent() {
                   </div>
 
                   {showStartOtp ? (
-                    <div className="flex flex-col justify-between gap-4 self-start rounded-2xl bg-[#071A33] p-5 text-white">
+                    <div className="flex flex-col justify-between gap-3 rounded-2xl bg-[#071A33] p-4 text-white">
                       <div>
                         <p className="text-[0.6875rem] font-extrabold uppercase tracking-[0.16em] text-[#FF7A00]">{t("otp.startTitle")}</p>
                         {otp?.available && otp.code ? (
@@ -264,7 +275,7 @@ function CustomerDashboardContent() {
 
                   {booking.status === "in_progress" ? (
                     // Same navy box as the start code: the customer enters the completion code the pujari shares.
-                    <div className="flex flex-col gap-3 self-start rounded-2xl bg-[#071A33] p-5 text-white">
+                    <div className="flex flex-col gap-3 rounded-2xl bg-[#071A33] p-4 text-white">
                       <p className="text-[0.6875rem] font-extrabold uppercase tracking-[0.16em] text-[#FF7A00]">{t("otp.completeTitle")}</p>
                       <p className="text-xs leading-relaxed text-white/75">
                         {(() => {
@@ -276,7 +287,7 @@ function CustomerDashboardContent() {
                         })()}
                       </p>
                       <form
-                        className="flex flex-col gap-2"
+                        className="flex gap-2"
                         onSubmit={(e) => {
                           e.preventDefault();
                           const code = (completeCodeByBooking[String(booking.id)] || "").trim();
@@ -309,11 +320,11 @@ function CustomerDashboardContent() {
                               [String(booking.id)]: e.target.value.replace(/\D/g, "").slice(0, 8),
                             }))
                           }
-                          className="h-12 w-full rounded-xl border border-white/30 bg-white/[0.07] px-3 text-center text-xl font-extrabold tracking-[0.4em] text-white placeholder:text-white/40 focus:border-[#FF7A00] focus:outline-none"
+                          className="h-11 min-w-[11rem] flex-1 rounded-xl border border-white/30 bg-white/[0.07] px-3 text-center text-lg font-extrabold tracking-[0.35em] text-white placeholder:text-white/40 focus:border-[#FF7A00] focus:outline-none"
                         />
                         <Button
                           type="submit"
-                          className="h-11 w-full font-bold"
+                          className="h-11 shrink-0 font-bold"
                           disabled={completeBusy === String(booking.id) || (completeCodeByBooking[String(booking.id)] || "").trim().length < 4}
                         >
                           {t("otp.completeAction")}
