@@ -11,6 +11,10 @@ The channel is used for the registration code and for "sign in with a code". Pas
 and is not a setting. Admins and Super Admins are never affected. If the widget is chosen but not configured,
 email is used. The email code endpoints keep working whatever the choice, so released mobile apps (which only
 know email codes) never break. Stored in platform_settings (key "otp_channel").
+
+"Sign in with a code" is a separate Super Admin switch (key "login_code_enabled"), off by default: customers and
+pujaris then sign in with their password only, and the sign-in code endpoints refuse. When it is on, sign-in codes
+go by the channel above. Registration codes are not affected by this switch.
 """
 from __future__ import annotations
 
@@ -92,6 +96,45 @@ def save(db: Session, channel: str, actor: dict, ip: str | None) -> str:
     return channel
 
 
+LOGIN_CODE_KEY = "login_code_enabled"
+
+
+def login_code_enabled(db: Session) -> bool:
+    """True when customers and pujaris may sign in with a code. Off unless the Super Admin turned it on."""
+    try:
+        row = db.execute(text("SELECT value FROM platform_settings WHERE key = :k"), {"k": LOGIN_CODE_KEY}).first()
+    except SQLAlchemyError:
+        db.rollback()
+        logger.error("LOGIN_CODE_SETTING_UNAVAILABLE; code sign-in off")
+        return False
+    return bool(row and row[0] is True)
+
+
+def save_login_code(db: Session, enabled: bool, actor: dict, ip: str | None) -> bool:
+    """Turn code sign-in on or off and audit it in the same transaction. The MPIN is checked by the caller first."""
+    from app.sensitive_auth import log_event
+
+    before = login_code_enabled(db)
+    if before == enabled:
+        return before
+    db.execute(
+        text(
+            """
+            INSERT INTO platform_settings (key, value, updated_by, updated_at)
+            VALUES (:k, CAST(:v AS jsonb), CAST(:u AS uuid), NOW())
+            ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = NOW()
+            """
+        ),
+        {"k": LOGIN_CODE_KEY, "v": json.dumps(bool(enabled)), "u": str(actor["id"])},
+    )
+    label = lambda on: "On" if on else "Off"  # noqa: E731
+    log_event(db, actor, "login_code_change", "success", reason=f"Sign in with a code: {label(before)} -> {label(enabled)}", ip=ip)
+    db.commit()
+    logger.warning("SECURITY_EVENT kind=login_code_change enabled=%s actor=%s", enabled, actor["id"])
+    return bool(enabled)
+
+
 def public_flags(db: Session) -> dict:
-    """For /config/public: which channel the register and code sign-in screens should use."""
-    return {"otp_channel": effective(db)}
+    """For /config/public: which channel the register and code sign-in screens should use, and whether the sign-in
+    screens offer a code at all."""
+    return {"otp_channel": effective(db), "login_code": login_code_enabled(db)}

@@ -238,13 +238,16 @@ def _otp_channel_view(db: Session) -> dict:
         text(
             """
             SELECT actor_name, reason, created_at FROM security_audit_log
-            WHERE action = 'otp_channel_change' AND status = 'success' ORDER BY created_at DESC LIMIT 20
+            WHERE action IN ('otp_channel_change', 'login_code_change') AND status = 'success'
+            ORDER BY created_at DESC LIMIT 20
             """
         )
     ).mappings().all()
     return {
         "selected": saved,
         "effective": lm.effective(db),
+        # Customers and pujaris may also sign in with a code (off: password only). Registration codes always go.
+        "login_code_enabled": lm.login_code_enabled(db),
         "channels": [
             # selectable=false: shown but disabled (WhatsApp and SMS for now). configured=false: chosen but cannot
             # deliver yet (widget token missing), so email is used meanwhile.
@@ -270,6 +273,24 @@ def update_otp_channel(body: OtpChannelIn, request: Request, user=Depends(requir
         lm.save(db, body.channel, user, rate_limit.client_ip(request))
     except lm.OtpChannelError as e:
         raise HTTPException(400, str(e)) from None
+    sa.clear_mpin_failures(db, str(user["id"]))
+    db.commit()
+    return _otp_channel_view(db)
+
+
+class LoginCodeIn(BaseModel):
+    enabled: bool
+    mpin: str = Field(min_length=4, max_length=12)
+
+
+@router.put("/otp-channel/login-code")
+def update_login_code(body: LoginCodeIn, request: Request, user=Depends(require_super_admin), db: Session = Depends(get_db)):
+    """Let customers and pujaris also sign in with a code, or password only (the default). Needs the MPIN;
+    audited. Registration codes are not affected."""
+    from app import login_methods as lm
+
+    sa.check_mpin(db, user, body.mpin, "login_code_change")
+    lm.save_login_code(db, body.enabled, user, rate_limit.client_ip(request))
     sa.clear_mpin_failures(db, str(user["id"]))
     db.commit()
     return _otp_channel_view(db)

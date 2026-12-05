@@ -321,6 +321,7 @@ def test_correct_code_still_logs_in_under_limit(monkeypatch):
 
 
 def test_otp_login_endpoint_returns_429_when_attempts_exhausted(monkeypatch):
+    monkeypatch.setattr("app.login_methods.login_code_enabled", lambda db: True)  # Super Admin switch on
     monkeypatch.setattr(otp_service, "verify_otp", lambda code, h: False)
     db = _otp_db(4, otp_service.MAX_VERIFY_ATTEMPTS)
     db.rules.insert(0, ("SELECT hits FROM security_rate_limits", 0))
