@@ -8,6 +8,8 @@ type Props = {
   destLat?: number | null;
   destLng?: number | null;
   height?: number;
+  /** Show the point as a place pin (puja location) instead of the pujari marker. */
+  pin?: boolean;
 };
 
 function mapsKey() {
@@ -45,15 +47,18 @@ function htmlShell(key: string) {
     });
     if (pending) window.updateTrack.apply(null, pending);
   }
-  window.updateTrack = function(lat, lng, dlat, dlng) {
+  window.updateTrack = function(lat, lng, dlat, dlng, kind) {
     if (!map || typeof google === 'undefined') {
-      pending = [lat, lng, dlat, dlng];
+      pending = [lat, lng, dlat, dlng, kind];
       return;
     }
     const origin = { lat: Number(lat), lng: Number(lng) };
     map.setCenter(origin);
     if (!pujari) {
-      pujari = new google.maps.Marker({ map, position: origin, title: 'Pujari', label: { text: 'P', color: 'white', fontWeight: '700' } });
+      // kind 'pin': a place (the puja location) as a normal map pin; otherwise the pujari's 'P' marker.
+      pujari = kind === 'pin'
+        ? new google.maps.Marker({ map, position: origin, title: 'Puja Location' })
+        : new google.maps.Marker({ map, position: origin, title: 'Pujari', label: { text: 'P', color: 'white', fontWeight: '700' } });
     } else {
       pujari.setPosition(origin);
     }
@@ -90,17 +95,17 @@ function htmlShell(key: string) {
 </html>`;
 }
 
-export function TrackingMap({ latitude, longitude, destLat, destLng, height = 220 }: Props) {
+export function TrackingMap({ latitude, longitude, destLat, destLng, height = 220, pin = false }: Props) {
   const ref = useRef<WebView>(null);
   const key = mapsKey();
   const source = useMemo(() => ({ html: htmlShell(key) }), [key]);
 
   useEffect(() => {
     if (!key) return;
-    const js = `window.updateTrack && window.updateTrack(${latitude},${longitude},${destLat ?? "null"},${destLng ?? "null"}); true;`;
+    const js = `window.updateTrack && window.updateTrack(${latitude},${longitude},${destLat ?? "null"},${destLng ?? "null"},${pin ? "'pin'" : "null"}); true;`;
     const t = setTimeout(() => ref.current?.injectJavaScript(js), 400);
     return () => clearTimeout(t);
-  }, [key, latitude, longitude, destLat, destLng]);
+  }, [key, latitude, longitude, destLat, destLng, pin]);
 
   if (!key) {
     return <View style={{ height: 8 }} />;

@@ -37,19 +37,8 @@ type FeaturedSection = {
   emptyText?: string;
 };
 
-function buildFeaturedSection(
-  ongoing: Booking[],
-  readyToStart: Booking[],
-  t: (key: string) => string,
-): FeaturedSection | null {
-  if (ongoing.length > 0) {
-    return {
-      title: t("priest.ongoingPuja"),
-      bookings: ongoing.slice(0, PUJARI_DASHBOARD_FEATURED_LIMIT),
-      viewAllHref: pujariBookingsHref("upcoming", "in_progress"),
-      emptyText: t("mobile.noOngoingPuja"),
-    };
-  }
+/** Upcoming pujas below the stat cards. Ongoing pujas have their own section above the cards. */
+function buildFeaturedSection(readyToStart: Booking[], t: (key: string) => string): FeaturedSection | null {
   if (readyToStart.length > 0) {
     return {
       title: t("pujari.dashboard.upcomingPuja"),
@@ -108,8 +97,8 @@ export default function PujariHome() {
   );
 
   const featuredSection = useMemo(
-    () => buildFeaturedSection(ongoing, readyToStart, t),
-    [ongoing, readyToStart, t],
+    () => buildFeaturedSection(readyToStart, t),
+    [readyToStart, t],
   );
 
   const todaySchedule = useMemo(
@@ -149,6 +138,16 @@ export default function PujariHome() {
         <PujariWelcomeHero pujariName={pujariName} />
 
         {showVerificationAlert ? <PujariVerificationAlert profile={p} /> : null}
+
+        {/* Ongoing puja above the cards, only when there is one; View All opens the ongoing pujas only. */}
+        {ongoing.length > 0 ? (
+          <PujariDashboardSection
+            title={t("priest.ongoingPuja")}
+            bookings={ongoing.slice(0, PUJARI_DASHBOARD_FEATURED_LIMIT)}
+            viewAllHref={pujariBookingsHref("all", "ongoing")}
+            featured
+          />
+        ) : null}
 
         <PujariStatGrid
           requestCount={stats.requestCount}

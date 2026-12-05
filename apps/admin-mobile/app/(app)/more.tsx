@@ -1,6 +1,7 @@
 import { useRouter } from "expo-router";
 import { ScrollView } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { AppVersionLine } from "@/components/AppVersionLine";
 import { MenuProfileHeader } from "@/components/MenuProfileHeader";
 import { MoreAppearanceRow, MoreMenuRow } from "@/components/MoreMenuRow";
 import { Screen } from "@/components/ui";
@@ -99,6 +100,7 @@ export default function AdminMore() {
             router.replace("/login");
           }}
         />
+        <AppVersionLine />
       </ScrollView>
     </Screen>
   );

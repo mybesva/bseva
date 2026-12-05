@@ -24,13 +24,13 @@ describe("panchangDisplay", () => {
     expect(formatLunarPanchangDate(sample)).toBe("Chaitra · Dwitiya (Shukla Paksha) · Day 2");
   });
 
-  it("switches primary label by calendar type", () => {
+  it("keeps the date on top in both calendars", () => {
     expect(formatPanchangSelectedDate("solar", "2026-09-27", sample)).toBe("27-09-2026");
-    expect(formatPanchangSelectedDate("lunar", "2026-09-27", sample)).toContain("Chaitra");
+    expect(formatPanchangSelectedDate("lunar", "2026-09-27", sample)).toBe("27-09-2026");
   });
 
-  it("shows Gregorian subtitle in lunar mode", () => {
-    expect(formatPanchangDateSubtitle("lunar", "2026-09-27", sample)).toBe("27-09-2026");
+  it("shows the lunar month, tithi and day under the date in lunar mode", () => {
+    expect(formatPanchangDateSubtitle("lunar", "2026-09-27", sample)).toBe("Chaitra · Dwitiya (Shukla Paksha) · Day 2");
   });
 
   it("normalizes API calendar param", () => {

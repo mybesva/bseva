@@ -1,12 +1,14 @@
-import { bookingStartAt, isExpiredBooking, isUpcomingBooking, type PujariJobSegment } from "@bseva/config";
+import { isExpiredBooking, isUpcomingBooking, type PujariJobSegment } from "@bseva/config";
 import type { Booking } from "@bseva/types";
 import type { Href } from "expo-router";
+import { isOngoingPuja } from "@/utils/ongoingBookings";
 
 export const PUJARI_DASHBOARD_PREVIEW_LIMIT = 4;
 export const PUJARI_DASHBOARD_FEATURED_LIMIT = 3;
 
 export type PujariBookingsDeepLinkStatus =
   | "all"
+  | "ongoing"
   | "pending"
   | "confirmed"
   | "in_progress"
@@ -41,14 +43,10 @@ export function isReadyToStartBooking(booking: Booking, now = new Date()): boole
   );
 }
 
+/** Same rule as the customer app: in progress until completed, or confirmed from 24h before start until 2h after.
+ *  (Not cut off at the start time: a pujari running late still needs the booking to enter the start code.) */
 export function isOngoingBooking(booking: Booking, now = new Date()): boolean {
-  if (isExpiredBooking(booking.status, booking.booking_date, booking.start_time, now)) return false;
-  if (booking.status === "in_progress") return true;
-  if (booking.status !== "confirmed") return false;
-  const start = bookingStartAt(booking.booking_date, booking.start_time);
-  if (!start) return false;
-  const ms = start.getTime() - now.getTime();
-  return ms <= 24 * 60 * 60 * 1000 && ms >= -2 * 60 * 60 * 1000;
+  return isOngoingPuja(booking, now);
 }
 
 export function bookingLocationLabel(booking: Booking): string | null {

@@ -13,9 +13,11 @@ import { useAppTheme } from "@/theme/ThemeContext";
 import { compareBookingsBySchedule } from "@/utils/pujariBookings";
 import { useI18n } from "@/providers/I18nProvider";
 import { PullToRefresh } from "@/components/PullToRefresh";
+import { isOngoingPuja } from "@/utils/ongoingBookings";
 
 const STATUS_FILTERS: PujariStatusFilter[] = [
   "all",
+  "ongoing",
   "pending",
   "confirmed",
   "in_progress",
@@ -92,6 +94,8 @@ export default function PujariJobs() {
       .filter((b) => matchesPujariJobSegment(segment, b.status, b.booking_date, b.start_time, now))
       .filter((b) => {
         if (status === "all") return true;
+        // Same rule as the Ongoing Puja section on Home (opened from its View All).
+        if (status === "ongoing") return isOngoingPuja(b, now);
         if (status === "expired") return isExpiredBooking(b.status, b.booking_date, b.start_time, now);
         if (status === "pending") {
           return (
@@ -116,7 +120,7 @@ export default function PujariJobs() {
           .some((x) => x.includes(needle));
       })
       .sort((a, b) => {
-        if (segment === "upcoming" || status === "pending" || status === "confirmed" || status === "in_progress") {
+        if (segment === "upcoming" || status === "ongoing" || status === "pending" || status === "confirmed" || status === "in_progress") {
           return compareBookingsBySchedule(a, b, "asc");
         }
         return compareBookingsBySchedule(a, b, "desc");

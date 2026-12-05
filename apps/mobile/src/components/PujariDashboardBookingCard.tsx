@@ -3,20 +3,24 @@ import type { Booking } from "@bseva/types";
 import { formatTime } from "@bseva/locales";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
+import { useState } from "react";
 import { Pressable, View } from "react-native";
 import { PujaThumb } from "@/components/PujaImage";
 import { PujaTitle } from "@/components/PujaTitle";
+import { StartOtpSheet } from "@/components/StartOtpSheet";
+import { CompleteOtpInline } from "@/components/CompleteOtpPanel";
 import { AppText, Card, PrimaryButton, StatusBadge } from "@/components/ui";
 import { useI18n } from "@/providers/I18nProvider";
 import { useAppTheme } from "@/theme/ThemeContext";
 import { formatHumanDate } from "@/utils/formatDate";
 import { bookingLocationLabel } from "@/utils/pujariBookings";
 
-type ActionKind = "accept_reject" | "start_otp" | "none";
+type ActionKind = "accept_reject" | "start_otp" | "complete_otp" | "none";
 
 function cardActionKind(booking: Booking): ActionKind {
   if (["pending", "pending_acceptance"].includes(String(booking.status || ""))) return "accept_reject";
   if (booking.status === "confirmed") return "start_otp";
+  if (booking.status === "in_progress") return "complete_otp";
   return "none";
 }
 
@@ -76,6 +80,7 @@ function BookingMetaBadge({ label, tone = "neutral" }: { label: string; tone?: "
 }
 
 function FeaturedBookingCard({ booking }: { booking: Booking }) {
+  const [otpOpen, setOtpOpen] = useState(false);
   const router = useRouter();
   const { t, lang } = useI18n();
   const { colors } = useAppTheme();
@@ -140,7 +145,22 @@ function FeaturedBookingCard({ booking }: { booking: Booking }) {
         </View>
       ) : null}
 
-      {actionKind === "start_otp" ? <CompactAction title={t("mobile.startWithOtp")} onPress={openDetail} /> : null}
+      {actionKind === "start_otp" ? (
+        <>
+          {/* Opens the start-code sheet here instead of the full booking page. */}
+          <CompactAction title={t("mobile.startWithOtp")} onPress={() => setOtpOpen(true)} />
+          <StartOtpSheet
+            booking={booking}
+            bookingId={String(booking.id)}
+            pujaName={booking.service_name}
+            visible={otpOpen}
+            onClose={() => setOtpOpen(false)}
+            onStarted={openDetail}
+          />
+        </>
+      ) : null}
+      {/* Puja in progress: the completion code right on the card (or when it arrives), like the customer's start code. */}
+      {actionKind === "complete_otp" ? <CompleteOtpInline bookingId={String(booking.id)} /> : null}
     </Card>
   );
 }
@@ -214,6 +234,7 @@ function RequestBookingCard({ booking }: { booking: Booking }) {
 }
 
 function CompactBookingCard({ booking }: { booking: Booking }) {
+  const [otpOpen, setOtpOpen] = useState(false);
   const router = useRouter();
   const { t, lang } = useI18n();
   const { colors } = useAppTheme();
@@ -268,7 +289,22 @@ function CompactBookingCard({ booking }: { booking: Booking }) {
         </View>
       ) : null}
 
-      {actionKind === "start_otp" ? <CompactAction title={t("mobile.startWithOtp")} onPress={openDetail} /> : null}
+      {actionKind === "start_otp" ? (
+        <>
+          {/* Opens the start-code sheet here instead of the full booking page. */}
+          <CompactAction title={t("mobile.startWithOtp")} onPress={() => setOtpOpen(true)} />
+          <StartOtpSheet
+            booking={booking}
+            bookingId={String(booking.id)}
+            pujaName={booking.service_name}
+            visible={otpOpen}
+            onClose={() => setOtpOpen(false)}
+            onStarted={openDetail}
+          />
+        </>
+      ) : null}
+      {/* Puja in progress: the completion code right on the card (or when it arrives), like the customer's start code. */}
+      {actionKind === "complete_otp" ? <CompleteOtpInline bookingId={String(booking.id)} /> : null}
     </Card>
   );
 }

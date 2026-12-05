@@ -1256,5 +1256,11 @@ if __name__ == "__main__":
     from app.mail.smtp_client import smtp_configured
 
     assert not smtp_configured(), "SMTP must be blank for these checks"
+    # These checks cover the limits on code sign-in, which is a Super Admin switch that is off by default
+    # (password only). Turn it on, as an admin would, so the code sign-in endpoints are reachable.
+    sql(
+        "INSERT INTO platform_settings (key, value) VALUES ('login_code_enabled', 'true'::jsonb) "
+        "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value"
+    )
     CHECKS[sys.argv[1]]()
     print("PASS", sys.argv[1])

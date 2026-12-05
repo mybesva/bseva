@@ -1,5 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
+import { AppVersionLine } from "@/components/AppVersionLine";
 import { ScrollView } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { MenuProfileHeader } from "@/components/MenuProfileHeader";
@@ -56,6 +57,7 @@ export default function CustomerMore() {
             router.replace("/");
           }}
         />
+        <AppVersionLine />
       </ScrollView>
     </Screen>
   );

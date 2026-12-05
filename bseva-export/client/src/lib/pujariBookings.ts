@@ -29,6 +29,8 @@ export type PujariBookingRow = {
     specialInstructions: string | null;
     customerName: string | null;
     serviceName: string;
+    /** For the puja photo (GET /services/{id}/image). */
+    serviceId?: string | null;
     samagriRequested?: boolean;
     offerInvited?: boolean;
     offerDistanceKm?: number | null;
@@ -65,6 +67,7 @@ export function mapApiBooking(b: any): PujariBookingRow {
       specialInstructions: null,
       customerName: b.customer_name,
       serviceName: b.service_name,
+      serviceId: b.service_id ? String(b.service_id) : null,
       samagriRequested: Boolean(b.samagri_requested),
       offerInvited: Boolean(b.pujari_offer_invited),
       offerDistanceKm:
@@ -128,7 +131,7 @@ export function statusBadgeClass(status: string) {
     case "pending_acceptance":
       return "bg-yellow-100 text-yellow-800";
     case "in_progress":
-      return "bg-blue-100 text-blue-800";
+      return "bg-blue-100 text-blue-700 ring-1 ring-blue-300 dark:bg-blue-500/20 dark:text-blue-300 dark:ring-blue-400/40 status-live";
     case "completed":
       return "bg-gray-100 text-gray-800";
     case "cancelled":

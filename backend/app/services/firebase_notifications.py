@@ -169,7 +169,11 @@ def _build_message(token: str, title: str, body: str, data: dict[str, str]) -> A
         token=token,
         notification=messaging.Notification(title=title, body=body),
         data=data,
-        android=messaging.AndroidConfig(priority="high"),
+        # Saffron tint and our white B-Seva mark as the small icon (Android draws small icons in one colour).
+        android=messaging.AndroidConfig(
+            priority="high",
+            notification=messaging.AndroidNotification(icon="notification_icon", color="#FF7A00"),
+        ),
         apns=messaging.APNSConfig(
             payload=messaging.APNSPayload(aps=messaging.Aps(sound="default", badge=1)),
         ),

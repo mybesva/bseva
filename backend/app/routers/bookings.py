@@ -265,6 +265,10 @@ def get_service(slug: str, request: Request, lang: str | None = None, db: Sessio
     return data
 
 
+# One day. The app adds ?v=<image path> to the URL, so a new photo uploaded in admin is fetched straight away.
+SERVICE_IMAGE_CACHE = "public, max-age=86400"
+
+
 @router.api_route("/services/{slug}/image", methods=["GET", "HEAD"])
 def get_service_image(slug: str, db: Session = Depends(get_db)):
     """Public cover image: admin uploads in object storage, or catalog files under /images/services."""
@@ -279,20 +283,25 @@ def get_service_image(slug: str, db: Session = Depends(get_db)):
     row = resolve_service_by_slug(db, slug, active_only=False)
     if not row:
         raise HTTPException(404, "Service not found")
+    # Public catalogue photos: let phones and browsers keep them for a day instead of downloading every photo
+    # again on each visit (file_response's default is no-store, meant for private documents).
+    cache = {"Cache-Control": SERVICE_IMAGE_CACHE}
     stored = (row.get("image_path") or "").strip()
     if stored.startswith("services/"):
-        return file_response(stored, filename=Path(stored).name)
+        resp = file_response(stored, filename=Path(stored).name)
+        resp.headers.update(cache)
+        return resp
     types = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
     local = catalog_image_file(row.get("slug") or slug, row.get("image_url"), row.get("image_path"))
     if local and local.is_file():
-        return FileResponse(local, media_type=types.get(local.suffix.lower()))
+        return FileResponse(local, media_type=types.get(local.suffix.lower()), headers=cache)
     seva_default = seva_type_default_image(row.get("service_type"))
     if seva_default:
-        return FileResponse(seva_default, media_type=types.get(seva_default.suffix.lower()))
+        return FileResponse(seva_default, media_type=types.get(seva_default.suffix.lower()), headers=cache)
     # Same default photo the website shows, so a puja never appears without a picture.
     fallback = default_service_image()
     if fallback:
-        return FileResponse(fallback, media_type="image/jpeg")
+        return FileResponse(fallback, media_type="image/jpeg", headers=cache)
     raise HTTPException(404, "No uploaded image")
 
 
