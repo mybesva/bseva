@@ -28,8 +28,21 @@ import { useEffect, useMemo, useState } from "react";
 import PanchangCard from "@/components/PanchangCard";
 import { displayTokenLabel, pujaServicesOnly, translatedTokenLabel } from "@bseva/config";
 import { useI18n } from "@/i18n/I18nProvider";
+import { bookingStartAt } from "@bseva/config";
+import { formatTime } from "@bseva/locales";
+
+/** "2:15 AM" in the page language. */
+function clockLabel(d: Date, lang: string) {
+  return formatTime(`${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`, lang);
+}
+
+/** When the start code is issued: the admin's minutes before the scheduled start. */
+function startCodeAt(date?: string | null, time?: string | null, windowMinutes?: number) {
+  const start = bookingStartAt(date, time);
+  return start ? new Date(start.getTime() - (windowMinutes ?? 15) * 60_000) : null;
+}
 function CustomerDashboardContent() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const { user, logout } = useAuth();
   const [, setLocation] = useLocation();
   const { canBook, checking, status } = useServiceAvailability();
@@ -68,7 +81,7 @@ function CustomerDashboardContent() {
     switch (status) {
       case "confirmed": return "bg-green-100 text-green-800";
       case "pending": return "bg-yellow-100 text-yellow-800";
-      case "in_progress": return "bg-blue-100 text-blue-800";
+      case "in_progress": return "bg-blue-100 text-blue-700 ring-1 ring-blue-300 dark:bg-blue-500/20 dark:text-blue-300 dark:ring-blue-400/40 status-live";
       case "completed": return "bg-gray-100 text-gray-800";
       case "cancelled": return "bg-red-100 text-red-800";
       default: return "bg-gray-100 text-gray-800";
@@ -92,7 +105,13 @@ function CustomerDashboardContent() {
       return ms <= 24 * 60 * 60 * 1000 && ms >= -2 * 60 * 60 * 1000;
     });
   }, [bookings]);
-  const [otpByBooking, setOtpByBooking] = useState<Record<string, { code?: string | null; available?: boolean; message?: string | null }>>({});
+  const [otpByBooking, setOtpByBooking] = useState<
+    Record<string, { code?: string | null; available?: boolean; message?: string | null; window_minutes?: number }>
+  >({});
+  // In-progress pujas: when the pujari gets the completion code (expected end minus the admin's minutes).
+  const [completeInfoByBooking, setCompleteInfoByBooking] = useState<
+    Record<string, { expected_end_at?: string; window_minutes?: number }>
+  >({});
   const [completeCodeByBooking, setCompleteCodeByBooking] = useState<Record<string, string>>({});
   const [completeBusy, setCompleteBusy] = useState<string | null>(null);
 
@@ -113,8 +132,9 @@ function CustomerDashboardContent() {
       const pairs = await Promise.all(
         targets.map(async (b) => {
           try {
-            const otp = await api<any>(`/bookings/${b.id}/start-otp`);
-            return [String(b.id), otp] as const;
+            const path = b.status === "in_progress" ? "complete-otp" : "start-otp";
+            const otp = await api<any>(`/bookings/${b.id}/${path}`);
+            return [String(b.id), { ...otp, _kind: path }] as const;
           } catch {
             return [String(b.id), null] as const;
           }
@@ -122,8 +142,14 @@ function CustomerDashboardContent() {
       );
       if (cancelled) return;
       const next: Record<string, any> = {};
-      for (const [id, otp] of pairs) if (otp) next[id] = otp;
+      const complete: Record<string, any> = {};
+      for (const [id, otp] of pairs) {
+        if (!otp) continue;
+        if (otp._kind === "complete-otp") complete[id] = otp;
+        else next[id] = otp;
+      }
       setOtpByBooking(next);
+      setCompleteInfoByBooking(complete);
     }
     void loadOtps();
     const t = window.setInterval(() => void loadOtps(), 30_000);
@@ -179,45 +205,6 @@ function CustomerDashboardContent() {
                       <span className="flex items-center gap-2 sm:col-span-2"><MapPin size="1rem" className="text-[#FF7A00]" />{booking.location_label || displayTokenLabel(booking.mode, "")}</span>
                     </div>
 
-                    {booking.status === "in_progress" && (
-                      <div className="space-y-2 rounded-2xl border border-[#FFD2A6] bg-[#FFF6EC] px-4 py-3 dark:border-[#FF7A00]/30 dark:bg-[#FF7A00]/10">
-                        <p className="text-sm font-bold text-foreground">{t("otp.verifyComplete")}</p>
-                        <p className="text-xs text-muted-foreground">{t("otp.completeEnter")}</p>
-                        <div className="flex flex-wrap gap-2">
-                          <Input
-                            className="h-10 max-w-[10.625rem] bg-white tracking-[0.3em] dark:bg-transparent"
-                            maxLength={8}
-                            value={completeCodeByBooking[String(booking.id)] || ""}
-                            onChange={(e) =>
-                              setCompleteCodeByBooking((prev) => ({ ...prev, [String(booking.id)]: e.target.value }))
-                            }
-                            placeholder="OTP"
-                          />
-                          <Button
-                            className="h-10 font-bold"
-                            disabled={completeBusy === String(booking.id) || (completeCodeByBooking[String(booking.id)] || "").trim().length < 4}
-                            onClick={() => {
-                              const code = (completeCodeByBooking[String(booking.id)] || "").trim();
-                              setCompleteBusy(String(booking.id));
-                              api(`/bookings/${booking.id}/complete-otp/verify`, {
-                                method: "POST",
-                                body: JSON.stringify({ code }),
-                              })
-                                .then(() => {
-                                  toast.success(t("otp.completeAction"));
-                                  return apiBookings(1, 50);
-                                })
-                                .then((row) => setBookings(row.items))
-                                .catch((e: any) => toast.error(e.message || "Could not complete puja"))
-                                .finally(() => setCompleteBusy(null));
-                            }}
-                          >
-                            {t("otp.completeAction")}
-                          </Button>
-                        </div>
-                      </div>
-                    )}
-
                     {booking.mode === "virtual" && (booking.meeting_url || booking.public_invite_url) && (
                       <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-[#BFD3EE] bg-[#F1F6FD] px-4 py-3 dark:border-white/15 dark:bg-white/5">
                         <p className="flex items-center gap-2 text-sm font-bold text-foreground">
@@ -263,8 +250,75 @@ function CustomerDashboardContent() {
                         ) : null}
                       </div>
                       <p className="text-xs leading-relaxed text-white/75">
-                        {otp?.available && otp.code ? t("otp.startShare") : otp?.message || t("track.notAvailable")}
+                        {otp?.available && otp.code
+                          ? t("otp.startShare")
+                          : (() => {
+                              const at = startCodeAt(booking.booking_date, booking.start_time, otp?.window_minutes);
+                              return at
+                                ? t("otp.startAtCustomer", { time: clockLabel(at, lang), minutes: otp?.window_minutes ?? 15 })
+                                : otp?.message || t("track.notAvailable");
+                            })()}
                       </p>
+                    </div>
+                  ) : null}
+
+                  {booking.status === "in_progress" ? (
+                    // Same navy box as the start code: the customer enters the completion code the pujari shares.
+                    <div className="flex flex-col gap-3 self-start rounded-2xl bg-[#071A33] p-5 text-white">
+                      <p className="text-[0.6875rem] font-extrabold uppercase tracking-[0.16em] text-[#FF7A00]">{t("otp.completeTitle")}</p>
+                      <p className="text-xs leading-relaxed text-white/75">
+                        {(() => {
+                          const info = completeInfoByBooking[String(booking.id)];
+                          const end = info?.expected_end_at ? new Date(info.expected_end_at) : null;
+                          if (!end || Number.isNaN(end.getTime())) return t("otp.completeEnter");
+                          const at = new Date(end.getTime() - (info?.window_minutes ?? 15) * 60_000);
+                          return t("otp.completeAtCustomer", { time: clockLabel(at, lang) });
+                        })()}
+                      </p>
+                      <form
+                        className="flex flex-col gap-2"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          const code = (completeCodeByBooking[String(booking.id)] || "").trim();
+                          if (code.length < 4) return;
+                          setCompleteBusy(String(booking.id));
+                          api(`/bookings/${booking.id}/complete-otp/verify`, {
+                            method: "POST",
+                            body: JSON.stringify({ code }),
+                          })
+                            .then(() => {
+                              toast.success(t("otp.completeAction"));
+                              setCompleteCodeByBooking((prev) => ({ ...prev, [String(booking.id)]: "" }));
+                              return apiBookings(1, 50);
+                            })
+                            .then((row) => setBookings(row.items))
+                            .catch((err: any) => toast.error(err.message || "Could not complete puja"))
+                            .finally(() => setCompleteBusy(null));
+                        }}
+                      >
+                        <input
+                          aria-label={t("otp.completeTitle")}
+                          inputMode="numeric"
+                          autoComplete="one-time-code"
+                          maxLength={8}
+                          placeholder="••••••"
+                          value={completeCodeByBooking[String(booking.id)] || ""}
+                          onChange={(e) =>
+                            setCompleteCodeByBooking((prev) => ({
+                              ...prev,
+                              [String(booking.id)]: e.target.value.replace(/\D/g, "").slice(0, 8),
+                            }))
+                          }
+                          className="h-12 w-full rounded-xl border border-white/30 bg-white/[0.07] px-3 text-center text-xl font-extrabold tracking-[0.4em] text-white placeholder:text-white/40 focus:border-[#FF7A00] focus:outline-none"
+                        />
+                        <Button
+                          type="submit"
+                          className="h-11 w-full font-bold"
+                          disabled={completeBusy === String(booking.id) || (completeCodeByBooking[String(booking.id)] || "").trim().length < 4}
+                        >
+                          {t("otp.completeAction")}
+                        </Button>
+                      </form>
                     </div>
                   ) : null}
                 </div>
@@ -444,14 +498,14 @@ function CustomerDashboardContent() {
 const STATUS_TONE: Record<string, string> = {
   confirmed: "bg-[#E4F4EA] text-[#1B7A4A] dark:bg-[#3DDC97]/15 dark:text-[#3DDC97]",
   completed: "bg-[#EEF1F6] text-[#2E4A6F] dark:bg-white/10 dark:text-white/80",
-  in_progress: "bg-[#E6EEFB] text-[#1F4E99] dark:bg-[#7AA2D4]/15 dark:text-[#9DBDE6]",
+  in_progress: "bg-blue-100 text-blue-700 ring-1 ring-blue-300 dark:bg-blue-500/20 dark:text-blue-300 dark:ring-blue-400/40 status-live",
   cancelled: "bg-[#FDE8E6] text-[#B83227] dark:bg-[#E74C3C]/15 dark:text-[#FF8A7D]",
 };
 
 function StatusPill({ status, label }: { status: string; label: string }) {
   return (
     <span
-      className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-full px-2.5 py-1 text-[0.7188rem] font-extrabold ${
+      className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-[0.7188rem] font-extrabold ${
         STATUS_TONE[status] || "bg-[#FFF1E2] text-[#C25E00] dark:bg-[#FF7A00]/15 dark:text-[#FFB066]"
       }`}
     >

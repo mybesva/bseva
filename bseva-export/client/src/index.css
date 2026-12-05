@@ -1077,3 +1077,36 @@ body:has(.landing-hero-banner) img[src="/bseva-mark.png"] {
   .lp-fire-glow { animation: none; }
   .lp-ember { display: none; }
 }
+
+/* "In progress" status badge: a live indicator, as live-tracking apps show it. A solid dot with a ring that
+   ripples out and fades, and a soft glow pulse on the badge. Works on any badge with this class. */
+@layer components {
+  .status-live {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    animation: status-live-glow 2s ease-in-out infinite;
+  }
+  .status-live::before {
+    content: "";
+    flex: none;
+    width: 0.4375rem;
+    height: 0.4375rem;
+    border-radius: 9999px;
+    background: currentColor;
+    box-shadow: 0 0 0 0 currentColor;
+    animation: status-live-ripple 1.4s ease-out infinite;
+  }
+  @keyframes status-live-ripple {
+    0% { box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 60%, transparent); }
+    100% { box-shadow: 0 0 0 0.45rem color-mix(in srgb, currentColor 0%, transparent); }
+  }
+  @keyframes status-live-glow {
+    0%, 100% { box-shadow: 0 0 0 0 rgb(37 99 235 / 0); }
+    50% { box-shadow: 0 0 0.75rem 0 rgb(37 99 235 / 0.35); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .status-live, .status-live::before { animation: none; }
+  }
+}
