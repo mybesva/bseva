@@ -51,6 +51,14 @@ def _method_disabled():
     return coded_http(status.HTTP_403_FORBIDDEN, "OTP_CHANNEL_DISABLED", "Codes are not being sent this way right now. Use your email instead.")
 
 
+def _require_login_code(db: Session) -> None:
+    """Sign-in with a code is a Super Admin switch, off by default (password only). Registration codes never ask."""
+    if not login_methods.login_code_enabled(db):
+        raise coded_http(
+            status.HTTP_403_FORBIDDEN, "LOGIN_CODE_DISABLED", "Sign in with a code is turned off. Please sign in with your password."
+        )
+
+
 OTP_ATTEMPTS_MESSAGE = "Too many incorrect codes. Please request a new OTP."
 
 
@@ -157,6 +165,8 @@ def request_otp(body: OtpRequestIn, request: Request, db: Session = Depends(get_
     rate_limit.enforce_otp_request_ip(db, ip, settings.otp_requests_per_ip_per_day)
 
     purpose = body.purpose if body.purpose in ("register", "login", "verify") else "login"
+    if purpose == "login":
+        _require_login_code(db)
     if purpose in ("register", "verify"):
         bucket, _limit, window = rate_limit.OTP_REGISTER_IP_DAY
         rate_limit.enforce(db, (bucket, int(settings.otp_register_requests_per_ip_per_day), window), ip, fail_closed=True)
@@ -271,6 +281,7 @@ def login_with_otp(body: OtpVerifyIn, request: Request, db: Session = Depends(ge
     """Email OTP login — replaces SMS OTP login delivery for now."""
     from app.otp_service import verify_email_otp
 
+    _require_login_code(db)
     email = str(body.email).strip().lower() if body.email else None
     if not email:
         raise HTTPException(400, "Email is required")
@@ -311,10 +322,12 @@ def _phone10(raw: str) -> str:
 
 
 def _phone_login_user(db: Session, phone10: str, portal: str | None) -> dict | None:
+    from app.validation_rules import phone_lookup_variants
+
     roles = PORTAL_ROLES[portal] if portal else SELF_SERVICE_ROLES
     row = db.execute(
-        text("SELECT * FROM users WHERE phone = :p AND role = ANY(:roles) ORDER BY created_at LIMIT 1"),
-        {"p": phone10, "roles": list(roles)},
+        text("SELECT * FROM users WHERE phone = ANY(:ps) AND role = ANY(:roles) ORDER BY created_at LIMIT 1"),
+        {"ps": phone_lookup_variants(phone10), "roles": list(roles)},
     ).mappings().first()
     return dict(row) if row else None
 
@@ -378,6 +391,8 @@ def request_phone_otp(body: PhoneOtpRequestIn, request: Request, db: Session = D
 
     if login_methods.effective(db) != "widget":
         raise _method_disabled()
+    if body.purpose == "login":
+        _require_login_code(db)
     phone10 = _phone10(body.phone)
     ip = rate_limit.client_ip(request)
     rate_limit.enforce_otp_request_ip(db, ip, settings.otp_requests_per_ip_per_day)
@@ -431,6 +446,7 @@ def verify_phone_otp(body: PhoneOtpVerifyIn, request: Request, db: Session = Dep
     claims = _phone_otp_claims(body.request_token)
     if login_methods.effective(db) != "widget":
         raise _method_disabled()
+    _require_login_code(db)
     phone10 = _check_phone_code(db, ip, claims, body.code, "login")
     row = _phone_login_user(db, phone10, claims.get("po"))
     if not row:
@@ -714,10 +730,23 @@ def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
     if rate_limit.is_blocked(db, rate_limit.LOGIN_FAIL_IDENTIFIER, identifier) or rate_limit.is_blocked(
         db, rate_limit.LOGIN_FAIL_IP, ip
     ):
-        raise rate_limit.too_many("Too many failed sign-in attempts. Please wait 15 minutes or sign in with an email OTP.")
+        raise rate_limit.too_many(
+            "Too many failed sign-in attempts. Please wait 15 minutes or sign in with a code."
+            if login_methods.login_code_enabled(db)
+            else "Too many failed sign-in attempts. Please wait 15 minutes, or reset your password."
+        )
+    phones = [identifier]
+    if "@" not in identifier:
+        from app.validation_rules import normalize_mobile, phone_lookup_variants
+
+        # A phone may be typed with or without +91 and stored either way (older accounts hold 10 digits).
+        try:
+            phones = phone_lookup_variants(normalize_mobile(identifier))
+        except HTTPException:
+            pass
     row = db.execute(
-        text("SELECT * FROM users WHERE email = :id OR phone = :id"),
-        {"id": identifier},
+        text("SELECT * FROM users WHERE email = :id OR phone = ANY(:ps) ORDER BY created_at LIMIT 1"),
+        {"id": identifier, "ps": phones},
     ).mappings().first()
     from app import captcha_settings
 

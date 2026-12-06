@@ -1,4 +1,5 @@
 import { openPromoLink } from "@/utils/webLinks";
+import { isOngoingPuja } from "@/utils/ongoingBookings";
 import { pujaServicesOnly } from "@bseva/config";
 import type { Booking, CatalogService } from "@bseva/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -63,14 +64,8 @@ export default function CustomerHome() {
       void availability.refetch();
     }, [profile.refetch, availability.refetch])
   );
-  // Same window as web: in progress, or confirmed and starting within the next 24h (until 2h after start).
-  const ongoing = (bookings.data || []).filter((b) => {
-    if (b.status === "in_progress") return true;
-    if (b.status !== "confirmed" || !b.booking_date) return false;
-    const start = new Date(`${String(b.booking_date).slice(0, 10)}T${String(b.start_time || "00:00").slice(0, 5)}:00`);
-    const ms = start.getTime() - Date.now();
-    return ms <= 24 * 60 * 60 * 1000 && ms >= -2 * 60 * 60 * 1000;
-  });
+  // Same rule as web and the pujari app: in progress, or confirmed from 24h before start until 2h after.
+  const ongoing = (bookings.data || []).filter((b) => isOngoingPuja(b));
   const ongoingIds = new Set(ongoing.map((b) => String(b.id)));
   const upcoming = (bookings.data || [])
     .filter((b) => !ongoingIds.has(String(b.id)))
@@ -108,6 +103,23 @@ export default function CustomerHome() {
           publicId={(user as { public_id?: string } | null)?.public_id}
         />
         <CustomerQuickActions />
+        {/* Ongoing puja right under Book a Puja, above the area notice and promo banners, so it is never pushed down. */}
+        {bookings.isLoading ? <LoadingBlock /> : null}
+        {ongoing.length > 0 ? (
+          <>
+            <SectionHeader
+              title={t("customer.ongoingPuja")}
+              actionLabel={t("common.viewAll")}
+              // Opens My Bookings showing only the ongoing pujas (even when there is just one).
+              onAction={() =>
+                router.push({ pathname: "/customer/bookings", params: { show: "ongoing", nav: String(Date.now()) } } as never)
+              }
+            />
+            {ongoing.map((b: Booking) => (
+              <OngoingPujaCard key={b.id} booking={b} />
+            ))}
+          </>
+        ) : null}
         {hasCoords && availability.data && availability.data.service_available === false ? (
           <Card style={{ gap: 8, borderColor: colors.warning }}>
             <AppText variant="h3">
@@ -154,19 +166,6 @@ export default function CustomerHome() {
             </Card>
           </Pressable>
         ))}
-        {bookings.isLoading ? <LoadingBlock /> : null}
-        {ongoing.length > 0 ? (
-          <>
-            <SectionHeader
-              title={t("customer.ongoingPuja")}
-              actionLabel={t("common.viewAll")}
-              onAction={() => router.push("/customer/bookings")}
-            />
-            {ongoing.map((b: Booking) => (
-              <OngoingPujaCard key={b.id} booking={b} />
-            ))}
-          </>
-        ) : null}
         <PanchangCard />
         {upcoming.length > 0 ? (
           <>

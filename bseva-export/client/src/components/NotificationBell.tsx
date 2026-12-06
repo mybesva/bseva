@@ -51,10 +51,13 @@ export default function NotificationBell({ inboxHref }: { inboxHref: string }) {
 
   useEffect(() => {
     if (!open) return;
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    // Lock the page scroll on <html> (the page's scroller), not <body>: with html { overflow-x: clip },
+    // overflow:hidden on body makes body its own scroll box, and the sticky sidebar and header then scroll away.
+    const root = document.documentElement;
+    const prev = root.style.overflow;
+    root.style.overflow = "hidden";
     return () => {
-      document.body.style.overflow = prev;
+      root.style.overflow = prev;
     };
   }, [open]);
 

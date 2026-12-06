@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
@@ -14,6 +15,8 @@ type ChannelRow = { channel: Channel; label: string; selectable: boolean; config
 type View = {
   selected: Channel;
   effective: Channel;
+  /** Customers and pujaris may also sign in with a code (off: password only). Missing on older APIs. */
+  login_code_enabled?: boolean;
   channels: ChannelRow[];
   history: { actor_name: string; reason: string; created_at: string }[];
 };
@@ -30,12 +33,14 @@ function when(iso: string) {
 }
 
 /**
- * Super Admin only: the one channel that sends registration and sign-in codes to customers and pujaris.
- * Changing it asks for the MPIN and is recorded in the security audit log. Password sign-in is always available.
+ * Super Admin only: whether customers and pujaris may sign in with a code (off by default: password only), and the
+ * one channel that sends registration and sign-in codes. Each change asks for the MPIN and is recorded in the
+ * security audit log. Password sign-in is always available.
  */
 export default function LoginMethodsCard() {
   const [view, setView] = useState<View | null>(null);
   const [pending, setPending] = useState<ChannelRow | null>(null);
+  const [pendingLoginCode, setPendingLoginCode] = useState<boolean | null>(null);
   const [mpin, setMpin] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -51,18 +56,37 @@ export default function LoginMethodsCard() {
     setPending(row);
   }
 
+  function toggleLoginCode(enabled: boolean) {
+    setMpin("");
+    setPendingLoginCode(enabled);
+  }
+
+  function closeDialog() {
+    setPending(null);
+    setPendingLoginCode(null);
+  }
+
   async function confirm(e: React.FormEvent) {
     e.preventDefault();
-    if (!pending) return;
+    if (!pending && pendingLoginCode === null) return;
     setSaving(true);
     try {
-      const next = await api<View>("/admin/security/otp-channel", {
-        method: "PUT",
-        body: JSON.stringify({ channel: pending.channel, mpin }),
-      });
-      setView(next);
-      toast.success(`Codes now go by ${pending.label}.`);
-      setPending(null);
+      if (pendingLoginCode !== null) {
+        const next = await api<View>("/admin/security/otp-channel/login-code", {
+          method: "PUT",
+          body: JSON.stringify({ enabled: pendingLoginCode, mpin }),
+        });
+        setView(next);
+        toast.success(pendingLoginCode ? "Customers and pujaris can now sign in with a code." : "Sign-in is now password only.");
+      } else if (pending) {
+        const next = await api<View>("/admin/security/otp-channel", {
+          method: "PUT",
+          body: JSON.stringify({ channel: pending.channel, mpin }),
+        });
+        setView(next);
+        toast.success(`Codes now go by ${pending.label}.`);
+      }
+      closeDialog();
     } catch (err: any) {
       toast.error(err.message || "Couldn't save the change");
     } finally {
@@ -76,12 +100,32 @@ export default function LoginMethodsCard() {
       <CardHeader>
         <CardTitle className="">Verification Codes</CardTitle>
         <p className="text-sm text-muted-foreground">
-          Choose where customers and pujaris get their registration and sign-in codes. Password sign-in is always
-          available. Changing this needs your MPIN.
+          Choose whether customers and pujaris can sign in with a code, and where their registration and sign-in
+          codes go. Password sign-in is always available. Each change needs your MPIN.
         </p>
       </CardHeader>
       <CardContent className="space-y-3">
         {!view ? <p className="text-sm text-muted-foreground">Loading…</p> : null}
+        {view ? (
+          <div className="flex items-start justify-between gap-4 rounded-lg border p-3">
+            <div className="min-w-0">
+              <Label htmlFor="login-code-switch" className="font-medium">
+                Sign in with a code
+              </Label>
+              <p className="text-sm text-muted-foreground">
+                {view.login_code_enabled
+                  ? "On: customers and pujaris can sign in with their password or a code sent by the channel below."
+                  : "Off: customers and pujaris sign in with their password only. Registration codes still go by the channel below."}
+              </p>
+            </div>
+            <Switch
+              id="login-code-switch"
+              checked={Boolean(view.login_code_enabled)}
+              onCheckedChange={toggleLoginCode}
+              disabled={saving}
+            />
+          </div>
+        ) : null}
         <div role="radiogroup" aria-label="Verification code channel" className="space-y-3">
           {view?.channels.map((row) => {
             const selected = view.selected === row.channel;
@@ -144,10 +188,18 @@ export default function LoginMethodsCard() {
         ) : null}
       </CardContent>
 
-      <Dialog open={Boolean(pending)} onOpenChange={(open) => !open && !saving && setPending(null)}>
+      <Dialog open={Boolean(pending) || pendingLoginCode !== null} onOpenChange={(open) => !open && !saving && closeDialog()}>
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
-            <DialogTitle className="">{pending ? `Send codes by ${pending.label}?` : ""}</DialogTitle>
+            <DialogTitle className="">
+              {pendingLoginCode !== null
+                ? pendingLoginCode
+                  ? "Turn on sign in with a code?"
+                  : "Make sign-in password only?"
+                : pending
+                  ? `Send codes by ${pending.label}?`
+                  : ""}
+            </DialogTitle>
           </DialogHeader>
           <form id="otp-channel-mpin" className="space-y-2" onSubmit={confirm}>
             <Label htmlFor="otp-channel-mpin-input">Enter your MPIN to confirm</Label>
@@ -164,7 +216,7 @@ export default function LoginMethodsCard() {
             />
           </form>
           <DialogFooter className="gap-2 sm:gap-0">
-            <Button type="button" variant="outline" onClick={() => setPending(null)} disabled={saving}>
+            <Button type="button" variant="outline" onClick={closeDialog} disabled={saving}>
               Cancel
             </Button>
             <Button type="submit" form="otp-channel-mpin" disabled={saving || mpin.length < 4}>

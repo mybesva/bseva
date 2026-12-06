@@ -52,7 +52,10 @@ export default function LoginScreen() {
   // Password is always there; customers and pujaris can also sign in with a code on the Super Admin's channel:
   // email, or WhatsApp through the MSG91 OTP widget.
   const codeOnWhatsapp = config.data?.otp_channel === "widget";
-  const [method, setMethod] = useState<"password" | "code">("password");
+  // Code sign-in is a Super Admin switch, off by default: then only the password form is shown.
+  const codeLoginOn = config.data?.login_code === true;
+  const [chosenMethod, setMethod] = useState<"password" | "code">("password");
+  const method = codeLoginOn ? chosenMethod : "password";
   const [contact, setContact] = useState("");
   const [code, setCode] = useState("");
   const [codeSent, setCodeSent] = useState(false);
@@ -198,6 +201,8 @@ export default function LoginScreen() {
             <LanguagePicker />
             <View style={{ gap: 14 }}>
               <ErrorBanner message={error} />
+              {codeLoginOn ? (
+              <>
               <AppText variant="small" color={colors.mutedForeground}>
                 {t("auth.signInWith")}
               </AppText>
@@ -215,6 +220,8 @@ export default function LoginScreen() {
                   </View>
                 ))}
               </View>
+              </>
+              ) : null}
               {method === "code" ? (
                 <>
                   <Field

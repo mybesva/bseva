@@ -94,6 +94,10 @@ npx eas-cli device:create
 
 ## Build and submit
 
+Every build needs `EXPO_PUBLIC_GOOGLE_MAPS_API_KEY` (the website's Google Maps key). Without it the Track Pujari
+Live map and the booking location map are blank. Local builds read it from `apps/mobile/.env` (git-ignored); for
+EAS builds, add it as an EAS environment variable for the profile.
+
 ```sh
 cd apps/mobile
 npx eas-cli build --platform ios --profile preview-customer

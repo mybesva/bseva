@@ -1,9 +1,14 @@
 import { Ionicons } from "@expo/vector-icons";
 import { rupees } from "@bseva/config";
 import type { Booking } from "@bseva/types";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 import { useRouter } from "expo-router";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { LiveTrackCard } from "@/components/LiveTrackCard";
+import { OtpCodeBox } from "@/components/OtpCodeBox";
+import { clockLabel, completeCodeAt, startCodeAt } from "@/utils/otpTiming";
+import { showSuccessAlert } from "@/utils/actionFeedback";
 import { PujaTitle } from "@/components/PujaTitle";
 import { AppText, StatusBadge } from "@/components/ui";
 import { useI18n } from "@/providers/I18nProvider";
@@ -50,11 +55,13 @@ export function CustomerQuickActions() {
 
 /** Puja happening now (or within the start window) with the Start Puja OTP when the Pujari is assigned. */
 export function OngoingPujaCard({ booking }: { booking: Booking }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const { colors } = useAppTheme();
   const router = useRouter();
-  const b = booking as Booking & { pujari_id?: string | null; location_label?: string | null };
+  const b = booking as Booking & { pujari_id?: string | null; location_label?: string | null; mode?: string | null };
   const wantsOtp = b.status === "confirmed" && Boolean(b.pujari_id);
+  // Same rule as the web dashboard: an at-home puja with its pujari assigned, until it starts.
+  const showTracking = b.mode !== "virtual" && Boolean(b.pujari_id) && b.status === "confirmed";
   const otp = useQuery({
     queryKey: ["start-otp", b.id],
     queryFn: () => apiClient.getStartOtp(String(b.id)),
@@ -64,10 +71,9 @@ export function OngoingPujaCard({ booking }: { booking: Booking }) {
   const code = otp.data?.available && otp.data.code ? String(otp.data.code) : null;
 
   return (
-    <Pressable
-      onPress={() => router.push(`/customer/booking/${b.id}`)}
-      style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}
-    >
+    <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+    {/* Only the booking summary and OTP open the booking; the map below keeps its own touches. */}
+    <Pressable onPress={() => router.push(`/customer/booking/${b.id}`)} style={{ gap: 12 }}>
       <View style={{ flexDirection: "row", gap: 12 }}>
         <View style={styles.ongoingIcon}>
           <Ionicons name="flame-outline" size={28} color={SAFFRON} />
@@ -88,23 +94,114 @@ export function OngoingPujaCard({ booking }: { booking: Booking }) {
         </View>
       </View>
       {wantsOtp ? (
-        <View style={styles.otpBox}>
-          {code ? (
-            <View style={{ flexDirection: "row", gap: 5 }}>
-              {code.split("").map((ch, i) => (
-                <View key={i} style={styles.otpDigit}>
-                  <Text style={styles.otpDigitText}>{ch}</Text>
-                </View>
-              ))}
-            </View>
-          ) : null}
-          <View style={{ flex: 1 }}>
-            <Text style={styles.otpTitle}>{t("otp.startTitle").toUpperCase()}</Text>
-            <Text style={styles.otpHint}>{code ? t("otp.startShare") : otp.data?.message || t("track.notAvailable")}</Text>
-          </View>
-        </View>
+        <OtpCodeBox
+          title={t("otp.startTitle")}
+          code={code}
+          hint={
+            code
+              ? t("otp.startShare")
+              : (() => {
+                  const at = startCodeAt(b, otp.data?.window_minutes);
+                  return at
+                    ? t("otp.startAtCustomer", { time: clockLabel(at, lang), minutes: otp.data?.window_minutes ?? 15 })
+                    : otp.data?.message || t("track.notAvailable");
+                })()
+          }
+        />
       ) : null}
     </Pressable>
+      {showTracking ? <LiveTrackCard bookingId={String(b.id)} role="customer" embedded /> : null}
+      {b.status === "in_progress" ? <CompleteOtpBox bookingId={String(b.id)} /> : null}
+    </View>
+  );
+}
+
+/**
+ * Puja in progress: the customer enters the completion code the pujari shares at the end, right on the Home card.
+ * The hint says when the pujari receives that code.
+ */
+function CompleteOtpBox({ bookingId }: { bookingId: string }) {
+  const { t, lang } = useI18n();
+  const qc = useQueryClient();
+  const q = useQuery({
+    queryKey: ["complete-otp", bookingId],
+    queryFn: () => apiClient.getCompleteOtp(bookingId),
+    refetchInterval: 60_000,
+  });
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const timing = completeCodeAt(q.data?.expected_end_at, q.data?.window_minutes);
+  const ready = code.trim().length >= 4;
+
+  async function submit() {
+    setBusy(true);
+    setError(null);
+    try {
+      await apiClient.verifyCompleteOtp(bookingId, code.trim());
+      setCode("");
+      void qc.invalidateQueries({ queryKey: ["bookings"] });
+      void qc.invalidateQueries({ queryKey: ["booking", bookingId] });
+      showSuccessAlert(t("mobile.pujaCompletedSuccess"));
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : t("mobile.failed"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <OtpCodeBox
+      title={t("otp.completeTitle")}
+      icon="checkmark-done-outline"
+      hint={timing ? t("otp.completeAtCustomer", { time: clockLabel(timing.at, lang) }) : t("otp.completeEnter")}
+    >
+      {error ? <Text style={{ color: "#FCA5A5", fontSize: 13 }}>{error}</Text> : null}
+      <View style={{ flexDirection: "row", gap: 8 }}>
+        <TextInput
+          value={code}
+          onChangeText={(v) => setCode(v.replace(/\D/g, "").slice(0, 8))}
+          keyboardType="number-pad"
+          textContentType="oneTimeCode"
+          maxLength={8}
+          placeholder="••••••"
+          placeholderTextColor="rgba(255,255,255,0.45)"
+          accessibilityLabel={t("mobile.otp")}
+          onSubmitEditing={() => ready && !busy && void submit()}
+          style={{
+            flex: 1,
+            borderWidth: 1.5,
+            borderColor: "rgba(255,255,255,0.35)",
+            borderRadius: 12,
+            color: "#FFFFFF",
+            fontSize: 20,
+            fontWeight: "800",
+            letterSpacing: 6,
+            textAlign: "center",
+            paddingVertical: 10,
+          }}
+        />
+        <Pressable
+          onPress={() => void submit()}
+          disabled={!ready || busy}
+          accessibilityRole="button"
+          accessibilityLabel={t("mobile.completePuja")}
+          style={{
+            backgroundColor: SAFFRON,
+            borderRadius: 12,
+            paddingHorizontal: 14,
+            justifyContent: "center",
+            opacity: !ready || busy ? 0.55 : 1,
+          }}
+        >
+          {busy ? (
+            <ActivityIndicator color="#FFFFFF" />
+          ) : (
+            <Text style={{ color: "#FFFFFF", fontWeight: "800" }}>{t("mobile.completePuja")}</Text>
+          )}
+        </Pressable>
+      </View>
+    </OtpCodeBox>
   );
 }
 

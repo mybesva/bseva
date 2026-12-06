@@ -56,6 +56,14 @@ def phone_for_user_account(normalized: str) -> str:
     return f"+91{normalized}"
 
 
+def phone_lookup_variants(normalized: str) -> list[str]:
+    """Stored forms of a number from normalize_mobile: India numbers are saved as +91XXXXXXXXXX, but older
+    accounts hold the bare 10 digits, so look both up. Other E.164 numbers have one form."""
+    if normalized.startswith("+"):
+        return [normalized]
+    return [phone_for_user_account(normalized), normalized]
+
+
 def validate_mobile_optional(raw: str | None) -> Optional[str]:
     if raw is None or not str(raw).strip():
         return None

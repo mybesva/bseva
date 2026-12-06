@@ -10,6 +10,7 @@ import { formatHumanDate } from "@/utils/formatDate";
 
 export type PujariStatusFilter =
   | "all"
+  | "ongoing"
   | "pending"
   | "pending_acceptance"
   | "confirmed"
@@ -20,6 +21,7 @@ export type PujariStatusFilter =
 
 const STATUS_FILTERS: PujariStatusFilter[] = [
   "all",
+  "ongoing",
   "pending",
   "confirmed",
   "in_progress",
@@ -31,6 +33,7 @@ const STATUS_FILTERS: PujariStatusFilter[] = [
 function statusLabel(status: PujariStatusFilter, t: (key: string) => string): string {
   if (status === "all") return t("web.pujariBookings.allStatuses");
   if (status === "expired") return t("web.status.expired");
+  if (status === "ongoing") return t("priest.ongoingPuja");
   return t(`status.${status}`);
 }
 

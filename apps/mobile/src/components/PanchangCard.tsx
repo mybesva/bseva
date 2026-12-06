@@ -266,7 +266,7 @@ export function PanchangCard() {
                     variant="small"
                     color={colors.mutedForeground}
                     style={{ marginTop: 2, fontSize: 12, lineHeight: 16 }}
-                    numberOfLines={1}
+                    numberOfLines={2}
                   >
                     {dateSubtitle}
                   </AppText>

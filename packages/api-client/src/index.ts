@@ -582,7 +582,9 @@ export function createApiClient(opts: ApiClientOptions) {
       const typeDefault = typeof svc === "string" ? undefined : SEVA_TYPE_DEFAULT_IMAGE[svc.service_type || ""];
       const raw = typeof svc === "string" ? "" : String(svc.image_url || svc.image_path || "").trim();
       const out: string[] = [];
-      if (slug) out.push(joinUrl(base, `/api/v1/services/${encodeURIComponent(slug)}/image`));
+      // ?v= changes when admin uploads a new photo, so the one-day image cache never shows an old photo.
+      const version = raw ? `?v=${encodeURIComponent(raw)}` : "";
+      if (slug) out.push(joinUrl(base, `/api/v1/services/${encodeURIComponent(slug)}/image${version}`));
       if (raw.startsWith("http://") || raw.startsWith("https://")) out.push(raw);
       else if (raw.startsWith("/")) out.push(joinUrl(base, raw));
       // No /images/services/<slug>.jpg guess: the API endpoint above already serves catalogue files, and a
@@ -743,7 +745,14 @@ export function createApiClient(opts: ApiClientOptions) {
     },
 
     getCompleteOtp(id: string) {
-      return api<{ available?: boolean; code?: string | null; message?: string; customer_can_verify?: boolean }>(
+      return api<{
+        available?: boolean;
+        code?: string | null;
+        message?: string;
+        customer_can_verify?: boolean;
+        window_minutes?: number;
+        expected_end_at?: string;
+      }>(
         `/bookings/${id}/complete-otp`
       );
     },

@@ -1,7 +1,9 @@
 import { Ionicons } from "@expo/vector-icons";
 import { radius, spacing, typography } from "@bseva/tokens";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
+  Animated,
+  Easing,
   ActivityIndicator,
   Pressable,
   StyleSheet,
@@ -75,12 +77,15 @@ export function PrimaryButton({
   disabled,
   loading,
   variant = "primary",
+  icon,
 }: {
   title: string;
   onPress?: () => void;
   disabled?: boolean;
   loading?: boolean;
   variant?: "primary" | "outline" | "ghost" | "navy";
+  /** Optional Ionicons name shown before the title. */
+  icon?: keyof typeof Ionicons.glyphMap;
 }) {
   const { colors } = useAppTheme();
   const bg =
@@ -115,7 +120,10 @@ export function PrimaryButton({
       {loading ? (
         <ActivityIndicator color={fg} />
       ) : (
-        <Text style={{ color: fg, fontWeight: "700", fontSize: 15 }}>{title}</Text>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          {icon ? <Ionicons name={icon} size={18} color={fg} /> : null}
+          <Text style={{ color: fg, fontWeight: "700", fontSize: 15 }}>{title}</Text>
+        </View>
       )}
     </Pressable>
   );
@@ -248,10 +256,44 @@ export function ChoiceChips({
   );
 }
 
+/**
+ * "Happening now" indicator, as live-tracking apps show it: a solid dot with a ring that ripples out and fades,
+ * on a loop. Uses the native driver, so it costs nothing on the JS thread.
+ */
+function LiveDot({ color }: { color: string }) {
+  const ripple = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.timing(ripple, { toValue: 1, duration: 1400, easing: Easing.out(Easing.ease), useNativeDriver: true }),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [ripple]);
+  return (
+    <View style={{ width: 8, height: 8, alignItems: "center", justifyContent: "center" }}>
+      <Animated.View
+        style={{
+          position: "absolute",
+          width: 8,
+          height: 8,
+          borderRadius: 4,
+          backgroundColor: color,
+          opacity: ripple.interpolate({ inputRange: [0, 1], outputRange: [0.6, 0] }),
+          transform: [{ scale: ripple.interpolate({ inputRange: [0, 1], outputRange: [1, 2.6] }) }],
+        }}
+      />
+      <View style={{ width: 7, height: 7, borderRadius: 3.5, backgroundColor: color }} />
+    </View>
+  );
+}
+
 export function StatusBadge({ status }: { status: string }) {
-  const { colors } = useAppTheme();
+  const { colors, theme } = useAppTheme();
   const { t } = useI18n();
   const normalized = status.trim().toLowerCase().replace(/[\s-]+/g, "_");
+  // A puja happening right now: a clear blue with a dot, not the slate "info" colour that read as grey.
+  const live = normalized === "in_progress";
+  const liveBlue = theme === "dark" ? "#60A5FA" : "#2563EB";
   const map: Record<string, string> = {
     confirmed: colors.success,
     completed: colors.mutedForeground,
@@ -259,7 +301,7 @@ export function StatusBadge({ status }: { status: string }) {
     pending_acceptance: colors.warning,
     correction_required: colors.warning,
     under_review: colors.info,
-    in_progress: colors.info,
+    in_progress: liveBlue,
     cancelled: colors.destructive,
     rejected: colors.destructive,
   };
@@ -267,7 +309,20 @@ export function StatusBadge({ status }: { status: string }) {
   const key = normalized === "confirmed" ? "web.booking.confirmed" : `status.${normalized}`;
   const translated = t(key);
   return (
-    <View style={{ backgroundColor: color + "22", paddingHorizontal: 8, paddingVertical: 4, borderRadius: radius.pill }}>
+    <View
+      style={{
+        backgroundColor: color + (live ? "26" : "22"),
+        paddingHorizontal: 8,
+        paddingVertical: 4,
+        borderRadius: radius.pill,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 5,
+        borderWidth: live ? 1 : 0,
+        borderColor: color + "55",
+      }}
+    >
+      {live ? <LiveDot color={color} /> : null}
       <Text style={{ color, fontSize: 11, fontWeight: "700", textTransform: "uppercase" }}>
         {translated === key ? t("status.unknown") : translated}
       </Text>

@@ -47,10 +47,11 @@ export default function Login() {
         ? Boolean(config.captcha?.[`${portal}_login`])
         : Boolean(config.captcha?.customer_login || config.captcha?.pujari_login);
   const showCaptcha = portal !== "admin" && (needCaptcha || loginSwitchOn);
-  // Password sign-in is always there; customers and pujaris can also sign in with a code on the channel the Super
-  // Admin chose (email, or WhatsApp through the MSG91 widget). Admin sign-in is always the password.
+  // Password sign-in is always there. When the Super Admin turns on "Sign in with a code", customers and pujaris
+  // can also sign in with a code on the chosen channel (email, or WhatsApp through the MSG91 widget). Admin sign-in
+  // is always the password.
   const codeMethod: LoginMethod = config.otp_channel === "widget" ? "widget_otp" : "email_otp";
-  const methods: LoginMethod[] = portal === "admin" ? ["password"] : ["password", codeMethod];
+  const methods: LoginMethod[] = portal === "admin" || !config.login_code ? ["password"] : ["password", codeMethod];
   const [chosenMethod, setChosenMethod] = useState<LoginMethod | null>(null);
   const method: LoginMethod = chosenMethod && methods.includes(chosenMethod) ? chosenMethod : methods[0];
   const methodLabel: Record<LoginMethod, string> = {

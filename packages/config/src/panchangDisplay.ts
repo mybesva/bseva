@@ -30,28 +30,28 @@ export function formatLunarPanchangDate(data: PanchangDateParts | null | undefin
 }
 
 /**
- * Primary date label for the Panchangam header.
- * Solar mode uses the selected Gregorian date; lunar mode uses API lunar fields when available.
+ * Primary date label for the Panchangam header: always the selected date (DD-MM-YYYY), in both calendars, so the
+ * date sits in the same place when switching. The calendar's month and day go underneath (subtitle).
  */
 export function formatPanchangSelectedDate(
   calendarType: PanchangCalendarType,
   isoDate: string,
   data?: PanchangDateParts | null,
 ): string {
-  if (calendarType === "lunar") {
-    return formatLunarPanchangDate(data) ?? formatSolarPanchangDate(isoDate);
-  }
+  void calendarType;
+  void data;
   return formatSolarPanchangDate(isoDate);
 }
 
-/** Secondary hint under the primary date (Gregorian when lunar mode is active). */
+/** Line under the date: lunar month · tithi · day (lunar mode) or solar month · day (solar mode). */
 export function formatPanchangDateSubtitle(
   calendarType: PanchangCalendarType,
   isoDate: string,
   data?: PanchangDateParts | null,
 ): string | null {
+  void isoDate;
   if (calendarType === "lunar") {
-    return formatSolarPanchangDate(isoDate);
+    return formatLunarPanchangDate(data);
   }
   // Solar mode: solar (Souramana) month and day — not the lunar month / tithi.
   return formatSolarMonthLabel(data);
