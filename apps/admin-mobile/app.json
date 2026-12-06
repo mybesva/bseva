@@ -3,7 +3,7 @@
     "name": "B-Seva Admin",
     "slug": "bseva-admin",
     "scheme": "bsevaadmin",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "icon": "./assets/icon.png",
@@ -17,7 +17,7 @@
       "bundleIdentifier": "com.bseva.admin",
       "appleTeamId": "67ZN9U655H",
       "googleServicesFile": "./GoogleService-Info.admin.plist",
-      "buildNumber": "2",
+      "buildNumber": "4",
       "infoPlist": {
         "NSPhotoLibraryUsageDescription": "B-Seva Admin needs photo library access to attach verification documents and promo images.",
         "UIBackgroundModes": [
@@ -28,7 +28,7 @@
     },
     "android": {
       "package": "com.bseva.admin",
-      "versionCode": 2,
+      "versionCode": 3,
       "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",

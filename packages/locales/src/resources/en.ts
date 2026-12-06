@@ -1088,6 +1088,7 @@ const en: Record<string, string> = {
   "admin.notifications": "Notifications",
   "admin.promos": "Promotions",
   "admin.reports": "Reports",
+  "admin.insights": "Insights",
   "admin.settings": "Settings",
   "admin.support": "Support",
   "admin.legal": "Legal",
