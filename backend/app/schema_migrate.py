@@ -205,6 +205,15 @@ _STMTS = [
     )
     """,
     "CREATE INDEX IF NOT EXISTS idx_recommendation_translations_language ON recommendation_translations (language_code)",
+    # Super Admin Insights: computed dashboard payloads, keyed by a hash of the filters (TTL in app.admin_insights).
+    """
+    CREATE TABLE IF NOT EXISTS insights_cache (
+      cache_key TEXT PRIMARY KEY,
+      payload JSONB NOT NULL,
+      generated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_bookings_created_at ON bookings (created_at)",
 ]
 
 _SPECIALIZED_ROLE_SCHEMA_STMTS = [

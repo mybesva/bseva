@@ -43,6 +43,7 @@ export const ADMIN_ROUTE_ACCESS: Record<string, AdminAccess> = {
   "/settlements": { superOnly: true },
   "/security": { superOnly: true },
   "/reports": { superOnly: true },
+  "/insights": { superOnly: true },
   "/permissions": { superOnly: true },
   "/settings": { superOnly: true },
   "/email-templates": { superOnly: true },
