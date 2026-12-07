@@ -28,6 +28,7 @@
     },
     "android": {
       "package": "com.bseva.admin",
+      "googleServicesFile": "./google-services.json",
       "versionCode": 3,
       "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {

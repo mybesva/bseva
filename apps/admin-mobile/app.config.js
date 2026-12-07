@@ -3,7 +3,8 @@
  * com.bseva.admin.qa on iOS and Android, QA icon, installable next to the live app.
  * The API URL is not chosen here: EXPO_PUBLIC_API_URL is fixed at build time
  * (QA -> https://qa.b-seva.com, live -> https://b-seva.com).
- * The Firebase iOS file is registered for com.bseva.admin only, so the QA copy builds without it.
+ * Firebase: the QA copy uses GoogleService-Info.admin-qa.plist on iOS; google-services.json lists both
+ * com.bseva.admin and com.bseva.admin.qa, so Android uses the same file for both.
  */
 function readQa() {
   return /^(1|true|yes)$/i.test((process.env.BSEVA_QA || "").trim());
@@ -16,7 +17,7 @@ module.exports = ({ config }) => {
   ios.bundleIdentifier = "com.bseva.admin.qa";
   ios.icon = "./assets/icon-qa.png";
   ios.infoPlist = { ...(ios.infoPlist || {}), CFBundleDisplayName: name };
-  delete ios.googleServicesFile;
+  ios.googleServicesFile = "./GoogleService-Info.admin-qa.plist";
   const android = {
     ...(config.android || {}),
     package: "com.bseva.admin.qa",
