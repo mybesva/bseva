@@ -13,6 +13,7 @@ from app import access_log
 from app.routers import (
     account,
     admin_compliance,
+    admin_insights,
     admin_security,
     admin,
     admin_pujari,
@@ -89,6 +90,7 @@ app.include_router(lifecycle.router, prefix="/api/v1")
 app.include_router(consultations.router, prefix="/api/v1")
 app.include_router(ops.router, prefix="/api/v1")
 app.include_router(reports.router, prefix="/api/v1")
+app.include_router(admin_insights.router, prefix="/api/v1")
 app.include_router(promos.router, prefix="/api/v1")
 app.include_router(support.router, prefix="/api/v1")
 app.include_router(tickets.router, prefix="/api/v1")

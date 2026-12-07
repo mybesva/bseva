@@ -27,6 +27,7 @@ import { Badge } from "@/components/ui/badge";
 import { adminServiceActivationError, buildAdminServicePayload, uniqueServiceSlug, type AdminServiceForm } from "@bseva/config";
 import { copyTextSafely } from "@/lib/browserActions";
 import { SamagriItemPicker } from "@/components/admin/SamagriItemPicker";
+import { LeadHoursControl } from "@/components/admin/LeadHoursControl";
 import { api, rupees, apiBase, getToken } from "@/lib/api";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { usePublicConfig } from "@/hooks/usePublicConfig";
@@ -1607,6 +1608,15 @@ export default function ServicesAdmin() {
                 />
               </div>
             </div>
+
+            {editId ? (
+              <LeadHoursControl
+                serviceId={editId}
+                value={rows.find((r) => r.id === editId)?.booking_lead_hours}
+                isSuper={isSuper}
+                onSaved={load}
+              />
+            ) : null}
 
             <div className="grid grid-cols-2 gap-4">
               <label className="flex items-center gap-2 text-sm">

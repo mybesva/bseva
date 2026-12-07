@@ -37,6 +37,7 @@ import AdminSupport from "./pages/admin/Support";
 import AdminEmailTemplates from "./pages/admin/EmailTemplates";
 import AdminSMSTemplates from "./pages/admin/SMSTemplates";
 import AdminReports from "./pages/admin/Reports";
+import AdminInsights from "./pages/admin/Insights";
 import Book from "./pages/Book";
 import BookingConfirmation from "./pages/BookingConfirmation";
 import PaymentReturn from "./pages/PaymentReturn";
@@ -210,6 +211,7 @@ function Router() {
       <Route path={`${ops}/email-templates`} component={adminRoute(AdminEmailTemplates)} />
       <Route path={`${ops}/sms-templates`} component={adminRoute(AdminSMSTemplates)} />
       <Route path={`${ops}/reports`} component={adminRoute(AdminReports)} />
+      <Route path={`${ops}/insights`} component={adminRoute(AdminInsights)} />
       <Route path={`${ops}/account-deletions/:id`} component={adminRoute(AdminAccountDeletions)} />
       <Route path={`${ops}/account-deletions`} component={adminRoute(AdminAccountDeletions)} />
       <Route path={`${ops}/reports-queue/:id`} component={adminRoute(AdminReportsQueue)} />

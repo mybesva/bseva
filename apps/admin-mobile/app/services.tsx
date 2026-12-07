@@ -17,9 +17,11 @@ import { useMemo, useState } from "react";
 import { Alert, Pressable, ScrollView, Switch, View } from "react-native";
 import { PujaTitle } from "@/components/PujaTitle";
 import { ScreenHeader } from "@/components/ScreenHeader";
+import { LeadHoursControl } from "@/components/admin/LeadHoursControl";
 import { OptionPicker } from "@/components/admin/SevaEventForm";
 import { AppText, Card, ChoiceChips, ErrorBanner, Field, LoadingBlock, PrimaryButton, Screen } from "@/components/ui";
 import { useAdmin } from "@/providers/AdminProvider";
+import { useAuth } from "@/providers/AuthProvider";
 import { useI18n } from "@/providers/I18nProvider";
 import { useAppTheme } from "@/theme/ThemeContext";
 import { apiClient } from "@/services/api";
@@ -395,6 +397,7 @@ export default function AdminServices() {
   const [busy, setBusy] = useState(false);
   const [imageBusy, setImageBusy] = useState(false);
   const { can } = useAdmin();
+  const { user } = useAuth();
   const canServices = can("manage_services");
   const canSamagri = can("manage_samagri");
   const list = useQuery({
@@ -534,7 +537,16 @@ export default function AdminServices() {
             <Field label="Alankaram ₹" value={rupeesField(form.alankaram_price_paise)} onChangeText={(v) => set("alankaram_price_paise", paiseFromRupees(v) ?? 0)} keyboardType="decimal-pad" />
             <Field label="Food ₹" value={rupeesField(form.food_price_paise)} onChangeText={(v) => set("food_price_paise", paiseFromRupees(v) ?? 0)} keyboardType="decimal-pad" />
             <Field label="Duration (Min)" value={String(form.duration_minutes)} onChangeText={(v) => set("duration_minutes", Number(v) || 90)} keyboardType="number-pad" />
-            <Field label="Lead Hours" value={String(form.booking_lead_hours ?? 48)} onChangeText={(v) => set("booking_lead_hours", Number(v) || 48)} keyboardType="number-pad" />
+            {editId ? (
+              <LeadHoursControl
+                serviceId={editId}
+                value={allRows.find((s) => s.id === editId)?.booking_lead_hours as number | undefined}
+                isSuper={user?.role === "super_admin"}
+                onSaved={async () => {
+                  await list.refetch();
+                }}
+              />
+            ) : null}
             <Field label="Required Level" value={String(form.required_level)} onChangeText={(v) => set("required_level", Number(v) || 1)} keyboardType="number-pad" />
             <AppText variant="small" color={colors.mutedForeground}>
               Levels 1–4 keep the existing hierarchy. Level 5 is Chava Seva. Level 6 is Pravachana Seva.

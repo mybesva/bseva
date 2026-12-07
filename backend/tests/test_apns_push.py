@@ -106,9 +106,9 @@ def test_ios_tokens_kept_when_apns_not_configured(monkeypatch):
 
 
 def test_reaches_qa_copies_of_the_apps(monkeypatch):
-    """B-Seva QA / B-Seva Pujari QA (TestFlight, against the QA environment) get iPhone push like the live apps."""
+    """B-Seva QA / B-Seva Pujari QA / B-Seva Admin QA (TestFlight, against the QA environment) get iPhone push like the live apps."""
     _configure(monkeypatch)
-    for topic in ("com.bseva.app.qa", "com.bseva.pujari.qa"):
+    for topic in ("com.bseva.app.qa", "com.bseva.pujari.qa", "com.bseva.admin.qa"):
         apns_push._route_cache.clear()
         client = FakeClient(apns_push.PRODUCTION_HOST, topic)
         assert apns_push.send_apns(client, [IOS_TOKEN], title="t", body="b", data={}) == (1, 0, [])

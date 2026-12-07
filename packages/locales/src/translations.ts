@@ -280,6 +280,7 @@ const en: Dict = {
   "admin.reviews": "Reviews",
   "admin.notifications": "Notifications",
   "admin.reports": "Reports",
+  "admin.insights": "Insights",
 
   "status.confirmed": "Confirmed",
   "status.pending": "Pending",
@@ -591,6 +592,7 @@ const hi: Dict = {
   "admin.reviews": "समीक्षाएँ",
   "admin.notifications": "सूचनाएँ",
   "admin.reports": "रिपोर्ट",
+  "admin.insights": "अंतर्दृष्टि",
   "status.confirmed": "पुष्टि",
   "status.pending": "लंबित",
   "status.completed": "पूर्ण",
@@ -901,6 +903,7 @@ const te: Dict = {
   "admin.reviews": "సమీక్షలు",
   "admin.notifications": "నోటిఫికేషన్లు",
   "admin.reports": "రిపోర్టులు",
+  "admin.insights": "అంతర్దృష్టులు",
   "status.confirmed": "నిర్ధారించబడింది",
   "status.pending": "పెండింగ్",
   "status.completed": "పూర్తయింది",

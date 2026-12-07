@@ -395,22 +395,24 @@ export function dashboardPath(role: string) {
 
 export const rupees = (paise: number) => `₹${(Number(paise || 0) / 100).toLocaleString("en-IN")}`;
 
-async function downloadAuthorizedPdf(path: string, fallbackName: string) {
+/** Download a signed-in file (PDF etc.) from `/api/v1{path}`; filename from Content-Disposition. */
+export async function downloadAuthorizedPdf(path: string, fallbackName: string) {
   const token = getToken();
   const res = await fetch(`${apiBase()}/api/v1${path}`, {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));
-    throw new Error((data as { detail?: string }).detail || "Could not download PDF");
+    const detail = (data as { detail?: unknown }).detail;
+    throw new Error(parseApiErrorDetail(detail, "").message || "Could not download PDF");
   }
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);
   const cd = res.headers.get("Content-Disposition") || "";
-  const match = cd.match(/filename="([^"]+)"/);
+  const match = cd.match(/filename\*?=(?:UTF-8'')?"?([^";]+)"?/i);
   const a = document.createElement("a");
   a.href = url;
-  a.download = match?.[1] || fallbackName;
+  a.download = match?.[1] ? decodeURIComponent(match[1]) : fallbackName;
   document.body.appendChild(a);
   a.click();
   a.remove();

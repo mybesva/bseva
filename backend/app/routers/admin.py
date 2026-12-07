@@ -4,7 +4,8 @@ import time
 
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
+from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -1319,6 +1320,50 @@ def update_service(service_id: str, body: ServiceIn, user=Depends(require_permis
         pass
     db.commit()
     return {"ok": True}
+
+
+class ServiceLeadHoursIn(BaseModel):
+    lead_hours: int = Field(ge=1, le=720)
+    mpin: str = Field(min_length=4, max_length=12)
+
+
+@router.put("/services/{service_id}/lead-hours")
+def set_service_lead_hours(
+    service_id: str,
+    body: ServiceLeadHoursIn,
+    request: Request,
+    user=Depends(require_super_admin),
+    db: Session = Depends(get_db),
+):
+    """Minimum booking notice for one puja (hours before the puja starts). Super Admin only, needs the MPIN;
+    every change is in the security audit log. The normal puja save never changes this value."""
+    from app import rate_limit
+    from app import sensitive_auth as sa
+
+    row = db.execute(
+        text("SELECT slug, booking_lead_hours FROM services WHERE id = CAST(:id AS uuid)"),
+        {"id": service_id},
+    ).mappings().first()
+    if not row:
+        raise HTTPException(404, "Service not found")
+    sa.check_mpin(db, user, body.mpin, "service_lead_hours_change")
+    before = int(row["booking_lead_hours"] or 48)
+    db.execute(
+        text("UPDATE services SET booking_lead_hours = :h, updated_at = NOW() WHERE id = CAST(:id AS uuid)"),
+        {"h": body.lead_hours, "id": service_id},
+    )
+    sa.log_event(
+        db,
+        user,
+        "service_lead_hours_change",
+        "success",
+        reference=str(row["slug"]),
+        reason=f"{row['slug']}: {before}h -> {body.lead_hours}h",
+        ip=rate_limit.client_ip(request),
+    )
+    sa.clear_mpin_failures(db, str(user["id"]))
+    db.commit()
+    return {"ok": True, "booking_lead_hours": body.lead_hours, "previous": before}
 
 
 @router.post("/services/{service_id}/image")
