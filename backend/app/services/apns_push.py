@@ -26,7 +26,7 @@ logger = logging.getLogger(__name__)
 PRODUCTION_HOST = "https://api.push.apple.com"
 SANDBOX_HOST = "https://api.sandbox.push.apple.com"
 # Live apps, then the QA copies (B-Seva QA, B-Seva Pujari QA) that testers use against the QA environment.
-DEFAULT_TOPICS = ("com.bseva.app", "com.bseva.pujari", "com.bseva.admin", "com.bseva.app.qa", "com.bseva.pujari.qa")
+DEFAULT_TOPICS = ("com.bseva.app", "com.bseva.pujari", "com.bseva.admin", "com.bseva.app.qa", "com.bseva.pujari.qa", "com.bseva.admin.qa")
 # APNs device tokens are hex (32 bytes today). FCM registration tokens always contain ":" or "-"/"_".
 _APNS_TOKEN_RE = re.compile(r"[0-9a-fA-F]{64,200}")
 # Reasons meaning "this token is dead": deactivate it.

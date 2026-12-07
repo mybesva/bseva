@@ -17,6 +17,10 @@ module.exports = ({ config }) => {
   ios.icon = "./assets/icon-qa.png";
   ios.infoPlist = { ...(ios.infoPlist || {}), CFBundleDisplayName: name };
   delete ios.googleServicesFile;
-  const android = { ...(config.android || {}), package: "com.bseva.admin.qa" };
+  const android = {
+    ...(config.android || {}),
+    package: "com.bseva.admin.qa",
+    adaptiveIcon: { ...((config.android || {}).adaptiveIcon || {}), foregroundImage: "./assets/adaptive-icon-qa.png" },
+  };
   return { ...config, name, icon: "./assets/icon-qa.png", ios, android, extra: { ...(config.extra || {}), bsevaQa: true } };
 };
