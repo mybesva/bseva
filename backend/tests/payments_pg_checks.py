@@ -951,6 +951,8 @@ def check_super_admin_can_pay_early_to_bank():
     sql("UPDATE settlements SET due_date = CURRENT_DATE + 2 WHERE id = :id", id=s["id"])
     preview = call("GET", f"/admin/payouts/settlements/{s['id']}/preview", SUPER)
     expect(preview.status_code == 200 and preview.json()["early"] is True, f"preview {preview.text[:200]}")
+    # "mode" is the payout mode the screens check; the transfer method must not overwrite it.
+    expect(preview.json()["mode"] == "bank" and preview.json()["transfer_mode"], f"preview mode {preview.text[:300]}")
     # Not due and no "Pay early": refused before the OTP is used, nothing sent.
     plain = _approve_payout(str(s["id"]))
     expect(plain.status_code == 400 and "not due yet" in plain.text and FAKE.transfer_creates == 0, f"early without opt-in {plain.text}")

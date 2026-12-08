@@ -3,7 +3,7 @@
     "name": "B-Seva Admin",
     "slug": "bseva-admin",
     "scheme": "bsevaadmin",
-    "version": "1.0.1",
+    "version": "1.0.2",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "icon": "./assets/icon.png",
@@ -17,7 +17,7 @@
       "bundleIdentifier": "com.bseva.admin",
       "appleTeamId": "67ZN9U655H",
       "googleServicesFile": "./GoogleService-Info.admin.plist",
-      "buildNumber": "4",
+      "buildNumber": "5",
       "infoPlist": {
         "NSPhotoLibraryUsageDescription": "B-Seva Admin needs photo library access to attach verification documents and promo images.",
         "UIBackgroundModes": [
@@ -30,7 +30,7 @@
     "android": {
       "package": "com.bseva.admin",
       "googleServicesFile": "./google-services.json",
-      "versionCode": 4,
+      "versionCode": 5,
       "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
@@ -83,7 +83,7 @@
       [
         "expo-secure-store",
         {
-          "faceIDPermission": false
+          "faceIDPermission": "B-Seva Admin uses Face ID to sign you in and confirm sensitive actions on this phone."
         }
       ],
       [
