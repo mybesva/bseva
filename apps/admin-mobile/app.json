@@ -83,7 +83,7 @@
       [
         "expo-secure-store",
         {
-          "faceIDPermission": false
+          "faceIDPermission": "B-Seva Admin uses Face ID to sign you in and confirm sensitive actions on this phone."
         }
       ],
       [
