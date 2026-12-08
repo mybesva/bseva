@@ -51,7 +51,12 @@ export default function LoginScreen() {
   const captchaRef = useRef<CaptchaHandle>(null);
   // Password is always there; customers and pujaris can also sign in with a code on the Super Admin's channel:
   // email, or WhatsApp through the MSG91 OTP widget.
-  const codeOnWhatsapp = config.data?.otp_channel === "widget";
+  const mainOnWhatsapp = config.data?.otp_channel === "widget";
+  // Optional fallback the Super Admin allows when a code doesn't arrive: "Didn't get the code?" switches to it.
+  const fallbackCh = config.data?.otp_fallback === "widget" || config.data?.otp_fallback === "email" ? config.data.otp_fallback : null;
+  const hasFallback = fallbackCh !== null && fallbackCh !== (mainOnWhatsapp ? "widget" : "email");
+  const [onFallback, setOnFallback] = useState(false);
+  const codeOnWhatsapp = hasFallback && onFallback ? fallbackCh === "widget" : mainOnWhatsapp;
   // Code sign-in is a Super Admin switch, off by default: then only the password form is shown.
   const codeLoginOn = config.data?.login_code === true;
   const [chosenMethod, setMethod] = useState<"password" | "code">("password");
@@ -256,6 +261,20 @@ export default function LoginScreen() {
                         </Pressable>
                       </View>
                       <PrimaryButton title={pending ? t("auth.signingIn") : t("auth.verifyOtp")} loading={pending} onPress={verifyCode} />
+                      {hasFallback ? (
+                        <Pressable
+                          hitSlop={8}
+                          style={{ alignSelf: "center" }}
+                          onPress={() => {
+                            setError(null);
+                            setOnFallback((v) => !v);
+                          }}
+                        >
+                          <AppText variant="small" color={colors.primary} style={{ fontWeight: "700", textAlign: "center" }}>
+                            {t(codeOnWhatsapp ? "auth.otpFallbackEmail" : "auth.otpFallbackWhatsapp")}
+                          </AppText>
+                        </Pressable>
+                      ) : null}
                     </>
                   ) : (
                     <PrimaryButton title={t("auth.sendOtp")} loading={codeSending} onPress={sendCode} />

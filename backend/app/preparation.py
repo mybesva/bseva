@@ -97,6 +97,8 @@ def _section_for(category: str, provided_by: str, purchased: bool) -> str:
         return SECTION_CUSTOMER
     if prov == PROVIDER_PUJARI:
         return SECTION_INCLUDED if purchased else SECTION_CUSTOMER
+    if prov == PROVIDER_INCLUDED and not purchased:
+        return SECTION_CUSTOMER
     return SECTION_CUSTOMER
 
 
@@ -315,12 +317,8 @@ def build_preparation_view(
                 else "samagri_provider"
             )
             provided_by = str(service.get(provider_key) or PROVIDER_BSEVA).upper()
-        # Provider-only lines do not apply unless their corresponding add-on
-        # was actually purchased/requested.
-        if provided_by == PROVIDER_INCLUDED and not purchased:
-            continue
-        if provided_by == PROVIDER_PUJARI and not purchased:
-            continue
+        # Kit-only lines stay in the list when the kit wasn't bought: the customer's recommended samagri list is
+        # the complete list (_section_for puts them with the items the customer arranges).
         section = _section_for(category, provided_by, purchased)
         name = raw.get("translated_name") or raw.get("item_name_en") or raw.get("name") or "Item"
         qty = raw.get("quantity")
@@ -380,6 +378,61 @@ def build_preparation_view(
     }
 
 
+SECTION_RECOMMENDED = "recommended"
+SECTION_KEEP_READY = "keep_ready"
+KIT_NOTE = {
+    "en": "You've chosen the B-Seva Samagri Kit. Your Pujari will bring the complete puja kit with them.",
+    "hi": "आपने B-Seva सामग्री किट चुनी है। आपके पुजारी पूरी पूजा किट साथ लाएँगे।",
+    "te": "మీరు B-Seva సామగ్రి కిట్‌ను ఎంచుకున్నారు. మీ పుజారి పూర్తి పూజా కిట్‌ను తమతో తీసుకువస్తారు.",
+    "mr": "तुम्ही B-Seva सामग्री किट निवडली आहे. तुमचे पुजारी संपूर्ण पूजा किट सोबत आणतील.",
+    "kn": "ನೀವು B-Seva ಸಾಮಗ್ರಿ ಕಿಟ್ ಆಯ್ಕೆ ಮಾಡಿದ್ದೀರಿ. ನಿಮ್ಮ ಪೂಜಾರಿ ಸಂಪೂರ್ಣ ಪೂಜಾ ಕಿಟ್ ತರುತ್ತಾರೆ.",
+    "ta": "நீங்கள் B-Seva சாமக்ரி கிட்டைத் தேர்ந்தெடுத்துள்ளீர்கள். உங்கள் பூசாரி முழு பூஜை கிட்டையும் கொண்டு வருவார்.",
+    "ml": "നിങ്ങൾ B-Seva സാമഗ്രി കിറ്റ് തിരഞ്ഞെടുത്തു. നിങ്ങളുടെ പൂജാരി പൂർണ്ണ പൂജാ കിറ്റ് കൊണ്ടുവരും.",
+}
+_SAMAGRI_CATEGORIES_EXCLUDED = ("PRASADAM", "FOOD", "FOOD_PRASADAM", "ALANKARAM", "DECORATION")
+
+
+def customer_preparation_view(preparation: dict[str, Any] | None) -> dict[str, Any] | None:
+    """What the customer is shown (email, receipt, booking page). The pujari and admins keep the full view.
+
+    - Samagri kit NOT chosen: one complete "Recommended Samagri" list (every item, optional ones marked), with no
+      "you arrange" / "in the kit" split. Items from other add-ons they did buy (alankaram, food) stay "Included".
+    - Samagri kit chosen: a note that the Pujari brings the complete kit, then only what the customer keeps ready
+      at home ("keep_ready"); the kit's own items are not listed."""
+    if not preparation or not preparation.get("verified"):
+        return preparation
+    sections = preparation.get("sections") or {}
+    included = list(sections.get(SECTION_INCLUDED) or [])
+    customer = [*(sections.get(SECTION_CUSTOMER) or []), *(sections.get(SECTION_PRASADAM) or []),
+                *(sections.get(SECTION_VENUE) or [])]
+    optional = [{**it, "optional": True} for it in (sections.get(SECTION_OPTIONAL) or [])]
+    lang = normalize_lang(preparation.get("language"))
+    out = dict(preparation)
+    out["audience"] = "customer"
+    if preparation.get("samagri_purchased"):
+        # The kit's items (puja samagri supplied with the kit) are the Pujari's to bring.
+        other_addon_items = [
+            it for it in included if str(it.get("category") or "PUJA_SAMAGRI").upper() in _SAMAGRI_CATEGORIES_EXCLUDED
+        ]
+        out["kit_selected"] = True
+        out["kit_note"] = KIT_NOTE.get(lang, KIT_NOTE["en"])
+        out["sections"] = {
+            SECTION_INCLUDED: other_addon_items,
+            SECTION_KEEP_READY: customer,
+            SECTION_OPTIONAL: [it for it in optional if str(it.get("provided_by") or "").upper() != PROVIDER_BSEVA],
+        }
+    else:
+        out["kit_selected"] = False
+        out["kit_note"] = None
+        out["sections"] = {
+            SECTION_INCLUDED: included,
+            SECTION_RECOMMENDED: [*customer, *optional],
+        }
+    out["provider_supplied"] = out["sections"].get(SECTION_INCLUDED) or []
+    out["customer_arranged"] = []
+    return out
+
+
 def checklist_item_label(item: dict[str, Any]) -> str:
     label = str(item.get("label") or item.get("name") or "Item")
     if item.get("optional") and item.get("section") != SECTION_OPTIONAL:
@@ -388,9 +441,27 @@ def checklist_item_label(item: dict[str, Any]) -> str:
 
 
 def checklist_groups(preparation: dict[str, Any] | None) -> list[tuple[str, list[dict[str, Any]]]]:
-    """What the customer is told on the receipt and booking email, in display order."""
+    """What the customer is told on the receipt and booking email, in display order: the complete recommended
+    list when they didn't choose the kit, or the kit note and what to keep ready when they did."""
     if not preparation:
         return []
+    view = customer_preparation_view(preparation)
+    if view and view.get("audience") == "customer":
+        secs = view.get("sections") or {}
+        if view.get("kit_selected"):
+            groups = [
+                ("Your Samagri Kit", [{"label": view.get("kit_note")}]),
+                ("Please Keep These Ready at Home", secs.get(SECTION_KEEP_READY) or []),
+                ("Included in Your Booking", secs.get(SECTION_INCLUDED) or []),
+                ("Optional Items", secs.get(SECTION_OPTIONAL) or []),
+            ]
+        else:
+            name = view.get("display_name")
+            groups = [
+                (f"Recommended Samagri for {name}" if name else "Recommended Samagri", secs.get(SECTION_RECOMMENDED) or []),
+                ("Included in Your Booking", secs.get(SECTION_INCLUDED) or []),
+            ]
+        return [(label, items) for label, items in groups if items]
     sections = preparation.get("sections") or {}
     groups = [
         ("Included in Your Booking", sections.get(SECTION_INCLUDED) or preparation.get("provider_supplied") or []),

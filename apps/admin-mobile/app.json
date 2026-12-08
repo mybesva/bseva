@@ -23,7 +23,8 @@
         "UIBackgroundModes": [
           "remote-notification"
         ],
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSFaceIDUsageDescription": "B-Seva Admin uses Face ID to sign you in and confirm sensitive actions on this phone."
       }
     },
     "android": {
@@ -44,7 +45,9 @@
         "READ_EXTERNAL_STORAGE",
         "POST_NOTIFICATIONS",
         "RECEIVE_BOOT_COMPLETED",
-        "VIBRATE"
+        "VIBRATE",
+        "USE_BIOMETRIC",
+        "USE_FINGERPRINT"
       ],
       "blockedPermissions": [
         "android.permission.READ_MEDIA_IMAGES",
@@ -133,7 +136,13 @@
           }
         }
       ],
-      "expo-font"
+      "expo-font",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "B-Seva Admin uses Face ID to sign you in and confirm sensitive actions on this phone."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": false,

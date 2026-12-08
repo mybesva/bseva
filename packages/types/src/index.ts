@@ -145,11 +145,18 @@ export type BookingPreparation = {
   selected_addons?: Array<{ key?: string; label?: string; selected?: boolean; provider?: string }>;
   sections?: Record<string, PreparationItem[]>;
   items?: PreparationItem[];
+  /** Customer view only: the Samagri Kit was chosen, and the note saying the Pujari brings it. */
+  kit_selected?: boolean;
+  kit_note?: string | null;
   [key: string]: unknown;
 };
 
 export const PREPARATION_SECTION_KEYS = [
+  // Customer view: "recommended" = the complete list when the Samagri Kit wasn't chosen; "keep_ready" = what the
+  // customer keeps ready when the Pujari brings the kit (see kit_note).
+  "recommended",
   "included_bseva",
+  "keep_ready",
   "customer_arrange",
   "prasadam",
   "home_venue",
@@ -191,6 +198,8 @@ export function normalizePreparationSections(
   };
 
   return {
+    recommended: unique(source.recommended || []),
+    keep_ready: unique(source.keep_ready || []),
     included_bseva: unique(included),
     customer_arrange: unique(customer).filter((item) => !includedKeys.has(preparationItemKey(item))),
     prasadam: unique(source.prasadam || []),

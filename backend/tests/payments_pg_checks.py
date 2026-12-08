@@ -939,6 +939,9 @@ def check_payout_success_needs_mpin_otp_and_pays_once():
     expect("approved" in actions and "payout_initiated" in actions and "settled" in actions, f"audit {actions}")
     bad = webhook("", path="/payouts/webhooks/cashfree", secret="nope", extra={"transfer_id": tid})
     expect(bad.status_code == 401, "unsigned payout webhook accepted")
+    ping = webhook("", path="/payouts/webhooks/cashfree", secret="nope")
+    expect(ping.status_code == 200 and ping.json().get("ignored") is True, f"dashboard test ping {ping.status_code} {ping.text}")
+    expect(one("SELECT status FROM settlements WHERE id = :id", id=s["id"])["status"] == "settled", "test ping changed a settlement")
 
 
 def check_concurrent_payout_requests_create_one_transfer():

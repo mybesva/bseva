@@ -151,9 +151,10 @@ class OtpVerifyIn(BaseModel):
 
 
 class PhoneOtpRequestIn(BaseModel):
-    """WhatsApp code from the MSG91 OTP widget: to sign in (registered mobile) or to register (the new mobile)."""
+    """WhatsApp code from the MSG91 OTP widget: to sign in or reset the password (registered mobile) or to register
+    (the new mobile)."""
     phone: str = Field(max_length=20)
-    purpose: Literal["login", "register"] = "login"
+    purpose: Literal["login", "register", "reset"] = "login"
     portal: Optional[Literal["customer", "pujari"]] = None
     account_type: Optional[Literal["customer", "pujari"]] = None
     captcha_id: Optional[str] = Field(default=None, max_length=128)
@@ -163,6 +164,13 @@ class PhoneOtpRequestIn(BaseModel):
 class PhoneOtpVerifyIn(BaseModel):
     request_token: str = Field(max_length=2048)
     code: str = Field(min_length=4, max_length=8)
+
+
+class PhonePasswordResetIn(BaseModel):
+    """Forgot password with a WhatsApp code (the request token from /auth/phone-otp/request, purpose=reset)."""
+    request_token: str = Field(max_length=2048)
+    code: str = Field(min_length=4, max_length=8)
+    new_password: str = Field(min_length=8, max_length=128)
 
 
 class TokenOut(BaseModel):

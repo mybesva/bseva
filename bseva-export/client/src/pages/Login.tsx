@@ -51,7 +51,13 @@ export default function Login() {
   // can also sign in with a code on the chosen channel (email, or WhatsApp through the MSG91 widget). Admin sign-in
   // is always the password.
   const codeMethod: LoginMethod = config.otp_channel === "widget" ? "widget_otp" : "email_otp";
-  const methods: LoginMethod[] = portal === "admin" || !config.login_code ? ["password"] : ["password", codeMethod];
+  // Optional second channel: offered inside the code form ("Didn't get the code? Send it to my email instead").
+  const fallbackMethod: LoginMethod | null =
+    config.otp_fallback === "widget" ? "widget_otp" : config.otp_fallback === "email" ? "email_otp" : null;
+  const [useFallback, setUseFallback] = useState(false);
+  const activeCodeMethod: LoginMethod = useFallback && fallbackMethod && fallbackMethod !== codeMethod ? fallbackMethod : codeMethod;
+  const otherCodeMethod: LoginMethod | null = fallbackMethod && fallbackMethod !== codeMethod ? (useFallback ? codeMethod : fallbackMethod) : null;
+  const methods: LoginMethod[] = portal === "admin" || !config.login_code ? ["password"] : ["password", activeCodeMethod];
   const [chosenMethod, setChosenMethod] = useState<LoginMethod | null>(null);
   const method: LoginMethod = chosenMethod && methods.includes(chosenMethod) ? chosenMethod : methods[0];
   const methodLabel: Record<LoginMethod, string> = {
@@ -78,6 +84,7 @@ export default function Login() {
     setIdentifier("");
     setPassword("");
     setChosenMethod(null);
+    setUseFallback(false);
   }, [roleHint]);
 
   async function finishLogin(signedIn: AuthUser) {
@@ -195,7 +202,10 @@ export default function Login() {
                       type="button"
                       role="tab"
                       aria-selected={method === m}
-                      onClick={() => setChosenMethod(m)}
+                      onClick={() => {
+                        setChosenMethod(m);
+                        if (m === "password") setUseFallback(false);
+                      }}
                       className={
                         "rounded-md px-2 py-1.5 text-sm font-medium transition-colors " +
                         (method === m ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")
@@ -212,9 +222,14 @@ export default function Login() {
             ) : method !== "password" ? (
               <div className="space-y-4">
                 <OtpLoginForm
-                  channel={otpChannel[method]}
+                  channel={otpChannel[method as "email_otp" | "widget_otp"]}
                   portal={portal === "customer" || portal === "pujari" ? portal : undefined}
                   onDone={finishLogin}
+                  fallback={otherCodeMethod ? otpChannel[otherCodeMethod as "email_otp" | "widget_otp"] : null}
+                  onUseFallback={() => {
+                    setUseFallback((v) => !v);
+                    setChosenMethod(otherCodeMethod);
+                  }}
                 />
                 {footer}
               </div>

@@ -60,10 +60,10 @@ def send_upcoming_booking_reminders(db: Session | None = None, hours_ahead: int 
                     skipped += 1
                 else:
                     if samagri:
-                        title = "Samagri Reminder — Upcoming Puja"
+                        title = "Samagri Kit Reminder — Upcoming Puja"
                         body = (
-                            f"Booking {booking_num} ({service_name}): the customer selected Samagri. "
-                            f"Please review the Samagri list in your Bookings and arrange materials before the puja."
+                            f"Booking {booking_num} ({service_name}): the customer chose the Samagri Kit. "
+                            f"Please bring the complete kit, as per the samagri list in your Bookings."
                         )
                         cat = "samagri_reminder"
                     else:

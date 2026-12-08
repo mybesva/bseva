@@ -90,6 +90,12 @@ export default function PreparationChecklist({
         </div>
       ) : null}
 
+      {typeof preparation.kit_note === "string" && preparation.kit_note ? (
+        <div className="rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-sm font-medium">
+          {preparation.kit_note}
+        </div>
+      ) : null}
+
       {sections.map((sec) => (
         <div key={sec.key} className="space-y-2">
           <h4 className="text-sm font-semibold text-foreground">{sec.title}</h4>

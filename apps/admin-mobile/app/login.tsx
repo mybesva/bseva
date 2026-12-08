@@ -1,14 +1,24 @@
 import { isAdminRole } from "@bseva/config";
 import { loginSchema } from "@bseva/validation";
 import { useRouter } from "expo-router";
-import { useState } from "react";
-import { KeyboardAvoidingView, Platform, ScrollView, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { Alert, KeyboardAvoidingView, Platform, ScrollView, View } from "react-native";
 import { AppText, Card, ErrorBanner, Field, PrimaryButton, Screen } from "@/components/ui";
 import { BrandLockup } from "@/components/BrandLockup";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { useAuth } from "@/providers/AuthProvider";
 import { useI18n } from "@/providers/I18nProvider";
 import { apiClient } from "@/services/api";
+import {
+  BiometricRefused,
+  biometricSupport,
+  forgetBiometricIfOtherUser,
+  isBiometricOn,
+  markBiometricOffered,
+  signInWithBiometric,
+  turnOnBiometric,
+  wasBiometricOffered,
+} from "@/services/biometric";
 import { useAppTheme } from "@/theme/ThemeContext";
 
 export default function AdminLogin() {
@@ -22,15 +32,78 @@ export default function AdminLogin() {
   const [pending, setPending] = useState(false);
   const [challenge, setChallenge] = useState<{ token: string; emailHint: string } | null>(null);
   const [otp, setOtp] = useState("");
+  const [bioLabel, setBioLabel] = useState("Face ID");
+  const [bioOn, setBioOn] = useState(false);
+  const [bioAvailable, setBioAvailable] = useState(false);
+  const autoPrompted = useRef(false);
 
-  async function enter(role: string) {
+  useEffect(() => {
+    void (async () => {
+      const support = await biometricSupport();
+      setBioLabel(support.label);
+      setBioAvailable(support.available);
+      const on = support.available && (await isBiometricOn());
+      setBioOn(on);
+      // Phone already trusted: ask for Face ID / fingerprint straight away (once per visit to this screen).
+      if (on && !autoPrompted.current) {
+        autoPrompted.current = true;
+        void onBiometric(support.label);
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  /** After a password sign-in, offer once to use Face ID / fingerprint next time (only on phones that have it). */
+  async function offerBiometric() {
+    if (!bioAvailable || (await isBiometricOn()) || (await wasBiometricOffered())) return;
+    const yes = await new Promise<boolean>((resolve) =>
+      Alert.alert(
+        `Use ${bioLabel} next time?`,
+        `Sign in to B-Seva Admin with ${bioLabel} on this phone instead of your password and code.`,
+        [
+          { text: "Not now", style: "cancel", onPress: () => resolve(false) },
+          { text: `Turn on ${bioLabel}`, onPress: () => resolve(true) },
+        ],
+      ),
+    );
+    await markBiometricOffered();
+    if (!yes) return;
+    try {
+      await turnOnBiometric(bioLabel);
+    } catch (e: unknown) {
+      Alert.alert(`${bioLabel} not turned on`, e instanceof Error ? e.message : "Please try again from More.");
+    }
+  }
+
+  async function enter(role: string, opts: { offer?: boolean } = {}) {
     if (!isAdminRole(role)) {
       await apiClient.logout();
       setError(t("admin.rejectNonAdmin"));
       return;
     }
+    if (opts.offer !== false) {
+      // Password sign-in: a different admin's Face ID on this phone no longer applies.
+      const me = await apiClient.me().catch(() => null);
+      await forgetBiometricIfOtherUser(me?.id ? String(me.id) : null);
+      if (!(await isBiometricOn())) setBioOn(false);
+      await offerBiometric();
+    }
     await refresh();
     router.replace("/(app)");
+  }
+
+  async function onBiometric(label = bioLabel) {
+    setError(null);
+    setPending(true);
+    try {
+      const role = await signInWithBiometric(label);
+      if (role) await enter(role, { offer: false });
+    } catch (e: unknown) {
+      if (e instanceof BiometricRefused) setBioOn(false);
+      setError(e instanceof Error ? e.message : "Sign-in failed");
+    } finally {
+      setPending(false);
+    }
   }
 
   async function onSubmitOtp() {
@@ -106,6 +179,14 @@ export default function AdminLogin() {
                 </>
               ) : (
               <>
+              {bioOn ? (
+                <>
+                  <PrimaryButton title={`Sign in with ${bioLabel}`} loading={pending} onPress={() => void onBiometric()} />
+                  <AppText variant="small" color={colors.mutedForeground} style={{ textAlign: "center" }}>
+                    or sign in with your password
+                  </AppText>
+                </>
+              ) : null}
               <Field label={t("auth.emailOrPhone")} value={identifier} onChangeText={setIdentifier} autoCapitalize="none" />
               <Field label={t("auth.password")} value={password} onChangeText={setPassword} secureTextEntry />
               <PrimaryButton title={pending ? t("admin.signingIn") : t("admin.signIn")} loading={pending} onPress={onSubmit} />

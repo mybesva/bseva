@@ -85,6 +85,7 @@ async def upload_document(
         ),
         {"pid": user["id"], "typ": document_type, "path": rel},
     )
+    _store_completion(db, user)
     db.commit()
     row = db.execute(
         text("SELECT * FROM pujari_documents WHERE pujari_id = :id ORDER BY uploaded_at DESC LIMIT 1"),
@@ -105,6 +106,7 @@ def register_document(body: DocumentMetaIn, user=Depends(require_roles("pujari")
         ),
         {"pid": user["id"], "typ": body.document_type, "path": path},
     )
+    _store_completion(db, user)
     db.commit()
     return {"ok": True}
 
@@ -171,11 +173,11 @@ def _parse_quals(raw) -> list:
     return parse_json_list(raw)
 
 
-def _completion(row: dict) -> int:
-    return pujari_completion(row)
+def _completion(row: dict, doc_types: set[str] | None = None) -> int:
+    return pujari_completion(row, doc_types)
 
 
-def _profile_out(row: dict, user: dict, angikara=None) -> dict:
+def _profile_out(row: dict, user: dict, angikara=None, doc_types: set[str] | None = None) -> dict:
     from app.name_parts import compose_display_name, split_display_name
 
     d = row_dict(row)
@@ -200,12 +202,13 @@ def _profile_out(row: dict, user: dict, angikara=None) -> dict:
         "full_name": d["full_name"],
         "mobile_number": d["mobile_number"],
     }
-    pct = _completion(merged)
+    # Documents (Aadhaar, and the driving licence when they have one) are 10% of the completion.
+    pct = _completion(merged, doc_types)
     d["profile_completion_percentage"] = pct
     # What still blocks verification (same rules as the submit check), so screens can mark those fields red.
     from app.profile_utils import pujari_profile_missing_required
 
-    d["missing_fields"] = pujari_profile_missing_required(merged)
+    d["missing_fields"] = pujari_profile_missing_required(merged, doc_types)
     # Where payouts go: the pujari's choice when complete, else bank account first, then UPI (app.payouts.service).
     has_bank = bool(row.get("bank_account_number") and row.get("bank_ifsc"))
     has_upi = bool(row.get("upi_id"))
@@ -228,7 +231,29 @@ def _load_profile(db: Session, user: dict):
     if not row:
         raise HTTPException(404, "Pujari profile not found")
     ang = db.execute(text("SELECT * FROM pujari_angikara WHERE pujari_id = :id"), {"id": user["id"]}).mappings().first()
-    return _profile_out(dict(row), user, row_dict(ang) if ang else {"status": "not_started"})
+    from app.profile_utils import pujari_document_types
+
+    return _profile_out(
+        dict(row), user, row_dict(ang) if ang else {"status": "not_started"}, pujari_document_types(db, str(user["id"]))
+    )
+
+
+def _store_completion(db: Session, user: dict) -> None:
+    """Save the completion % (it counts documents) after a document is added, for lists that read the column.
+    Never blocks the upload: with no profile row yet there is nothing to update."""
+    try:
+        out = _load_profile(db, user)
+    except HTTPException:
+        return
+    db.execute(
+        text(
+            """
+            UPDATE pujari_profiles SET profile_complete = :c, profile_completion_percentage = :pct
+            WHERE user_id = CAST(:id AS uuid)
+            """
+        ),
+        {"c": out["profile_complete"], "pct": out["profile_completion_percentage"], "id": user["id"]},
+    )
 
 
 @router.get("/profile")
@@ -647,8 +672,6 @@ def submit_profile(body: PujariProfileSubmitIn, user=Depends(require_roles("puja
             400,
             f"Please complete required profile fields before submission: {', '.join(missing)}",
         )
-    if profile.get("profile_completion_percentage", 0) < 100:
-        raise HTTPException(400, "Please complete all required profile fields before submission")
     docs = db.execute(
         text("SELECT document_type FROM pujari_documents WHERE pujari_id = :id"),
         {"id": user["id"]},
@@ -659,6 +682,8 @@ def submit_profile(body: PujariProfileSubmitIn, user=Depends(require_roles("puja
     licence_type = (profile.get("licence_type") or "none").strip().lower()
     if licence_type in ("driving_licence", "cab_commercial") and "driving_licence" not in types:
         raise HTTPException(400, "Upload your Driving Licence document (required when you indicate you have one)")
+    if profile.get("profile_completion_percentage", 0) < 100:
+        raise HTTPException(400, "Please complete all required profile fields before submission")
     db.execute(
         text(
             """

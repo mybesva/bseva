@@ -25,10 +25,15 @@ export default function OtpLoginForm({
   channel,
   portal,
   onDone,
+  fallback,
+  onUseFallback,
 }: {
   channel: OtpLoginChannel;
   portal?: "customer" | "pujari";
   onDone: (user: AuthUser) => Promise<void> | void;
+  /** The other channel the Super Admin allows when a code doesn't arrive (shown once a code was sent). */
+  fallback?: OtpLoginChannel | null;
+  onUseFallback?: () => void;
 }) {
   const { t } = useI18n();
   const [contact, setContact] = useState("");
@@ -143,6 +148,13 @@ export default function OtpLoginForm({
               {secondsLeft > 0 ? t("auth.resendIn", { seconds: secondsLeft }) : t("auth.resendOtp")}
             </button>
           </div>
+          {fallback && fallback !== channel && onUseFallback ? (
+            <div className="text-center">
+              <button type="button" className="text-sm text-primary hover:underline" onClick={onUseFallback} disabled={busy}>
+                {t(fallback === "email" ? "auth.otpFallbackEmail" : "auth.otpFallbackWhatsapp")}
+              </button>
+            </div>
+          ) : null}
         </div>
       ) : null}
       <Button type="submit" className="w-full bg-primary text-primary-foreground hover:bg-primary/90" disabled={busy}>

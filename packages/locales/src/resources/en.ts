@@ -186,6 +186,8 @@ const en: Record<string, string> = {
   "auth.signInWith": "Sign in with",
   "auth.methodEmailOtp": "Email OTP",
   "auth.methodWhatsapp": "WhatsApp",
+  "auth.otpFallbackEmail": "Didn't get the code? Send it to my email instead",
+  "auth.otpFallbackWhatsapp": "Didn't get the code? Send it on WhatsApp instead",
   "auth.methodSms": "SMS",
   "auth.changeContact": "Change",
   "auth.resendIn": "Resend in {{seconds}}s",
