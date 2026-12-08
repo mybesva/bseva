@@ -1,7 +1,7 @@
 import { rupees } from "@bseva/config";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { View } from "react-native";
+import { Switch, View } from "react-native";
 import { AdminFormModal } from "@/components/admin/AdminFormModal";
 import { AppText, ErrorBanner, Field, LoadingBlock, PrimaryButton, SuccessBanner } from "@/components/ui";
 import { apiClient } from "@/services/api";
@@ -17,6 +17,9 @@ type Preview = {
   gross_paise: number;
   penalty_recovered_paise: number;
   net_paise: number;
+  due_date?: string | null;
+  /** Pending and not due yet: paying now needs the Super Admin to turn on "Pay early". */
+  early?: boolean;
 };
 
 export type PayoutSettlement = { id: string; settlement_amount_paise?: number; pujari_name?: string };
@@ -29,6 +32,11 @@ const RESULT: Record<string, string> = {
   initiated: "Transfer sent; Cashfree has not confirmed it yet. The status updates automatically.",
   failed: "Cashfree reported the transfer failed. Nothing was paid; the settlement is eligible again.",
 };
+
+function formatDue(value?: string | null): string {
+  const m = String(value || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? `${m[3]}-${m[2]}-${m[1]}` : "its payday";
+}
 
 export const CHALLENGE_RESET_CODES = ["VERIFICATION_EXPIRED", "VERIFICATION_MISMATCH", "OTP_ATTEMPTS_EXCEEDED", "MPIN_LOCKED"];
 
@@ -56,6 +64,7 @@ export function PayoutModal({
   const [mpin, setMpin] = useState("");
   const [otp, setOtp] = useState("");
   const [busy, setBusy] = useState(false);
+  const [payEarly, setPayEarly] = useState(false);
 
   useEffect(() => {
     setError(null);
@@ -63,6 +72,7 @@ export function PayoutModal({
     setChallengeId(null);
     setMpin("");
     setOtp("");
+    setPayEarly(false);
   }, [settlement?.id]);
 
   const preview = useQuery({
@@ -74,7 +84,7 @@ export function PayoutModal({
     retry: false,
   });
   const p = preview.data;
-  const ready = !!p && p.mode === "bank" && p.configured;
+  const ready = !!p && p.mode === "bank" && p.configured && (!p.early || payEarly);
 
   async function requestOtp() {
     if (!settlement || busy) return;
@@ -101,7 +111,7 @@ export function PayoutModal({
     try {
       const out = await apiClient.api<{ status: string }>(`/admin/payouts/settlements/${settlement.id}`, {
         method: "POST",
-        body: JSON.stringify({ challenge_id: challengeId, otp, mpin }),
+        body: JSON.stringify({ challenge_id: challengeId, otp, mpin, pay_early: Boolean(p?.early && payEarly) }),
       });
       const text = RESULT[out.status] || `Payout status: ${out.status}`;
       onDone(text, out.status === "failed");
@@ -159,6 +169,15 @@ export function PayoutModal({
             <AppText variant="small" color={colors.mutedForeground}>
               Bank payouts are off: settlements are paid to the pujari wallet. Set Settlement payout mode to “bank” in Settings first.
             </AppText>
+          ) : null}
+          {p.early ? (
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 10, borderWidth: 1, borderColor: colors.border, borderRadius: 8, padding: 10 }}>
+              <Switch value={payEarly} onValueChange={setPayEarly} disabled={!!challengeId} accessibilityLabel="Pay early" />
+              <AppText variant="small" style={{ flex: 1 }}>
+                <AppText variant="small" style={{ fontWeight: "700" }}>Pay early.</AppText> Due on {formatDue(p.due_date)}. Turn on to send it to
+                the pujari&apos;s bank / UPI now. It is recorded as an early payout in the security log.
+              </AppText>
+            </View>
           ) : null}
           {!p.configured ? (
             <AppText variant="small" color={colors.mutedForeground}>

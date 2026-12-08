@@ -3,10 +3,12 @@ import { useLocation } from "wouter";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { api, rupees } from "@/lib/api";
 import { adminPath } from "@/const";
+import { formatDisplayDate } from "@/lib/formatDate";
 import PayoutDetailsVerification, { type PayoutVerification } from "./PayoutDetailsVerification";
 
 type Preview = {
@@ -19,6 +21,9 @@ type Preview = {
   gross_paise: number;
   penalty_recovered_paise: number;
   net_paise: number;
+  due_date?: string | null;
+  /** Pending and not due yet: paying now needs the Super Admin to choose "Pay early". */
+  early?: boolean;
 };
 
 // Cashfree's answer, never our own request, decides what is shown: "paid" only on a reported SUCCESS.
@@ -46,6 +51,7 @@ export default function PayoutDialog({
   const [mpin, setMpin] = useState("");
   const [otp, setOtp] = useState("");
   const [busy, setBusy] = useState(false);
+  const [payEarly, setPayEarly] = useState(false);
   // Payouts go only to bank / UPI details verified with Cashfree Secure ID (the server refuses otherwise too).
   const [verification, setVerification] = useState<PayoutVerification | null>(null);
 
@@ -55,6 +61,7 @@ export default function PayoutDialog({
     setChallengeId(null);
     setMpin("");
     setOtp("");
+    setPayEarly(false);
     if (!settlement) return;
     api<Preview>(`/admin/payouts/settlements/${settlement.id}/preview`)
       .then(setPreview)
@@ -62,7 +69,7 @@ export default function PayoutDialog({
   }, [settlement]);
 
   const verified = !verification || !verification.required || verification.payable;
-  const ready = preview && preview.mode === "bank" && preview.configured && verified;
+  const ready = preview && preview.mode === "bank" && preview.configured && verified && (!preview.early || payEarly);
 
   async function requestOtp() {
     if (!settlement) return;
@@ -88,7 +95,7 @@ export default function PayoutDialog({
     try {
       const out = await api<{ status: string }>(`/admin/payouts/settlements/${settlement.id}`, {
         method: "POST",
-        body: JSON.stringify({ challenge_id: challengeId, otp, mpin }),
+        body: JSON.stringify({ challenge_id: challengeId, otp, mpin, pay_early: Boolean(preview?.early && payEarly) }),
       });
       const text = RESULT[out.status] || `Payout status: ${out.status}`;
       if (out.status === "failed") toast.error(text);
@@ -133,6 +140,20 @@ export default function PayoutDialog({
                 <p className="text-muted-foreground">
                   Bank payouts are off: settlements are paid to the pujari wallet. Set Settlement payout mode to “bank” in Settings first.
                 </p>
+              )}
+              {preview.early && (
+                <label className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100">
+                  <Checkbox
+                    checked={payEarly}
+                    disabled={!!challengeId}
+                    onCheckedChange={(v) => setPayEarly(!!v)}
+                    className="mt-0.5"
+                  />
+                  <span>
+                    <strong>Pay early.</strong> This settlement is due on {formatDisplayDate(preview.due_date)}. Tick to send it to
+                    the pujari&apos;s bank / UPI now. It is recorded as an early payout in the security log.
+                  </span>
+                </label>
               )}
               {!preview.configured && <p className="text-muted-foreground">Cashfree Payouts keys are not configured on this server.</p>}
               {settlement?.pujari_id && (
