@@ -71,9 +71,12 @@ def _load_admin_pujari(db: Session, pujari_id: str) -> dict:
     if not (merged.get("first_name") or "").strip() and not (merged.get("last_name") or "").strip():
         merged["first_name"], _middle, merged["last_name"] = split_display_name(merged.get("full_name") or merged.get("name"))
     merged["mobile_number"] = merged.get("mobile_number") or merged.get("phone")
-    pct = pujari_completion(merged)
+    from app.profile_utils import pujari_document_types
+
+    doc_types = pujari_document_types(db, pujari_id)  # documents are 10% of the completion
+    pct = pujari_completion(merged, doc_types)
     out["profile_completion_percentage"] = pct
-    out["missing_fields"] = pujari_profile_missing_required(merged)
+    out["missing_fields"] = pujari_profile_missing_required(merged, doc_types)
     out["profile_complete"] = bool(out.get("profile_complete")) or pct >= 100
     out["profile_incomplete"] = not out["profile_complete"]
     return out
@@ -255,17 +258,11 @@ def patch_pujari_profile(
     auto_verified = False
     # When admin completes the profile on behalf of the pujari, auto-verify.
     if out.get("profile_complete") and out.get("verification_status") != "approved":
-        has_aadhaar = db.execute(
-            text(
-                """
-                SELECT 1 FROM pujari_documents
-                WHERE pujari_id = CAST(:id AS uuid) AND document_type = 'identity'
-                LIMIT 1
-                """
-            ),
-            {"id": pujari_id},
-        ).first()
-        if has_aadhaar:
+        from app.profile_utils import pujari_missing_documents
+
+        # Auto-verify only with the required documents: Aadhaar, and the driving licence when they have one.
+        has_documents = not pujari_missing_documents(db, pujari_id, out.get("licence_type"))
+        if has_documents:
             level = out.get("approved_level") or out.get("requested_level") or 1
             db.execute(
                 text(
@@ -332,6 +329,16 @@ async def admin_upload_document(
         {"pid": pujari_id, "typ": document_type, "path": rel, "by": str(admin["id"])},
     )
     write_audit(db, str(admin["id"]), f"admin_upload_doc:{document_type}", "pujari", pujari_id)
+    out = _load_admin_pujari(db, pujari_id)  # documents count towards the completion %: save the new value
+    db.execute(
+        text(
+            """
+            UPDATE pujari_profiles SET profile_complete = :c, profile_completion_percentage = :pct
+            WHERE user_id = CAST(:id AS uuid)
+            """
+        ),
+        {"c": out["profile_complete"], "pct": out["profile_completion_percentage"], "id": pujari_id},
+    )
     db.commit()
     row = db.execute(
         text("SELECT * FROM pujari_documents WHERE pujari_id = CAST(:id AS uuid) ORDER BY uploaded_at DESC LIMIT 1"),

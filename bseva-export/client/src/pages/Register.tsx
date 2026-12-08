@@ -49,7 +49,12 @@ export default function Register() {
   const [captchaAsked, setCaptchaAsked] = useState(false);
   const otpCaptchaEnabled = captchaAsked || Boolean(publicConfig.captcha?.[`${accountType}_register`]);
   // Super Admin choice: the sign-up code goes to the email, or on WhatsApp to the phone (MSG91 OTP widget).
-  const codeOnWhatsapp = publicConfig.otp_channel === "widget";
+  const mainOnWhatsapp = publicConfig.otp_channel === "widget";
+  // Optional fallback the Super Admin allows when the code doesn't arrive (WhatsApp <-> email).
+  const fallbackChannel = publicConfig.otp_fallback ?? null;
+  const hasFallback = fallbackChannel !== null && fallbackChannel !== (mainOnWhatsapp ? "widget" : "email");
+  const [onFallback, setOnFallback] = useState(false);
+  const codeOnWhatsapp = hasFallback && onFallback ? fallbackChannel === "widget" : mainOnWhatsapp;
   const [name, setName] = useState("");
   const [pujariName, setPujariName] = useState<PersonNameParts>({
     first_name: "",
@@ -114,7 +119,8 @@ export default function Register() {
     return { ok: Object.keys(next).length === 0, emailNorm, errors: next };
   }
 
-  async function sendOtp() {
+  async function sendOtp(viaWhatsapp?: boolean) {
+    const whatsapp = viaWhatsapp ?? codeOnWhatsapp;
     const { ok, emailNorm, errors } = validateContactFields();
     if (!ok) {
       toast.error(errors.email || errors.phone || "Fix the highlighted fields");
@@ -127,7 +133,7 @@ export default function Register() {
     setOtpSending(true);
     try {
       const phoneE164 = toE164(countryCode, phoneDigits);
-      if (codeOnWhatsapp) {
+      if (whatsapp) {
         const sent = await requestPhoneOtp(phoneE164, "register", {
           account_type: accountType,
           ...(otpCaptchaEnabled ? otpCaptchaRef.current?.values() : {}),
@@ -137,9 +143,11 @@ export default function Register() {
         setOtpWindowSec(mins * 60);
         setOtpSent(true);
         setOtpExpiresAt(Date.now() + mins * 60 * 1000);
-        setOtpMessage(`${sent.message} Valid for ${mins} minutes.`);
+        // Name the number, like the email message names the address, so a typo is easy to spot.
+        const sentTo = `${countryCode} ${phoneDigits.length === 10 ? `${phoneDigits.slice(0, 5)} ${phoneDigits.slice(5)}` : phoneDigits}`;
+        setOtpMessage(t("auth.otpSentToWhatsapp", { phone: sentTo, mins }));
         setFieldErrors((prev) => ({ ...prev, otp: undefined }));
-        toast.success(sent.message);
+        toast.success(`Code sent on WhatsApp to ${sentTo}.`);
         return;
       }
       const out = await api<{
@@ -180,6 +188,21 @@ export default function Register() {
       if (otpCaptchaEnabled) otpCaptchaRef.current?.refresh();
       setOtpSending(false);
     }
+  }
+
+  /** "Didn't get the code?": switch to the other allowed channel and send the code there (the CAPTCHA, when on,
+   *  needs a fresh answer first, so then the user presses Send). */
+  function switchOtpChannel() {
+    const next = !onFallback;
+    const nextWhatsapp = next ? fallbackChannel === "widget" : mainOnWhatsapp;
+    setOnFallback(next);
+    setOtp("");
+    setOtpSent(false);
+    setOtpMessage("");
+    setOtpExpiresAt(null);
+    setPhoneOtpToken("");
+    setFieldErrors((prev) => ({ ...prev, otp: undefined }));
+    if (!otpCaptchaEnabled) void sendOtp(nextWhatsapp);
   }
 
   async function onSubmit(e: React.FormEvent) {
@@ -420,6 +443,16 @@ export default function Register() {
                   </Button>
                 </div>
                 {otpCaptchaEnabled ? <CaptchaField ref={otpCaptchaRef} purpose="register" disabled={otpSending} /> : null}
+                {otpSent && hasFallback ? (
+                  <button
+                    type="button"
+                    className="text-sm text-primary hover:underline disabled:text-muted-foreground"
+                    onClick={switchOtpChannel}
+                    disabled={otpSending}
+                  >
+                    {t(codeOnWhatsapp ? "auth.otpFallbackEmail" : "auth.otpFallbackWhatsapp")}
+                  </button>
+                ) : null}
                 {fieldErrors.otp && <p className="text-xs text-destructive">{fieldErrors.otp}</p>}
                 {otpSent && otpMessage && (
                   <div

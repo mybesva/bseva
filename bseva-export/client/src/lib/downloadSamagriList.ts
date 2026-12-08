@@ -38,6 +38,8 @@ export function samagriExportLabels(t: (key: string) => string): SamagriExportLa
       prasadam: t("web.preparation.section.prasadam"),
       home_venue: t("web.preparation.section.home_venue"),
       optional: t("web.preparation.section.optional"),
+      recommended: t("web.preparation.section.recommended"),
+      keep_ready: t("web.preparation.section.keep_ready"),
     },
   };
 }

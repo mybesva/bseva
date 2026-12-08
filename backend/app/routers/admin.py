@@ -815,11 +815,20 @@ def list_pujaris(
 @router.post("/pujaris/{pujari_id}/verify")
 def verify_pujari(pujari_id: str, body: VerifyPujariIn, admin=Depends(require_permission("verify_pujaris")), db: Session = Depends(get_db)):
     exists = db.execute(
-        text("SELECT profile_complete, verification_status FROM pujari_profiles WHERE user_id = CAST(:id AS uuid)"),
+        text(
+            "SELECT profile_complete, verification_status, licence_type FROM pujari_profiles WHERE user_id = CAST(:id AS uuid)"
+        ),
         {"id": pujari_id},
     ).mappings().first()
     if not exists:
         raise HTTPException(404, "Pujari not found")
+    if body.verification_status == "approved":
+        # Never approve without the required documents (Aadhaar; the driving licence when they have one).
+        from app.profile_utils import MISSING_DOCUMENT_MESSAGES, pujari_missing_documents
+
+        missing_docs = pujari_missing_documents(db, pujari_id, exists.get("licence_type"))
+        if missing_docs:
+            raise HTTPException(400, MISSING_DOCUMENT_MESSAGES[missing_docs[0]])
     if body.verification_status == "approved" and not exists.get("profile_complete"):
         raise HTTPException(400, "Cannot approve — pujari profile is incomplete")
     db.execute(

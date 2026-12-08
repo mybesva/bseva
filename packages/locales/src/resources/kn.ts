@@ -172,6 +172,8 @@ const kn: Record<string, string> = {
   "auth.signInWith": "ಇದರ ಮೂಲಕ ಸೈನ್ ಇನ್ ಮಾಡಿ",
   "auth.methodEmailOtp": "ಇಮೇಲ್ OTP",
   "auth.methodWhatsapp": "WhatsApp",
+  "auth.otpFallbackEmail": "ಕೋಡ್ ಬರಲಿಲ್ಲವೇ? ಬದಲಿಗೆ ನನ್ನ ಇಮೇಲ್‌ಗೆ ಕಳುಹಿಸಿ",
+  "auth.otpFallbackWhatsapp": "ಕೋಡ್ ಬರಲಿಲ್ಲವೇ? ಬದಲಿಗೆ WhatsApp ನಲ್ಲಿ ಕಳುಹಿಸಿ",
   "auth.methodSms": "SMS",
   "auth.changeContact": "ಬದಲಿಸಿ",
   "auth.resendIn": "{{seconds}} ಸೆಕೆಂಡುಗಳಲ್ಲಿ ಮತ್ತೆ ಕಳುಹಿಸಿ",

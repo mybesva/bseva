@@ -1,3 +1,4 @@
+import { PUJARI_MARKER_ANCHOR, PUJARI_MARKER_SIZE, PUJARI_MARKER_URL } from "@bseva/config";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
@@ -112,15 +113,24 @@ export default function PujariLiveTrackCard({
           streetViewControl: false,
           fullscreenControl: false,
         });
-      } else {
+      }
+      if (destLat == null || destLng == null) {
+        // No puja address on the map: centre a little below the point so the badge above it stays in view.
+        // (With an address, the view is framed around both below, when the route is drawn.)
         mapRef.current.setCenter(origin);
+        mapRef.current.panBy(0, -Math.round(PUJARI_MARKER_SIZE.height / 2));
       }
       if (!pujariMarker.current) {
         pujariMarker.current = new google.maps.Marker({
           map: mapRef.current,
           position: origin,
           title: "Pujari",
-          label: { text: "P", color: "white", fontWeight: "700" },
+          icon: {
+            url: PUJARI_MARKER_URL,
+            scaledSize: new google.maps.Size(PUJARI_MARKER_SIZE.width, PUJARI_MARKER_SIZE.height),
+            anchor: new google.maps.Point(PUJARI_MARKER_ANCHOR.x, PUJARI_MARKER_ANCHOR.y),
+          },
+          zIndex: 1000,
         });
       } else {
         pujariMarker.current.setPosition(origin);
@@ -148,10 +158,17 @@ export default function PujariLiveTrackCard({
         const moved = !prev || haversineMeters(prev, origin) >= ROUTE_MOVE_METERS;
         const stale = !prev || Date.now() - prev.at >= ROUTE_MAX_AGE_MS;
         if (moved || stale) {
+          // Keep the pujari and the puja address in view, with room above for the pujari badge (it sits above
+          // the point), so the marker is never cut off by the map's top edge.
+          const bounds = new google.maps.LatLngBounds();
+          bounds.extend(origin);
+          bounds.extend(dest);
+          mapRef.current.fitBounds(bounds, { top: PUJARI_MARKER_SIZE.height + 12, bottom: 32, left: 40, right: 40 });
           if (!renderer.current) {
             renderer.current = new google.maps.DirectionsRenderer({
               map: mapRef.current,
               suppressMarkers: true,
+              preserveViewport: true,
               polylineOptions: { strokeColor: "#E87722", strokeWeight: 5, strokeOpacity: 0.9 },
             });
           }

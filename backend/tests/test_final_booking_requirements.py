@@ -323,12 +323,14 @@ def test_checklist_lists_every_item_the_customer_must_arrange():
         lang="en",
     )
     groups = {label: [checklist_item_label(i) for i in items] for label, items in checklist_groups(view)}
-    assert groups["You Need to Arrange"][:3] == ["Coconut", "Flowers (optional)", "Mats"]
+    # Kit chosen: the note that the Pujari brings the kit, then only what the customer keeps ready.
+    assert "Pujari will bring the complete puja kit" in groups["Your Samagri Kit"][0]
+    assert groups["Please Keep These Ready at Home"][:3] == ["Coconut", "Flowers (optional)", "Mats"]
     assert groups["Optional Items"] == ["Sweets"]
-    assert "Rice" in groups["Included in Your Booking"]
+    assert not any("Rice" in item for items in groups.values() for item in items)  # kit items aren't listed
 
 
-def test_kit_items_move_to_customer_list_when_kit_is_not_bought():
+def test_complete_recommended_list_when_kit_is_not_bought():
     from app.preparation import checklist_groups
 
     view = build_preparation_view(
@@ -336,9 +338,10 @@ def test_kit_items_move_to_customer_list_when_kit_is_not_bought():
         samagri_purchased=False,
         lang="en",
     )
-    assert [(label, [i["name"] for i in items]) for label, items in checklist_groups(view)] == [
-        ("You Need to Arrange", ["Rice"])
-    ]
+    groups = checklist_groups(view)
+    # Kit not chosen: one complete recommended list, no "you arrange" / "in the kit" wording.
+    assert len(groups) == 1 and groups[0][0].startswith("Recommended Samagri")
+    assert [i["name"] for i in groups[0][1]] == ["Rice"]
 
 
 def test_booking_confirmation_email_shows_the_checklist():
@@ -349,3 +352,38 @@ def test_booking_confirmation_email_shows_the_checklist():
     )
     assert "You Need to Arrange" in email.html and "Coconuts — 2 pcs" in email.html and "A&lt;B" in email.html
     assert "- Coconuts — 2 pcs" in email.text
+
+
+def test_kit_only_items_stay_in_the_recommended_list_when_kit_not_bought():
+    """Lines that come only inside the kit (INCLUDED_IN_SAMAGRI_PACKAGE / PUJARI) used to be dropped; the
+    recommended list is now complete."""
+    from app.preparation import checklist_groups
+
+    view = build_preparation_view(
+        _prep_master(
+            {"name": "Navagraha cloth set", "provided_by": "INCLUDED_IN_SAMAGRI_PACKAGE", "category": "PUJA_SAMAGRI"},
+            {"name": "Homa sticks", "provided_by": "PUJARI", "category": "PUJA_SAMAGRI"},
+            {"name": "Coconut", "provided_by": "CUSTOMER", "customer_provided": True},
+        ),
+        samagri_purchased=False,
+        lang="en",
+    )
+    names = [i["name"] for i in checklist_groups(view)[0][1]]
+    assert set(names) == {"Navagraha cloth set", "Homa sticks", "Coconut"}
+
+
+def test_pujari_keeps_the_full_view():
+    """customer_preparation_view is only for customers: the raw view still lists the kit items for the pujari."""
+    from app.preparation import SECTION_INCLUDED, customer_preparation_view
+
+    view = build_preparation_view(
+        _prep_master({"name": "Rice", "provided_by": "BSEVA", "category": "PUJA_SAMAGRI"},
+                     {"name": "Coconut", "provided_by": "CUSTOMER", "customer_provided": True}),
+        samagri_purchased=True,
+        lang="te",
+    )
+    assert [i["name"] for i in view["sections"][SECTION_INCLUDED]] == ["Rice"]
+    cust = customer_preparation_view(view)
+    assert cust["kit_selected"] is True and "పుజారి" in cust["kit_note"]
+    assert [i["name"] for i in cust["sections"]["keep_ready"]] == ["Coconut"]
+    assert cust["sections"][SECTION_INCLUDED] == []

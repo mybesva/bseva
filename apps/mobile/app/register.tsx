@@ -19,6 +19,12 @@ import { apiClient } from "@/services/api";
 import { useAppTheme } from "@/theme/ThemeContext";
 import { variantRole } from "@/config/appVariant";
 
+/** "+917993269668" -> "+91 79932 69668", so the person can check the number the WhatsApp code went to. */
+function prettyPhone(e164: string): string {
+  const m = /^(\+\d{1,3}?)(\d{10})$/.exec(e164.replace(/\s/g, ""));
+  return m ? `${m[1]} ${m[2].slice(0, 5)} ${m[2].slice(5)}` : e164;
+}
+
 export default function RegisterScreen() {
   const { role } = useLocalSearchParams<{ role?: string }>();
   const router = useRouter();
@@ -34,7 +40,12 @@ export default function RegisterScreen() {
   const [captchaAsked, setCaptchaAsked] = useState(false);
   const showCaptcha = captchaAsked || Boolean(flags[`${accountType}_register`]);
   // Super Admin choice: the sign-up code goes to the email, or on WhatsApp to the phone (MSG91 OTP widget).
-  const codeOnWhatsapp = config.data?.otp_channel === "widget";
+  const mainOnWhatsapp = config.data?.otp_channel === "widget";
+  // Optional fallback the Super Admin allows when the code doesn't arrive (WhatsApp <-> email).
+  const fallbackCh = config.data?.otp_fallback === "widget" || config.data?.otp_fallback === "email" ? config.data.otp_fallback : null;
+  const hasFallback = fallbackCh !== null && fallbackCh !== (mainOnWhatsapp ? "widget" : "email");
+  const [onFallback, setOnFallback] = useState(false);
+  const codeOnWhatsapp = hasFallback && onFallback ? fallbackCh === "widget" : mainOnWhatsapp;
   const captchaRef = useRef<CaptchaHandle>(null);
   const [name, setName] = useState("");
   const [firstName, setFirstName] = useState("");
@@ -73,11 +84,26 @@ export default function RegisterScreen() {
   const canResendOtp = !otpSending && (!otpSent || otpSecondsLeft <= otpValidMins * 60 - 60);
   const mmss = `${Math.floor(otpSecondsLeft / 60)}:${String(otpSecondsLeft % 60).padStart(2, "0")}`;
 
-  async function sendOtp() {
+  /** "Didn't get the code?": switch to the other allowed channel and send the code there (with the CAPTCHA on, the
+   *  user answers it and presses Send). */
+  function switchOtpChannel() {
+    const next = !onFallback;
+    const nextWhatsapp = next ? fallbackCh === "widget" : mainOnWhatsapp;
+    setOnFallback(next);
+    setOtp("");
+    setOtpSent(false);
+    setOtpExpiresAt(null);
+    setPhoneOtpToken("");
     setError(null);
+    if (!showCaptcha) void sendOtp(nextWhatsapp);
+  }
+
+  async function sendOtp(viaWhatsapp?: boolean) {
+    setError(null);
+    const whatsapp = viaWhatsapp ?? codeOnWhatsapp;
     const e164 = toE164(countryCode, phone);
     const emailNorm = email.trim().toLowerCase();
-    if (codeOnWhatsapp) {
+    if (whatsapp) {
       if (!e164) {
         setError(t("auth.checkDetails"));
         return;
@@ -279,8 +305,15 @@ export default function RegisterScreen() {
                 variant="outline"
                 loading={otpSending}
                 disabled={!canResendOtp}
-                onPress={sendOtp}
+                onPress={() => void sendOtp()}
               />
+              {otpSent && hasFallback ? (
+                <Pressable hitSlop={8} style={{ alignSelf: "center" }} disabled={otpSending} onPress={switchOtpChannel}>
+                  <AppText variant="small" color={colors.primary} style={{ fontWeight: "700", textAlign: "center" }}>
+                    {t(codeOnWhatsapp ? "auth.otpFallbackEmail" : "auth.otpFallbackWhatsapp")}
+                  </AppText>
+                </Pressable>
+              ) : null}
               {otpSent ? (
                 <View
                   style={{
@@ -294,7 +327,11 @@ export default function RegisterScreen() {
                   }}
                 >
                   <AppText variant="small" style={{ color: otpExpired ? "#B42318" : "#065F46" }}>
-                    {otpExpired ? t("auth.otpExpired") : t("auth.otpSentTo", { email: otpSentTo, mins: otpValidMins })}
+                    {otpExpired
+                      ? t("auth.otpExpired")
+                      : codeOnWhatsapp
+                        ? t("auth.otpSentToWhatsapp", { phone: prettyPhone(otpSentTo), mins: otpValidMins })
+                        : t("auth.otpSentTo", { email: otpSentTo, mins: otpValidMins })}
                   </AppText>
                   {!otpExpired ? (
                     <AppText variant="small" style={{ color: "#065F46", fontWeight: "700" }}>

@@ -238,7 +238,7 @@ def _otp_channel_view(db: Session) -> dict:
         text(
             """
             SELECT actor_name, reason, created_at FROM security_audit_log
-            WHERE action IN ('otp_channel_change', 'login_code_change') AND status = 'success'
+            WHERE action IN ('otp_channel_change', 'otp_fallback_change', 'login_code_change') AND status = 'success'
             ORDER BY created_at DESC LIMIT 20
             """
         )
@@ -246,6 +246,10 @@ def _otp_channel_view(db: Session) -> dict:
     return {
         "selected": saved,
         "effective": lm.effective(db),
+        # Second channel customers and pujaris may ask for when a code doesn't arrive (null: no fallback).
+        # fallback_effective is null while the chosen fallback can't deliver (widget token missing).
+        "fallback_selected": lm.saved_fallback(db),
+        "fallback_effective": lm.fallback(db),
         # Customers and pujaris may also sign in with a code (off: password only). Registration codes always go.
         "login_code_enabled": lm.login_code_enabled(db),
         "channels": [
@@ -271,6 +275,27 @@ def update_otp_channel(body: OtpChannelIn, request: Request, user=Depends(requir
     sa.check_mpin(db, user, body.mpin, "otp_channel_change")
     try:
         lm.save(db, body.channel, user, rate_limit.client_ip(request))
+    except lm.OtpChannelError as e:
+        raise HTTPException(400, str(e)) from None
+    sa.clear_mpin_failures(db, str(user["id"]))
+    db.commit()
+    return _otp_channel_view(db)
+
+
+class OtpFallbackIn(BaseModel):
+    channel: Literal["email", "whatsapp", "sms", "widget", "none"]
+    mpin: str = Field(min_length=4, max_length=12)
+
+
+@router.put("/otp-channel/fallback")
+def update_otp_fallback(body: OtpFallbackIn, request: Request, user=Depends(require_super_admin), db: Session = Depends(get_db)):
+    """Choose the fallback channel for when a code doesn't arrive on the main one ("none" turns it off). Needs the
+    Super Admin MPIN; audited."""
+    from app import login_methods as lm
+
+    sa.check_mpin(db, user, body.mpin, "otp_fallback_change")
+    try:
+        lm.save_fallback(db, None if body.channel == "none" else body.channel, user, rate_limit.client_ip(request))
     except lm.OtpChannelError as e:
         raise HTTPException(400, str(e)) from None
     sa.clear_mpin_failures(db, str(user["id"]))

@@ -163,9 +163,13 @@ def booking_preparation(booking_id: str, user=Depends(current_user), db: Session
         booking_for_role(db, dict(row), user)
     except PermissionError:
         raise HTTPException(403, "Not allowed")
-    from app.preparation import get_booking_preparation
+    from app.preparation import customer_preparation_view, get_booking_preparation
 
-    return get_booking_preparation(db, str(row["id"]))
+    prep = get_booking_preparation(db, str(row["id"]))
+    # Customers see the recommended list or the kit note + what to keep ready; the pujari and admins see all of it.
+    if str(user.get("id")) == str(row.get("customer_id")) and user.get("role") == "customer":
+        return customer_preparation_view(prep)
+    return prep
 
 
 def _load_booking_for_documents(db: Session, booking_id: str, user: dict) -> dict:

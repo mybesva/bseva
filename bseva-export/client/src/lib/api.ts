@@ -23,8 +23,10 @@ export function getToken() {
 }
 
 export function setToken(token: string | null) {
-  if (!token) localStorage.removeItem(TOKEN_KEY);
-  else localStorage.setItem(TOKEN_KEY, token);
+  if (!token) {
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem("bseva_user_cache"); // the last signed-in user (see cachedUser) goes with the sign-in
+  } else localStorage.setItem(TOKEN_KEY, token);
 }
 
 function formatFetchError(data: unknown, res: Response, fallback: string): { message: string; code?: string } {
@@ -352,7 +354,7 @@ export async function loginWithEmailOtp(email: string, code: string) {
  *  Keep `request_token`: sign-in sends it to loginWithPhoneOtp, registration sends it as phone_otp_token. */
 export async function requestPhoneOtp(
   phone: string,
-  purpose: "login" | "register",
+  purpose: "login" | "register" | "reset",
   extra: { portal?: "customer" | "pujari"; account_type?: "customer" | "pujari"; captcha_id?: string; captcha_answer?: string } = {},
 ) {
   return api<{ ok: boolean; message: string; request_token: string; expires_in_minutes: number; resend_after_seconds: number }>(
@@ -379,12 +381,40 @@ export async function registerApi(payload: Record<string, unknown>) {
   return out;
 }
 
+/** The signed-in user. Once a day the server also hands back a fresh 90-day sign-in (`renewed_token`), saved
+ *  here so people stay signed in while they use the site. */
 export async function meApi() {
-  return api<AuthUser>("/auth/me");
+  const out = await api<AuthUser & { renewed_token?: string }>("/auth/me");
+  if (out && typeof out.renewed_token === "string" && out.renewed_token) setToken(out.renewed_token);
+  if (out && "renewed_token" in out) delete out.renewed_token;
+  return out as AuthUser;
+}
+
+const USER_CACHE_KEY = "bseva_user_cache";
+
+/** The last signed-in user, shown while the sign-in check can't reach the server (weak network, a deploy). */
+export function cachedUser(): AuthUser | null {
+  try {
+    const raw = typeof window !== "undefined" ? localStorage.getItem(USER_CACHE_KEY) : null;
+    return raw ? (JSON.parse(raw) as AuthUser) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function cacheUser(user: AuthUser | null) {
+  try {
+    if (typeof window === "undefined") return;
+    if (user) localStorage.setItem(USER_CACHE_KEY, JSON.stringify(user));
+    else localStorage.removeItem(USER_CACHE_KEY);
+  } catch {
+    /* storage blocked: nothing cached */
+  }
 }
 
 export function logoutApi() {
   setToken(null);
+  cacheUser(null);
 }
 
 export function dashboardPath(role: string) {

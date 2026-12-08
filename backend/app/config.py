@@ -13,7 +13,12 @@ class Settings(BaseSettings):
     database_url: str
     jwt_secret: str = INSECURE_JWT_DEFAULT
     jwt_algorithm: str = "HS256"
-    jwt_expire_minutes: int = 60 * 24 * 7
+    # Sign-ins last 90 days and renew while the app or site is used (GET /auth/me hands back a fresh token once
+    # a day), so people only sign in again after 90 days without using B-Seva. Super Admin sign-ins need the
+    # emailed code, so they keep a fixed 7 days and are never renewed.
+    session_days: int = 90
+    super_admin_session_minutes: int = 60 * 24 * 7
+    session_renew_after_hours: int = 24
     supabase_url: str = ""
     supabase_service_role_key: str = ""
     supabase_anon_key: str = ""

@@ -71,9 +71,9 @@ def test_whatsapp_and_sms_cannot_be_chosen_yet(quiet_audit):
 
 
 def test_widget_chosen_and_used_when_configured(widget, quiet_audit):
-    db = _SettingsDB()
+    db = _KeyedSettingsDB()
     assert lm.save(db, "widget", ACTOR, None) == "widget"
-    assert db.writes == ["widget"]
+    assert db.writes == [("otp_channel", "widget")]
     assert lm.effective(db) == "widget"
     assert lm.save(db, "widget", ACTOR, None) == "widget" and len(db.writes) == 1  # unchanged: nothing written
 
@@ -247,7 +247,7 @@ class _KeyedSettingsDB(_SettingsDB):
 def test_code_sign_in_is_off_by_default():
     db = _KeyedSettingsDB()
     assert lm.login_code_enabled(db) is False
-    assert lm.public_flags(db) == {"otp_channel": "email", "login_code": False}
+    assert lm.public_flags(db) == {"otp_channel": "email", "otp_fallback": None, "login_code": False}
 
 
 def test_code_sign_in_switch_saved_and_audited(monkeypatch):

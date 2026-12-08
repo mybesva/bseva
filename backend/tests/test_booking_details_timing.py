@@ -102,8 +102,10 @@ def test_helpers():
     assert notify.dakshina_paise({"pujari_payable_paise": 252000, "base_price_paise": 9}) == 252000
     assert notify.dakshina_paise({"base_price_paise": 350000, "platform_fee_paise": 98000}) == 252000
     assert notify.dakshina_paise({"base_price_paise": 500000, "platform_fee_paise": 0}) == 425000
-    assert notify.samagri_label({}) == "Customer will arrange"
-    assert notify.samagri_label({"samagri_charge_paise": 50000}) == "You buy the Samagri (₹500.00 reimbursed)"
+    assert notify.samagri_label({}) == "Arranged by the customer (they have the full recommended samagri list)"
+    assert notify.samagri_label({"samagri_charge_paise": 50000}) == (
+        "Samagri Kit: please bring the complete kit as per the samagri list (₹500.00 reimbursed to you)"
+    )
     assert notify.short_customer_name("Pavan Kumar Reddy") == "Pavan R."
     assert notify.duration_label(120) == "2 Hours" and notify.duration_label(90) == "1 Hour 30 Minutes"
 

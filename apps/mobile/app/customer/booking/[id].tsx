@@ -305,6 +305,7 @@ export default function BookingDetail() {
       b!.booking_number ? `${t("mobile.bookingTitle")}: ${b!.booking_number}` : "",
       "",
     ];
+    if (typeof preparation.kit_note === "string" && preparation.kit_note) lines.push(preparation.kit_note, "");
     for (const key of PREPARATION_SECTION_KEYS) {
       const items = sections[key];
       if (!items.length) continue;
@@ -494,6 +495,11 @@ export default function BookingDetail() {
             {selections.some((item) => item.selected) ? (
               <AppText variant="small">
                 {t("web.preparation.selections")}: {selections.filter((item) => item.selected).map((item) => item.label || item.key).join(" · ")}
+              </AppText>
+            ) : null}
+            {typeof preparation.kit_note === "string" && preparation.kit_note ? (
+              <AppText variant="small" style={{ fontWeight: "700" }}>
+                {preparation.kit_note}
               </AppText>
             ) : null}
             {PREPARATION_SECTION_KEYS.map((section) =>

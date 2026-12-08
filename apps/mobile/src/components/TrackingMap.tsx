@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import { View } from "react-native";
 import { WebView } from "react-native-webview";
+import { PUJARI_MARKER_ANCHOR, PUJARI_MARKER_SIZE, PUJARI_MARKER_URL } from "@bseva/config";
 
 type Props = {
   latitude: number;
@@ -53,12 +54,23 @@ function htmlShell(key: string) {
       return;
     }
     const origin = { lat: Number(lat), lng: Number(lng) };
-    map.setCenter(origin);
+    const hasDest = !(dlat == null || dlng == null || Number.isNaN(Number(dlat)));
+    // With a puja address the view is framed around both when the route is drawn (below). Otherwise centre on
+    // the point, a little below the pujari badge (it sits above its point) so it isn't cut off at the top.
+    if (!hasDest || !lastRoute) map.setCenter(origin);
+    if (kind !== 'pin' && !hasDest) map.panBy(0, -${Math.round(PUJARI_MARKER_SIZE.height / 2)});
     if (!pujari) {
-      // kind 'pin': a place (the puja location) as a normal map pin; otherwise the pujari's 'P' marker.
+      // kind 'pin': a place (the puja location) as a normal map pin; otherwise the pujari-on-scooter marker.
       pujari = kind === 'pin'
         ? new google.maps.Marker({ map, position: origin, title: 'Puja Location' })
-        : new google.maps.Marker({ map, position: origin, title: 'Pujari', label: { text: 'P', color: 'white', fontWeight: '700' } });
+        : new google.maps.Marker({
+            map, position: origin, title: 'Pujari', zIndex: 1000,
+            icon: {
+              url: ${JSON.stringify(PUJARI_MARKER_URL)},
+              scaledSize: new google.maps.Size(${PUJARI_MARKER_SIZE.width}, ${PUJARI_MARKER_SIZE.height}),
+              anchor: new google.maps.Point(${PUJARI_MARKER_ANCHOR.x}, ${PUJARI_MARKER_ANCHOR.y})
+            }
+          });
     } else {
       pujari.setPosition(origin);
     }
@@ -75,9 +87,14 @@ function htmlShell(key: string) {
     const moved = !lastRoute || haversine(lastRoute, origin) >= ROUTE_MOVE_METERS;
     const stale = !lastRoute || (Date.now() - lastRoute.at) >= ROUTE_MAX_AGE_MS;
     if (!moved && !stale) return;
+    // Keep the pujari and the puja address in view, with room above for the pujari badge.
+    const bounds = new google.maps.LatLngBounds();
+    bounds.extend(origin);
+    bounds.extend(destination);
+    map.fitBounds(bounds, { top: ${PUJARI_MARKER_SIZE.height + 12}, bottom: 28, left: 32, right: 32 });
     if (!renderer) {
       renderer = new google.maps.DirectionsRenderer({
-        map, suppressMarkers: true,
+        map, suppressMarkers: true, preserveViewport: true,
         polylineOptions: { strokeColor: '#E87722', strokeWeight: 5, strokeOpacity: 0.9 }
       });
     }
@@ -100,12 +117,17 @@ export function TrackingMap({ latitude, longitude, destLat, destLng, height = 22
   const key = mapsKey();
   const source = useMemo(() => ({ html: htmlShell(key) }), [key]);
 
+  const js = `window.updateTrack && window.updateTrack(${latitude},${longitude},${destLat ?? "null"},${destLng ?? "null"},${pin ? "'pin'" : "null"}); true;`;
+  // Latest position for the page: sent again when the page finishes loading, because a position sent before
+  // that is lost (the map then stayed on its default view with no marker).
+  const latestJs = useRef(js);
+  latestJs.current = js;
+
   useEffect(() => {
     if (!key) return;
-    const js = `window.updateTrack && window.updateTrack(${latitude},${longitude},${destLat ?? "null"},${destLng ?? "null"},${pin ? "'pin'" : "null"}); true;`;
     const t = setTimeout(() => ref.current?.injectJavaScript(js), 400);
     return () => clearTimeout(t);
-  }, [key, latitude, longitude, destLat, destLng, pin]);
+  }, [key, js]);
 
   if (!key) {
     return <View style={{ height: 8 }} />;
@@ -118,6 +140,7 @@ export function TrackingMap({ latitude, longitude, destLat, destLng, height = 22
         originWhitelist={["*"]}
         source={source}
         javaScriptEnabled
+        onLoadEnd={() => ref.current?.injectJavaScript(latestJs.current)}
         scrollEnabled={false}
         style={{ flex: 1, backgroundColor: "transparent" }}
       />
