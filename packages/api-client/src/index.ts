@@ -414,8 +414,15 @@ export function createApiClient(opts: ApiClientOptions) {
       return out;
     },
 
+    /** The signed-in user. Once a day the server also hands back a fresh 90-day sign-in (`renewed_token`); it is
+     *  saved here, so people stay signed in while they use the app. */
     async me() {
-      return api<AuthUser>("/auth/me");
+      const out = await api<AuthUser & { renewed_token?: string }>("/auth/me");
+      if (out && typeof out.renewed_token === "string" && out.renewed_token) {
+        await opts.tokenStore.setToken(out.renewed_token);
+      }
+      if (out && "renewed_token" in out) delete out.renewed_token;
+      return out as AuthUser;
     },
 
     async patchMe(body: Record<string, unknown>) {
@@ -442,6 +449,11 @@ export function createApiClient(opts: ApiClientOptions) {
 
     resetPassword(body: { email: string; code: string; new_password: string }) {
       return api<{ ok: boolean }>("/auth/password/reset", { method: "POST", body: JSON.stringify(body) });
+    },
+
+    /** Forgot password with a WhatsApp code: `request_token` from requestPhoneOtp({ purpose: "reset" }). */
+    resetPasswordWithPhone(body: { request_token: string; code: string; new_password: string }) {
+      return api<{ ok: boolean; message?: string }>("/auth/password/reset-phone", { method: "POST", body: JSON.stringify(body) });
     },
 
     deletionOverview() {
@@ -514,13 +526,13 @@ export function createApiClient(opts: ApiClientOptions) {
       return out;
     },
 
-    /** WhatsApp code from the MSG91 OTP widget, sent by the server when the Super Admin chose that channel
-     *  (public config `otp_channel === "widget"`). Keep `request_token`: sign-in passes it to loginWithPhoneOtp,
+    /** WhatsApp code from the MSG91 OTP widget, sent by the server when it is the Super Admin's main or fallback
+     *  channel (public config `otp_channel` / `otp_fallback` === "widget"). Keep `request_token`: sign-in passes it to loginWithPhoneOtp,
      *  registration sends it to register() as `phone_otp_token`. */
     async requestPhoneOtp(
       body: {
         phone: string;
-        purpose: "login" | "register";
+        purpose: "login" | "register" | "reset";
         portal?: "customer" | "pujari";
         account_type?: "customer" | "pujari";
       } & CaptchaAnswer
@@ -538,6 +550,27 @@ export function createApiClient(opts: ApiClientOptions) {
       });
       await opts.tokenStore.setToken(out.access_token);
       return out;
+    },
+
+    /** Trust this phone for Face ID / fingerprint sign-in. Needs a sign-in under 15 minutes old, or `password`.
+     *  Returns the device id and secret (shown once) to keep in secure storage. */
+    enrollTrustedDevice(body: { device_name?: string; platform: "ios" | "android" | "other"; password?: string }) {
+      return api<{ device_id: string; device_secret: string }>("/auth/devices", { method: "POST", body: JSON.stringify(body) });
+    },
+
+    /** Sign in with a trusted device after Face ID / fingerprint. Saves the sign-in; returns the device's new secret
+     *  (it replaces the old one and must be saved). */
+    async trustedDeviceLogin(device_id: string, device_secret: string) {
+      const out = await api<TokenOut & { device_secret: string }>("/auth/devices/login", {
+        method: "POST",
+        body: JSON.stringify({ device_id, device_secret }),
+      });
+      await opts.tokenStore.setToken(out.access_token);
+      return out;
+    },
+
+    removeTrustedDevice(device_id: string) {
+      return api<{ ok: boolean }>(`/auth/devices/${encodeURIComponent(device_id)}`, { method: "DELETE" });
     },
 
     /** A new 5-character image CAPTCHA (the answer never leaves the server). `replaces` retires the old one. */

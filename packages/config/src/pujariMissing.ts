@@ -20,6 +20,9 @@ export const PUJARI_MISSING_LABEL_KEYS: Record<string, string> = {
   qualification_year: "pujari.year",
   experience_years: "pujari.experience",
   languages: "pujari.public.languages",
+  // Required documents (10% of the completion): Aadhaar always, the driving licence when they have one.
+  identity_document: "pujari.missing.aadhaar",
+  driving_licence_document: "pujari.missing.drivingLicence",
 };
 
 /** Translation keys for the missing fields, in order, without repeats (latitude + longitude = one map item). */

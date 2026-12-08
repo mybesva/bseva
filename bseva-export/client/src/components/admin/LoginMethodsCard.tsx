@@ -17,6 +17,10 @@ type View = {
   effective: Channel;
   /** Customers and pujaris may also sign in with a code (off: password only). Missing on older APIs. */
   login_code_enabled?: boolean;
+  /** Second channel customers and pujaris may ask for when a code doesn't arrive. null: no fallback. Missing on
+   *  older APIs. fallback_effective is null while the chosen fallback can't deliver. */
+  fallback_selected?: Channel | null;
+  fallback_effective?: Channel | null;
   channels: ChannelRow[];
   history: { actor_name: string; reason: string; created_at: string }[];
 };
@@ -33,14 +37,15 @@ function when(iso: string) {
 }
 
 /**
- * Super Admin only: whether customers and pujaris may sign in with a code (off by default: password only), and the
- * one channel that sends registration and sign-in codes. Each change asks for the MPIN and is recorded in the
+ * Super Admin only: whether customers and pujaris may sign in with a code (off by default: password only), the
+ * main channel that sends registration and sign-in codes, and an optional fallback channel. Each change asks for the MPIN and is recorded in the
  * security audit log. Password sign-in is always available.
  */
 export default function LoginMethodsCard() {
   const [view, setView] = useState<View | null>(null);
   const [pending, setPending] = useState<ChannelRow | null>(null);
   const [pendingLoginCode, setPendingLoginCode] = useState<boolean | null>(null);
+  const [pendingFallback, setPendingFallback] = useState<Channel | "none" | null>(null);
   const [mpin, setMpin] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -61,17 +66,42 @@ export default function LoginMethodsCard() {
     setPendingLoginCode(enabled);
   }
 
+  function chooseFallback(value: Channel | "none") {
+    if (value === (view?.fallback_selected ?? "none")) return;
+    setMpin("");
+    setPendingFallback(value);
+  }
+
   function closeDialog() {
     setPending(null);
     setPendingLoginCode(null);
+    setPendingFallback(null);
   }
+
+  const labelOf = (c: Channel) => view?.channels.find((r) => r.channel === c)?.label ?? c;
+  const fallbackOptions: { value: Channel | "none"; label: string }[] = view
+    ? [
+        { value: "none", label: "No fallback" },
+        ...view.channels
+          .filter((r) => r.selectable && r.channel !== view.selected)
+          .map((r) => ({ value: r.channel, label: r.label })),
+      ]
+    : [];
+  const dialogOpen = Boolean(pending) || pendingLoginCode !== null || pendingFallback !== null;
 
   async function confirm(e: React.FormEvent) {
     e.preventDefault();
-    if (!pending && pendingLoginCode === null) return;
+    if (!pending && pendingLoginCode === null && pendingFallback === null) return;
     setSaving(true);
     try {
-      if (pendingLoginCode !== null) {
+      if (pendingFallback !== null) {
+        const next = await api<View>("/admin/security/otp-channel/fallback", {
+          method: "PUT",
+          body: JSON.stringify({ channel: pendingFallback, mpin }),
+        });
+        setView(next);
+        toast.success(pendingFallback === "none" ? "Fallback turned off." : `Fallback is now ${labelOf(pendingFallback)}.`);
+      } else if (pendingLoginCode !== null) {
         const next = await api<View>("/admin/security/otp-channel/login-code", {
           method: "PUT",
           body: JSON.stringify({ enabled: pendingLoginCode, mpin }),
@@ -174,6 +204,44 @@ export default function LoginMethodsCard() {
             );
           })}
         </div>
+        {view ? (
+          <div className="space-y-2 rounded-lg border p-3">
+            <div>
+              <p className="font-medium">Fallback channel</p>
+              <p className="text-sm text-muted-foreground">
+                If a code doesn't arrive on the main channel above, customers and pujaris can tap "Didn't get the code?"
+                and get it here instead. Both channels then work.
+              </p>
+            </div>
+            <div role="radiogroup" aria-label="Fallback channel" className="flex flex-wrap gap-2">
+              {fallbackOptions.map((opt) => {
+                const selected = (view.fallback_selected ?? "none") === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    onClick={() => chooseFallback(opt.value)}
+                    disabled={saving}
+                    className={cn(
+                      "rounded-full border px-3 py-1.5 text-sm transition-colors",
+                      selected ? "border-primary bg-primary/10 font-medium text-foreground ring-1 ring-primary" : "hover:bg-muted/50",
+                    )}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+            {view.fallback_selected && !view.fallback_effective ? (
+              <p className="flex items-center gap-1 text-xs text-amber-700 dark:text-amber-300">
+                <TriangleAlert className="h-3.5 w-3.5" aria-hidden="true" />
+                Chosen, but it can't send codes yet (widget token not set), so no fallback is offered for now.
+              </p>
+            ) : null}
+          </div>
+        ) : null}
         {view?.history.length ? (
           <div className="pt-2">
             <p className="mb-1 text-xs font-medium text-muted-foreground">Recent changes</p>
@@ -188,11 +256,15 @@ export default function LoginMethodsCard() {
         ) : null}
       </CardContent>
 
-      <Dialog open={Boolean(pending) || pendingLoginCode !== null} onOpenChange={(open) => !open && !saving && closeDialog()}>
+      <Dialog open={dialogOpen} onOpenChange={(open) => !open && !saving && closeDialog()}>
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
             <DialogTitle className="">
-              {pendingLoginCode !== null
+              {pendingFallback !== null
+                ? pendingFallback === "none"
+                  ? "Turn off the fallback?"
+                  : `Use ${labelOf(pendingFallback)} as the fallback?`
+                : pendingLoginCode !== null
                 ? pendingLoginCode
                   ? "Turn on sign in with a code?"
                   : "Make sign-in password only?"

@@ -178,6 +178,14 @@ export function resetPassword(email: string, code: string, new_password: string)
   });
 }
 
+/** Forgot password with a WhatsApp code: the request token from requestPhoneOtp(phone, "reset"). */
+export function resetPasswordWithPhone(request_token: string, code: string, new_password: string) {
+  return api<{ ok: boolean }>("/auth/password/reset-phone", {
+    method: "POST",
+    body: JSON.stringify({ request_token, code, new_password }),
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Reports (complaints)
 // ---------------------------------------------------------------------------

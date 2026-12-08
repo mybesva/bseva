@@ -172,6 +172,8 @@ const te: Record<string, string> = {
   "auth.signInWith": "దీనితో సైన్ ఇన్ చేయండి",
   "auth.methodEmailOtp": "ఈమెయిల్ OTP",
   "auth.methodWhatsapp": "WhatsApp",
+  "auth.otpFallbackEmail": "కోడ్ రాలేదా? బదులుగా నా ఈమెయిల్‌కు పంపండి",
+  "auth.otpFallbackWhatsapp": "కోడ్ రాలేదా? బదులుగా WhatsAppలో పంపండి",
   "auth.methodSms": "SMS",
   "auth.changeContact": "మార్చండి",
   "auth.resendIn": "{{seconds}} సెకన్లలో మళ్లీ పంపండి",

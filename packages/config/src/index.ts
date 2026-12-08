@@ -57,6 +57,8 @@ export {
   validateGstPercent,
 } from "./adminQa";
 
+export { PUJARI_MARKER_ANCHOR, PUJARI_MARKER_SIZE, PUJARI_MARKER_SVG, PUJARI_MARKER_URL } from "./pujariMarker";
+
 export const BOOKING_STATUSES = [
   "pending",
   "pending_acceptance",

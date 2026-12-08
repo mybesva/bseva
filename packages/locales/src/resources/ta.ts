@@ -172,6 +172,8 @@ const ta: Record<string, string> = {
   "auth.signInWith": "இதன் மூலம் உள்நுழைக",
   "auth.methodEmailOtp": "மின்னஞ்சல் OTP",
   "auth.methodWhatsapp": "WhatsApp",
+  "auth.otpFallbackEmail": "குறியீடு வரவில்லையா? அதற்கு பதிலாக என் மின்னஞ்சலுக்கு அனுப்பவும்",
+  "auth.otpFallbackWhatsapp": "குறியீடு வரவில்லையா? அதற்கு பதிலாக WhatsApp-இல் அனுப்பவும்",
   "auth.methodSms": "SMS",
   "auth.changeContact": "மாற்று",
   "auth.resendIn": "{{seconds}} வினாடிகளில் மீண்டும் அனுப்பு",

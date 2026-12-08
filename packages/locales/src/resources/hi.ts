@@ -172,6 +172,8 @@ const hi: Record<string, string> = {
   "auth.signInWith": "इससे साइन इन करें",
   "auth.methodEmailOtp": "ईमेल OTP",
   "auth.methodWhatsapp": "WhatsApp",
+  "auth.otpFallbackEmail": "कोड नहीं मिला? इसके बजाय मेरे ईमेल पर भेजें",
+  "auth.otpFallbackWhatsapp": "कोड नहीं मिला? इसके बजाय WhatsApp पर भेजें",
   "auth.methodSms": "SMS",
   "auth.changeContact": "बदलें",
   "auth.resendIn": "{{seconds}} सेकंड में फिर भेजें",

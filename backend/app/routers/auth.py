@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app import rate_limit
 from app.config import settings
 from app.db import get_db
-from app.deps import ACCOUNT_BLOCKED, account_state_error, current_user
+from app.deps import ACCOUNT_BLOCKED, account_state_error, bearer, current_user
 from app.domain import row_dict
 from app.platform_config import get_setting
 from app.profile_utils import CURRENT_PRIVACY_VERSION, CURRENT_TERMS_VERSION
@@ -24,6 +24,7 @@ from app.schemas import (
     OtpVerifyIn,
     PhoneOtpRequestIn,
     PhoneOtpVerifyIn,
+    PhonePasswordResetIn,
     RegisterIn,
     TokenOut,
 )
@@ -80,8 +81,8 @@ def _verify_registration_otp(db: Session, body: RegisterIn, ip: str = "unknown")
 
     _check_otp_verify_ip(db, ip)
     if body.phone_otp_token:
-        # WhatsApp code from the MSG91 widget (Super Admin chose that channel): it must be for this phone number.
-        if login_methods.effective(db) != "widget":
+        # WhatsApp code from the MSG91 widget (the main or fallback channel): it must be for this phone number.
+        if not login_methods.allowed(db, "widget"):
             raise _method_disabled()
         claims = _phone_otp_claims(body.phone_otp_token)
         phone10 = _check_phone_code(db, ip, claims, body.otp, "register")
@@ -380,7 +381,7 @@ def _check_phone_code(db: Session, ip: str, claims: dict, code: str, purpose: st
 
 @router.post("/phone-otp/request")
 def request_phone_otp(body: PhoneOtpRequestIn, request: Request, db: Session = Depends(get_db)):
-    """Send a code on WhatsApp through the MSG91 OTP widget, when the Super Admin chose that channel.
+    """Send a code on WhatsApp through the MSG91 OTP widget, when it is the main or the fallback channel.
 
     purpose=login: the answer is the same whether or not an account uses this number (a code is only sent when a
     customer or pujari does). purpose=register: the code goes to the number being registered. The request token
@@ -389,7 +390,7 @@ def request_phone_otp(body: PhoneOtpRequestIn, request: Request, db: Session = D
     from app import msg91_otp
     from app.otp_service import OtpStoreUnavailable, reserve_otp_send
 
-    if login_methods.effective(db) != "widget":
+    if not login_methods.allowed(db, "widget"):
         raise _method_disabled()
     if body.purpose == "login":
         _require_login_code(db)
@@ -412,9 +413,14 @@ def request_phone_otp(body: PhoneOtpRequestIn, request: Request, db: Session = D
     if not gate.get("allowed"):
         raise _otp_refused(gate.get("reason"), gate.get("retry_after_seconds"))
     send = True
-    if body.purpose == "login":
+    if body.purpose in ("login", "reset"):
+        # Only to a customer or pujari who uses this number (a password reset also needs an active account).
         user = _phone_login_user(db, phone10, body.portal)
-        send = bool(user and not user.get("blocked"))
+        send = bool(
+            user
+            and not user.get("blocked")
+            and (body.purpose != "reset" or (user.get("account_state") or "active") == "active")
+        )
     req_id = ""
     if send:
         try:
@@ -424,12 +430,12 @@ def request_phone_otp(body: PhoneOtpRequestIn, request: Request, db: Session = D
                 raise _otp_refused("hourly_limit", None) from None
             raise coded_http(503, "OTP_SEND_FAILED", "We couldn't send the code right now. Please try again shortly.") from None
     else:
-        logger.info("PHONE_OTP_NO_SEND purpose=login")
+        logger.info("PHONE_OTP_NO_SEND purpose=%s", body.purpose)
     return {
         "ok": True,
         "message": (
             "If an account uses this number, a code has been sent on WhatsApp."
-            if body.purpose == "login"
+            if body.purpose in ("login", "reset")
             else "A 6-digit code has been sent on WhatsApp."
         ),
         "request_token": _phone_otp_token(body.purpose, phone10, req_id, body.portal, body.account_type),
@@ -444,7 +450,7 @@ def verify_phone_otp(body: PhoneOtpVerifyIn, request: Request, db: Session = Dep
     ip = rate_limit.client_ip(request)
     _check_otp_verify_ip(db, ip)
     claims = _phone_otp_claims(body.request_token)
-    if login_methods.effective(db) != "widget":
+    if not login_methods.allowed(db, "widget"):
         raise _method_disabled()
     _require_login_code(db)
     phone10 = _check_phone_code(db, ip, claims, body.code, "login")
@@ -463,6 +469,35 @@ def verify_phone_otp(body: PhoneOtpVerifyIn, request: Request, db: Session = Dep
         db.commit()
         row = dict(db.execute(text("SELECT * FROM users WHERE id = CAST(:id AS uuid)"), {"id": str(row["id"])}).mappings().one())
     return TokenOut(access_token=create_access_token(str(row["id"]), row["role"], row["password_hash"]), user=_public(row))
+
+
+@router.post("/password/reset-phone")
+def reset_password_with_phone_code(body: PhonePasswordResetIn, request: Request, db: Session = Depends(get_db)):
+    """Forgot password with a WhatsApp code from the MSG91 widget (main or fallback channel). Signs every session out,
+    like the email reset. A wrong code, an unknown number or an inactive account all get the same answer."""
+    from app import account_lifecycle as al
+
+    ip = rate_limit.client_ip(request)
+    _check_otp_verify_ip(db, ip)
+    claims = _phone_otp_claims(body.request_token)
+    if not login_methods.allowed(db, "widget"):
+        raise _method_disabled()
+    phone10 = _check_phone_code(db, ip, claims, body.code, "reset")
+    row = _phone_login_user(db, phone10, claims.get("po"))
+    if not row or row["blocked"] or (row.get("account_state") or "active") != "active":
+        raise coded_http(400, "INVALID_CODE", "The code is incorrect or has expired.")
+    db.execute(
+        text(
+            """
+            UPDATE users SET password_hash = :pw, sessions_revoked_at = NOW(), updated_at = NOW()
+            WHERE id = CAST(:id AS uuid)
+            """
+        ),
+        {"pw": hash_password(body.new_password), "id": str(row["id"])},
+    )
+    db.commit()
+    al.notify_password_changed(db, row)
+    return {"ok": True, "message": "Your password was reset. Please sign in with your new password."}
 
 
 @router.post("/register", response_model=TokenOut)
@@ -817,7 +852,7 @@ def complete_super_admin_login(body: LoginOtpIn, request: Request, db: Session =
 
 
 @router.get("/me")
-def me(user=Depends(current_user), db: Session = Depends(get_db)):
+def me(user=Depends(current_user), db: Session = Depends(get_db), creds=Depends(bearer)):
     if user["role"] in ("customer", "pujari", "head_pujari") and not (user.get("public_id") or "").strip():
         from app.public_ids import ensure_public_id
 
@@ -835,7 +870,25 @@ def me(user=Depends(current_user), db: Session = Depends(get_db)):
         from app.booking_reschedule import pujari_rating_summary
 
         extra["rating"] = pujari_rating_summary(db, str(user["id"]))
+    # Keep people signed in while they use B-Seva: once a day, hand back a fresh 90-day token to save.
+    renewed = _renewed_token(creds, user)
+    if renewed:
+        extra["renewed_token"] = renewed
     return {**_public(user), **extra}
+
+
+def _renewed_token(creds, user: dict) -> str | None:
+    import jwt as pyjwt
+
+    from app.security import renewed_access_token
+
+    if not creds or not creds.credentials:
+        return None
+    try:
+        payload = pyjwt.decode(creds.credentials, settings.jwt_secret, algorithms=[settings.jwt_algorithm])
+    except pyjwt.PyJWTError:
+        return None
+    return renewed_access_token(payload, user)
 
 
 @router.patch("/me")

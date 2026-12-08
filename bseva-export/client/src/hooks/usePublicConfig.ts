@@ -26,6 +26,9 @@ export type PublicConfig = {
   /** Where registration and "sign in with a code" send the code (Super Admin choice). "widget" = WhatsApp through
    *  the MSG91 OTP widget. Password sign-in is always available. Missing = older API: email. */
   otp_channel?: "email" | "whatsapp" | "sms" | "widget";
+  /** Second channel offered when a code doesn't arrive on `otp_channel` ("Send by email instead" and vice versa).
+   *  null or missing: no fallback. */
+  otp_fallback?: "email" | "widget" | null;
   /** Super Admin switch: customers and pujaris may also sign in with a code on `otp_channel`. Off (or missing)
    *  means password sign-in only. Registration codes are not affected. */
   login_code?: boolean;

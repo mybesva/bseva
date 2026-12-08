@@ -199,14 +199,23 @@ def _process_event(raw: bytes, headers: dict[str, str]) -> tuple[int, dict]:
                 {"k": key if valid else f"invalid:{key}"},
             ).first()
             db.commit()
-            if not valid or (existing and existing[1]):
-                return (401, {"ok": False}) if not valid else (200, {"ok": True, "duplicate": True})
+            if not valid:
+                return (200, {"ok": True, "ignored": True}) if not transfer_id else (401, {"ok": False})
+            if existing and existing[1]:
+                return 200, {"ok": True, "duplicate": True}
             event_id = existing[0]
         else:
             event_id = row[0]
             db.commit()
         if not valid:
-            logger.warning("cashfree_payout_webhook_bad_signature type=%s", event_type)
+            logger.warning(
+                "cashfree_payout_webhook_bad_signature type=%s headers=%s",
+                event_type, sorted(h for h in headers if h.startswith("x-")),
+            )
+            if not transfer_id:
+                # Dashboard "Test & Add Webhook" pings carry no transfer: answer OK so the URL can be saved.
+                # Nothing is processed; a payout is only ever updated by re-reading it from Cashfree.
+                return 200, {"ok": True, "ignored": True}
             return 401, {"ok": False}
         outcome = "ignored"
         payout = service.payout_by_transfer(db, transfer_id) if transfer_id else None

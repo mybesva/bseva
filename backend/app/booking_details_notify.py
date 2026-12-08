@@ -61,8 +61,10 @@ def samagri_label(b: dict) -> str:
             "Alankaram" if (alankaram or b.get("alankaram_requested")) else "Samagri"
         )
         amount = samagri + alankaram
-        return f"You buy the {what} ({format_inr_paise(amount)} reimbursed)" if amount else f"You buy the {what} (reimbursed)"
-    return "Customer will arrange"
+        kit = "Samagri Kit" if what == "Samagri" else what
+        paid = f" ({format_inr_paise(amount)} reimbursed to you)" if amount else " (reimbursed to you)"
+        return f"{kit}: please bring the complete kit as per the samagri list{paid}"
+    return "Arranged by the customer (they have the full recommended samagri list)"
 
 
 def duration_label(minutes: Any) -> str:
