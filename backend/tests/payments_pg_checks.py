@@ -944,6 +944,44 @@ def check_payout_success_needs_mpin_otp_and_pays_once():
     expect(one("SELECT status FROM settlements WHERE id = :id", id=s["id"])["status"] == "settled", "test ping changed a settlement")
 
 
+def check_super_admin_can_pay_early_to_bank():
+    enable_cashfree()
+    _payout_ready("bank")
+    s = _completed_settlement()
+    sql("UPDATE settlements SET due_date = CURRENT_DATE + 2 WHERE id = :id", id=s["id"])
+    preview = call("GET", f"/admin/payouts/settlements/{s['id']}/preview", SUPER)
+    expect(preview.status_code == 200 and preview.json()["early"] is True, f"preview {preview.text[:200]}")
+    # Not due and no "Pay early": refused before the OTP is used, nothing sent.
+    plain = _approve_payout(str(s["id"]))
+    expect(plain.status_code == 400 and "not due yet" in plain.text and FAKE.transfer_creates == 0, f"early without opt-in {plain.text}")
+    # The sweep must never touch it while a transfer is in flight, and the early payout is audited as such.
+    FAKE.next_transfer_status = "PENDING"
+    _reset_otp_limits()
+    sql("UPDATE security_challenges SET consumed_at = NOW() WHERE consumed_at IS NULL")
+    ch = call("POST", "/admin/security/challenge", SUPER, {"action": "settlement_payout", "settlement_id": str(s["id"])})
+    expect(ch.status_code == 200, f"challenge {ch.text}")
+    r = call("POST", f"/admin/payouts/settlements/{s['id']}", SUPER,
+             {"challenge_id": ch.json()["challenge_id"], "otp": OTP, "mpin": MPIN, "pay_early": True})
+    expect(r.status_code == 200 and r.json()["status"] == "pending" and FAKE.transfer_creates == 1, f"early payout {r.text[:300]}")
+    expect(one("SELECT status FROM settlements WHERE id = :id", id=s["id"])["status"] == "processing", "early payout not processing")
+    reasons = [x[0] or "" for x in sql(
+        "SELECT reason FROM security_audit_log WHERE settlement_id = CAST(:id AS uuid) AND action = 'payout_initiated'", id=s["id"]
+    ).all()]
+    expect(any(x.startswith("Paid early (due ") for x in reasons), f"early payout not audited: {reasons}")
+    # A settlement that is already due is paid normally even if the flag is sent, and not logged as early.
+    due = _completed_settlement()
+    _reset_otp_limits()
+    sql("UPDATE security_challenges SET consumed_at = NOW() WHERE consumed_at IS NULL")
+    ch2 = call("POST", "/admin/security/challenge", SUPER, {"action": "settlement_payout", "settlement_id": str(due["id"])})
+    r2 = call("POST", f"/admin/payouts/settlements/{due['id']}", SUPER,
+              {"challenge_id": ch2.json()["challenge_id"], "otp": OTP, "mpin": MPIN, "pay_early": True})
+    expect(r2.status_code == 200 and FAKE.transfer_creates == 2, f"due payout {r2.text[:300]}")
+    reasons2 = [x[0] or "" for x in sql(
+        "SELECT reason FROM security_audit_log WHERE settlement_id = CAST(:id AS uuid) AND action = 'payout_initiated'", id=due["id"]
+    ).all()]
+    expect(reasons2 and not any(x.startswith("Paid early") for x in reasons2), f"due payout logged as early: {reasons2}")
+
+
 def check_concurrent_payout_requests_create_one_transfer():
     enable_cashfree()
     _payout_ready("bank")

@@ -229,8 +229,11 @@ def _transfer_id(settlement_id: str, attempt: int) -> str:
     return f"BSVT{UUID(settlement_id).hex[:28]}A{attempt}"[:40]
 
 
-def initiate_payout(db: Session, admin: dict, settlement_id: str, *, ip: str | None, expected_net: int | None = None) -> dict:
-    """Called after verify_challenge passed. Locks the settlement, records the transfer, commits, then sends it."""
+def initiate_payout(
+    db: Session, admin: dict, settlement_id: str, *, ip: str | None, expected_net: int | None = None, pay_early: bool = False
+) -> dict:
+    """Called after verify_challenge passed. Locks the settlement, records the transfer, commits, then sends it.
+    `pay_early`: the Super Admin chose to pay a pending settlement before its due date (audited as an early payout)."""
     s = db.execute(
         text("SELECT * FROM settlements WHERE id = CAST(:id AS uuid) FOR UPDATE"), {"id": settlement_id}
     ).mappings().first()
@@ -239,7 +242,8 @@ def initiate_payout(db: Session, admin: dict, settlement_id: str, *, ip: str | N
     from app.settlement_cycle import today_ist
 
     due = s["due_date"] is not None and s["due_date"] <= today_ist()
-    if s["status"] not in ("pending", "eligible") or (s["status"] == "pending" and not due):
+    early = s["status"] == "pending" and not due
+    if s["status"] not in ("pending", "eligible") or (early and not pay_early):
         raise HTTPException(400, f"This settlement is {s['status']}{'' if due else ' and not yet due'}; nothing was paid")
     gross = int(s["settlement_amount_paise"] or 0)
     live = db.execute(
@@ -304,7 +308,8 @@ def initiate_payout(db: Session, admin: dict, settlement_id: str, *, ip: str | N
     )
     log_event(db, admin, "payout_initiated", "pending", settlement_id=settlement_id, amount_paise=amount,
               reference=payout["transfer_id"], ip=ip,
-              reason=f"gross {gross} - penalty recovered {split['penalty_recovered_paise']} = net {amount} paise")
+              reason=(f"Paid early (due {s['due_date']}): " if early else "")
+              + f"gross {gross} - penalty recovered {split['penalty_recovered_paise']} = net {amount} paise")
     db.commit()
     return submit_transfer(db, str(payout["id"]))
 

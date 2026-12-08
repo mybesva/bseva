@@ -31,6 +31,8 @@ class PayoutIn(BaseModel):
     challenge_id: UUID
     otp: str = Field(max_length=12)
     mpin: str = Field(max_length=12)
+    # Super Admin chose to pay a settlement before its due date. Without it a not-yet-due settlement is refused.
+    pay_early: bool = False
 
 
 @router.get("/admin/payouts")
@@ -76,12 +78,20 @@ def preview_payout(settlement_id: str, user=Depends(require_super_admin), db: Se
         "amount_paise": int(s["settlement_amount_paise"] or 0),
         "status": s["status"],
         "due_date": s["due_date"],
+        "early": _not_yet_due(s),
         "mode": payout_mode(db),
         "configured": settings.cashfree_payouts_configured,
         "environment": settings.cashfree_payout_env,
         **service.payout_preview(db, s),
         "verification": _verification(db, str(s["pujari_id"])),
     }
+
+
+def _not_yet_due(s: dict) -> bool:
+    """A pending settlement whose payday has not come: paying it to the bank needs the Super Admin's 'Pay early'."""
+    from app.settlement_cycle import today_ist
+
+    return s["status"] == "pending" and (s["due_date"] is None or s["due_date"] > today_ist())
 
 
 def _verification(db: Session, pujari_id: str) -> dict:
@@ -141,6 +151,8 @@ def create_payout(
         if e.status_code == 400:
             sa.log_failure(db, user, PAYOUT_ACTION, str(e.detail), settlement_id=settlement_id, ip=ip)
         raise
+    if _not_yet_due(s) and not body.pay_early:
+        raise HTTPException(400, "This settlement is not due yet. Choose 'Pay early' to pay it to the bank now.")
     from app.payouts.verification import require_payable
 
     require_payable(db, str(s["pujari_id"]))
@@ -154,7 +166,7 @@ def create_payout(
     sa.log_event(db, user, "approved", "success", settlement_id=settlement_id, amount_paise=amount, reference=reference, ip=ip)
     db.commit()
     try:
-        return service.initiate_payout(db, user, settlement_id, ip=ip, expected_net=expected_net)
+        return service.initiate_payout(db, user, settlement_id, ip=ip, expected_net=expected_net, pay_early=body.pay_early)
     except HTTPException as e:
         sa.log_failure(db, user, PAYOUT_ACTION, str(e.detail)[:200], settlement_id=settlement_id, amount_paise=amount, ip=ip)
         raise
