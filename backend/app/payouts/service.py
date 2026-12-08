@@ -123,7 +123,8 @@ def payout_reference(db: Session, settlement: dict) -> str:
 def payout_preview(db: Session, settlement: dict) -> dict:
     d = pujari_payout_details(db, str(settlement["pujari_id"]))
     return {
-        "instrument": d["instrument"], "destination": d["masked"], "mode": d["mode"],
+        # "transfer_mode" (imps / upi …), not "mode": the preview's "mode" is the settlement payout mode (wallet / bank).
+        "instrument": d["instrument"], "destination": d["masked"], "transfer_mode": d["mode"],
         "reference": payout_reference(db, settlement), **payout_split(db, settlement),
     }
 
