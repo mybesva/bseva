@@ -211,6 +211,17 @@ export async function openPujariDocument(docId: string) {
   window.open(URL.createObjectURL(blob), "_blank");
 }
 
+/** Another pujari's profile photo for Admin (`/admin/pujaris`) or a Head Pujari (`/head/pujari-directory`).
+ *  A blob URL to show, or null when the pujari has not uploaded one. */
+export async function staffPujariPhotoUrl(pujariId: string, base = "/admin/pujaris"): Promise<string | null> {
+  const headers = new Headers();
+  const token = getToken();
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  const res = await fetch(`${apiBase()}/api/v1${base}/${pujariId}/photo`, { headers });
+  if (!res.ok) return null;
+  return URL.createObjectURL(await res.blob());
+}
+
 export async function openAdminPujariDocument(pujariId: string, docId: string, base = "/admin/pujaris") {
   const headers = new Headers();
   const token = getToken();
