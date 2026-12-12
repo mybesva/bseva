@@ -990,6 +990,13 @@ def head_pujari_details(pujari_id: UUID, user=Depends(require_head_pujari), db: 
     return {**out, "profile": _without_bank_details(out["profile"])}
 
 
+@router.get("/head/pujari-directory/{pujari_id}/photo")
+def head_pujari_photo(pujari_id: UUID, user=Depends(require_head_pujari), db: Session = Depends(get_db)):
+    from app.routers.admin_pujari import pujari_photo_response
+
+    return pujari_photo_response(db, str(pujari_id))
+
+
 @router.get("/head/pujari-directory/{pujari_id}/service-offers")
 def head_pujari_services(pujari_id: UUID, user=Depends(require_head_pujari), db: Session = Depends(get_db)):
     from app.routers.admin_pujari import admin_get_service_offers

@@ -5,7 +5,7 @@ import json
 import re
 from datetime import date
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from sqlalchemy import text
@@ -129,6 +129,39 @@ def get_pujari_detail(
         "public_id": referral[1] if referral else None,
         "referrals": referral_details(db, pujari_id, "pujari"),
     }
+
+
+def pujari_photo_response(db: Session, pujari_id: str):
+    """The pujari's profile photo, for staff who may view the pujari (Admin, Head Pujari). 404 when none is
+    uploaded, so the screen shows the pujari's initials instead."""
+    from app.routers.pujari import _owned_document_path
+
+    path = db.execute(
+        text("SELECT profile_photo_path FROM pujari_profiles WHERE user_id = CAST(:id AS uuid)"),
+        {"id": pujari_id},
+    ).scalar()
+    if not path:
+        raise HTTPException(404, "No profile photo")
+    # Only files in the pujari's own folder; anything else is treated as missing.
+    try:
+        path = _owned_document_path(pujari_id, str(path))
+    except HTTPException:
+        raise HTTPException(404, "No profile photo")
+    try:
+        return file_response(path, filename=Path(path).name)
+    except HTTPException as exc:
+        if exc.status_code in (400, 404):
+            raise HTTPException(404, "No profile photo") from None
+        raise
+
+
+@router.get("/pujaris/{pujari_id}/photo")
+def admin_pujari_photo(
+    pujari_id: UUID,
+    user=Depends(require_any_permission("view_pujaris", "verify_pujaris", "edit_pujaris")),
+    db: Session = Depends(get_db),
+):
+    return pujari_photo_response(db, str(pujari_id))
 
 
 @router.patch("/pujaris/{pujari_id}")
