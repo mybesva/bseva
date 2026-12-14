@@ -20,6 +20,7 @@
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
+  --color-placeholder: var(--text-placeholder);
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
@@ -97,6 +98,8 @@
   --text-primary: #0E1830;
   --text-secondary: #1A2B4A;
   --text-muted: #1A2B4A;
+  /* Hint text in empty fields: clearly lighter than typed text. */
+  --text-placeholder: #7C8798;
   --text-on-dark: #FFFFFF;
   --text-on-dark-secondary: #FFFFFF;
   
@@ -218,6 +221,7 @@ html body .container:not([class*="max-w-"]) {
   --text-primary: #FFFFFF;
   --text-secondary: #E8ECF0;
   --text-muted: #E8ECF0;
+  --text-placeholder: #8E99AB;
   --text-on-dark: #FFFFFF;
   --text-on-dark-secondary: #FFFFFF;
 
