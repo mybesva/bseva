@@ -9,6 +9,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { api, rupees } from "@/lib/api";
 import { toast } from "sonner";
 import { useAdminCan } from "@/hooks/useAdminPermissions";
+import { Badge } from "@/components/ui/badge";
+import { Switch } from "@/components/ui/switch";
+import { formatDisplayDate } from "@/lib/formatDate";
 
 export default function AdminPricingRules() {
   const { can } = useAdminCan();
@@ -48,6 +51,29 @@ export default function AdminPricingRules() {
       )
       .catch(() => setServices([]));
   }, []);
+
+  async function setActive(rule: any, active: boolean) {
+    try {
+      await api(`/admin/surge-rules/${rule.id}`, { method: "PATCH", body: JSON.stringify({ active }) });
+      toast.success(active ? "Surge rule switched on" : "Surge rule switched off. New bookings no longer include it.");
+      await load();
+    } catch (e: any) {
+      toast.error(e.message);
+    }
+  }
+
+  async function removeRule(rule: any) {
+    if (!window.confirm(`Delete the surge rule "${rule.label || "Surge"}"? Bookings already made keep what they were charged.`)) return;
+    try {
+      await api(`/admin/surge-rules/${rule.id}`, { method: "DELETE" });
+      toast.success("Surge rule deleted");
+      await load();
+    } catch (e: any) {
+      toast.error(e.message);
+    }
+  }
+
+  const activeSurges = surges.filter((r) => r.active);
 
   const serviceName = (id?: string | null) =>
     id ? services.find((s) => s.id === String(id))?.name || "Selected puja" : "All Pujas";
@@ -113,11 +139,16 @@ export default function AdminPricingRules() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className="lg:col-span-2">
           <CardHeader>
             <CardTitle className="text-base">Surge Rules</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
+            <p className="text-xs text-muted-foreground" data-testid="surge-summary">
+              {activeSurges.length
+                ? `${activeSurges.length} rule${activeSurges.length === 1 ? " is" : "s are"} on. When several apply to a booking, only the largest surge is added (they don't add up).`
+                : "No surge is added to bookings right now."}
+            </p>
             {canManage && (
             <>
             <div className="space-y-1">
@@ -185,15 +216,47 @@ export default function AdminPricingRules() {
                   <TableHead>Puja</TableHead>
                   <TableHead>%</TableHead>
                   <TableHead>Fixed</TableHead>
+                  <TableHead>Applies</TableHead>
+                  <TableHead>Status</TableHead>
+                  {canManage ? <TableHead /> : null}
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {surges.map((r) => (
-                  <TableRow key={r.id}>
+                  <TableRow key={r.id} className={r.active ? "" : "opacity-60"}>
                     <TableCell>{r.label}</TableCell>
                     <TableCell>{serviceName(r.service_id)}</TableCell>
                     <TableCell>{r.percent_increase}</TableCell>
                     <TableCell>{rupees(r.fixed_paise)}</TableCell>
+                    <TableCell className="text-xs">
+                      {r.valid_from || r.valid_to
+                        ? `${r.valid_from ? formatDisplayDate(r.valid_from) : "…"} – ${r.valid_to ? formatDisplayDate(r.valid_to) : "…"}`
+                        : "Every day"}
+                      {r.city ? ` · ${r.city}` : ""}
+                      <span className="block text-muted-foreground">Added {formatDisplayDate(r.created_at)}</span>
+                    </TableCell>
+                    <TableCell>
+                      {canManage ? (
+                        <div className="flex items-center gap-2">
+                          <Switch
+                            checked={!!r.active}
+                            onCheckedChange={(v) => void setActive(r, v)}
+                            aria-label={r.active ? "Switch surge rule off" : "Switch surge rule on"}
+                            data-testid={`surge-active-${r.id}`}
+                          />
+                          <span className="text-xs">{r.active ? "On" : "Off"}</span>
+                        </div>
+                      ) : (
+                        <Badge variant={r.active ? "default" : "secondary"}>{r.active ? "On" : "Off"}</Badge>
+                      )}
+                    </TableCell>
+                    {canManage ? (
+                      <TableCell>
+                        <Button size="sm" variant="outline" onClick={() => void removeRule(r)}>
+                          Delete
+                        </Button>
+                      </TableCell>
+                    ) : null}
                   </TableRow>
                 ))}
               </TableBody>
