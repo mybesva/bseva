@@ -184,7 +184,7 @@ export default function ReporterSupportChat({
     <aside className={`w-full shrink-0 flex-col rounded-2xl border border-[#F1E3C8] bg-white dark:border-white/10 dark:bg-transparent lg:flex lg:w-[340px] ${chatId || creating ? "hidden" : "flex"}`}>
       <div className="space-y-2 border-b border-[#f3efe6] p-3 dark:border-white/10">
         <Button className="w-full gap-2" onClick={() => setLocation(`${basePath}/new`)} data-testid="chat-new">
-          <MessageCircle size={16} /> {label("chat.newChat", "Start a new chat")}
+          <MessageCircle size={16} /> {label("chat.newChat", "Raise a ticket")}
         </Button>
         <div className="grid grid-cols-2 gap-2">
           <a href={telHref(phone)} className="inline-flex items-center justify-center gap-1.5 rounded-md border px-3 py-2 text-sm font-medium">
@@ -231,7 +231,7 @@ export default function ReporterSupportChat({
       <button type="button" className="mb-3 inline-flex items-center gap-1 self-start text-sm text-muted-foreground" onClick={() => open(null)}>
         <ArrowLeft size={14} /> {label("chat.yourChats", "Your chats")}
       </button>
-      <h2 className="text-lg font-extrabold">{label("chat.newChat", "Start a new chat")}</h2>
+      <h2 className="text-lg font-extrabold">{label("chat.newChat", "Raise a ticket")}</h2>
       <p className="mb-4 text-sm text-muted-foreground">{label("chat.replyTime", "")}</p>
       <p className="mb-2 text-sm font-semibold">{label("chat.topicQuestion", "What do you need help with?")}</p>
       <div className="mb-4 flex flex-wrap gap-2">
@@ -350,8 +350,8 @@ export default function ReporterSupportChat({
           </div>
           {chat.can_reply === false ? (
             <div className="border-t border-[#F1E3C8] px-5 py-3 text-sm text-muted-foreground dark:border-white/10" data-testid="chat-closed-note">
-              {label("chat.closedNote", "This chat is closed. Start a new chat if you still need help.")}{" "}
-              <button type="button" className="font-semibold text-[#F97316]" onClick={() => setLocation(`${basePath}/new`)}>{label("chat.newChat", "Start a new chat")}</button>
+              {label("chat.closedNote", "This ticket is closed. Raise a new ticket if you still need help.")}{" "}
+              <button type="button" className="font-semibold text-[#F97316]" onClick={() => setLocation(`${basePath}/new`)}>{label("chat.newChat", "Raise a ticket")}</button>
             </div>
           ) : (
             <>
