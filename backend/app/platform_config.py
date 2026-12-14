@@ -56,7 +56,7 @@ _DEFAULTS: dict[str, Any] = {
     "pujari_full_booking_details_before_hours": 20,
     "pujari_gps_update_interval_seconds": 60,
     "customer_tracking_refresh_seconds": 60,
-    "pujari_arrival_radius_meters": 100,
+    "pujari_arrival_radius_meters": 50,
     "pujari_arrival_confirm_pings": 2,
     "puja_complete_otp_before_minutes": 15,
     "puja_otp_expiry_minutes": 240,

@@ -293,6 +293,14 @@ NOTIFY: dict[str, dict[str, dict[str, str]]] = {
         "kn": {"title": "ಪೂಜಾರಿ ತಲುಪಿದ್ದಾರೆ", "body": "ಬುಕಿಂಗ್ {{number}} ಗಾಗಿ ನಿಮ್ಮ ಪೂಜಾರಿ ಪೂಜಾ ಸ್ಥಳಕ್ಕೆ ತಲುಪಿದ್ದಾರೆ."},
         "ta": {"title": "பூசாரி வந்துவிட்டார்", "body": "முன்பதிவு {{number}}க்கு உங்கள் பூசாரி பூஜை இடத்தை அடைந்துவிட்டார்."},
     },
+    "settlementPaid": {
+        "en": {"title": "Settlement Paid", "body": "{{amount}} for booking {{number}} has been paid to you by {{method}}. Reference: {{reference}}."},
+        "hi": {"title": "भुगतान हो गया", "body": "बुकिंग {{number}} के लिए {{amount}} आपको {{method}} से भेज दिए गए हैं। संदर्भ: {{reference}}।"},
+        "te": {"title": "చెల్లింపు పూర్తయింది", "body": "బుకింగ్ {{number}} కోసం {{amount}} మీకు {{method}} ద్వారా చెల్లించబడింది. రిఫరెన్స్: {{reference}}."},
+        "mr": {"title": "पेमेंट झाले", "body": "बुकिंग {{number}} साठी {{amount}} तुम्हाला {{method}} ने पाठवले आहेत. संदर्भ: {{reference}}."},
+        "kn": {"title": "ಪಾವತಿ ಆಗಿದೆ", "body": "ಬುಕಿಂಗ್ {{number}} ಗಾಗಿ {{amount}} ನಿಮಗೆ {{method}} ಮೂಲಕ ಪಾವತಿಸಲಾಗಿದೆ. ಉಲ್ಲೇಖ: {{reference}}."},
+        "ta": {"title": "பணம் செலுத்தப்பட்டது", "body": "முன்பதிவு {{number}}க்கான {{amount}} உங்களுக்கு {{method}} மூலம் செலுத்தப்பட்டது. குறிப்பு எண்: {{reference}}."},
+    },
     "pujaStarted": {
         "en": {"title": "Puja Started", "body": "Puja {{number}} has started."},
         "hi": {"title": "पूजा शुरू हुई", "body": "पूजा {{number}} शुरू हो गई है।"},

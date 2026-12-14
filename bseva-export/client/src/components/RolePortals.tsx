@@ -339,8 +339,18 @@ function CustomerShell({ children }: { children: ReactNode }) {
     };
   }, [user?.id, user?.role]);
 
+  // Wallet link only while the customer wallet is on, or while the customer still has money in it.
+  const [showWallet, setShowWallet] = useState(false);
+  useEffect(() => {
+    if (!user?.id || user.role !== "customer") return;
+    api<{ wallet?: { balance_paise?: number }; customer_wallet_enabled?: boolean }>("/wallet")
+      .then((r) => setShowWallet(r.customer_wallet_enabled !== false || Number(r.wallet?.balance_paise || 0) > 0))
+      .catch(() => setShowWallet(false));
+  }, [user?.id, user?.role]);
+  const nav = showWallet ? customerNav : customerNav.filter((item) => item.href !== "/customer/wallet");
+
   return (
-    <PortalShell role="customer" nav={customerNav} photoUrl={photoUrl}>
+    <PortalShell role="customer" nav={nav} photoUrl={photoUrl}>
       {children}
     </PortalShell>
   );

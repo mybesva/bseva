@@ -25,6 +25,8 @@ LOGIN_FAIL_IP = ("login_fail_ip", 50, 15 * 60)
 OTP_REQUEST_IP = ("otp_request_ip", 20, 60 * 60)
 OTP_REQUEST_IP_DAY = ("otp_request_ip_day", 60, 24 * 60 * 60)  # limit overridden by settings
 OTP_VERIFY_FAIL_IP = ("otp_verify_fail_ip", 30, 15 * 60)
+# Wrong authenticator-app or recovery codes for one Super Admin, from any address.
+TOTP_FAIL_USER = ("totp_fail_user", 5, 15 * 60)
 CONTACT_IP = ("contact_ip", 5, 60 * 60)
 CONTACT_IP_DAY = ("contact_ip_day", 10, 24 * 60 * 60)
 CONTACT_EMAIL = ("contact_email", 3, 60 * 60)

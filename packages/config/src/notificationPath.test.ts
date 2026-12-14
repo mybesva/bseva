@@ -10,6 +10,14 @@ describe("mapNotificationLinkToMobile", () => {
     expect(mapNotificationLinkToMobile("/join/tok", "consumer")).toBe("/join/tok");
   });
 
+  it("opens support chats", () => {
+    expect(mapNotificationLinkToMobile("/customer/support/7b0c", "consumer")).toBe("/customer/support/7b0c");
+    expect(mapNotificationLinkToMobile("/pujari/support/7b0c", "consumer")).toBe("/pujari/support/7b0c");
+    expect(mapNotificationLinkToMobile("https://bseva.in/customer/support/7b0c", "consumer")).toBe("/customer/support/7b0c");
+    expect(mapNotificationLinkToMobile("/customer/support", "consumer")).toBe("/customer/support");
+    expect(mapNotificationLinkToMobile("/pujari/support?ticket=abc", "consumer")).toBe("/pujari/support/abc");
+  });
+
   it("maps admin links", () => {
     expect(mapNotificationLinkToMobile("/admin/bookings", "admin")).toBe("/(app)/bookings");
     expect(mapNotificationLinkToMobile("/admin/pujaris/xyz", "admin")).toBe("/pujari/xyz");

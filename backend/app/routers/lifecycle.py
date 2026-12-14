@@ -1,12 +1,15 @@
 """Booking lifecycle: accept, OTP start, complete, ratings, location, settlements, rewards."""
 from __future__ import annotations
 
+import logging
+import re
 from datetime import date, datetime, timezone
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import rate_limit, sensitive_auth as sa
@@ -22,6 +25,8 @@ from app.rbac import ensure_booking_access, require_admin, require_permission, r
 from app.schemas import BookingRejectIn, NoShowPenaltyIn
 from app.no_show import apply_no_show_to_booking
 from app.pricing import pujari_dakshina_paise
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["lifecycle"])
 
@@ -56,9 +61,12 @@ class CompleteOtpVerifyIn(BaseModel):
 
 
 class SettlementOverrideIn(BaseModel):
-    reason: str = Field(min_length=3)
+    reason: str = Field(min_length=3, max_length=500)
     mark_settled: bool = True
     payment_reference: str | None = Field(default=None, max_length=120)
+    # Bank mode: the Super Admin paid the pujari outside B-Seva (NEFT, UPI …) and records it here.
+    payment_method: str | None = Field(default=None, max_length=20)
+    paid_on: date | None = None
     challenge_id: UUID
     otp: str = Field(max_length=12)
     mpin: str = Field(max_length=12)
@@ -721,9 +729,15 @@ def _run_completion_pipeline(db: Session, b, booking_id: str, actor_id: str) -> 
     ).mappings().first()
     base = int(b["base_price_paise"])
     payable = pujari_dakshina_paise(svc, base, b.get("package_type"))
-    platform = base - payable
     reimbursement = int(b.get("pujari_reimbursement_paise") or 0)
-    settlement_total = payable + reimbursement
+    # A repayment the customer didn't pay for would come out of B-Seva's share (none today: Premium's kit is not repaid).
+    charged = sum(int(b.get(k) or 0) for k in ("samagri_charge_paise", "alankaram_charge_paise", "food_charge_paise"))
+    platform = base - payable - max(0, reimbursement - charged)
+    # The samagri kit the customer paid for (Standard) is repaid to the pujari offline by a Super Admin: shown on
+    # the settlement, not part of its amount. Other repayments (alankaram, food) stay in the settlement.
+    samagri_kit = min(reimbursement, int(b.get("samagri_charge_paise") or 0)) if b.get("samagri_requested") else 0
+    reimbursement_in_settlement = reimbursement - samagri_kit
+    settlement_total = payable + reimbursement_in_settlement
     due = pujari_next_payday(db, str(b["pujari_id"]))
     try:
         st = b.get("settlement_status") or "not_applicable"
@@ -734,9 +748,9 @@ def _run_completion_pipeline(db: Session, b, booking_id: str, actor_id: str) -> 
                     INSERT INTO settlements (
                       booking_id, pujari_id, customer_payment_paise, base_puja_paise,
                       platform_fee_paise, gst_paise, pujari_payable_paise, settlement_amount_paise,
-                      due_date, status, reimbursement_paise
+                      due_date, status, reimbursement_paise, samagri_kit_paise
                     ) VALUES (
-                      CAST(:bid AS uuid), CAST(:pid AS uuid), :pay, :base, :plat, :gst, :payable, :settle, :due, 'pending', :reimb
+                      CAST(:bid AS uuid), CAST(:pid AS uuid), :pay, :base, :plat, :gst, :payable, :settle, :due, 'pending', :reimb, :kit
                     )
                     ON CONFLICT (booking_id) DO NOTHING
                     """
@@ -751,7 +765,8 @@ def _run_completion_pipeline(db: Session, b, booking_id: str, actor_id: str) -> 
                     "payable": payable,
                     "settle": settlement_total,
                     "due": due,
-                    "reimb": reimbursement,
+                    "reimb": reimbursement_in_settlement,
+                    "kit": samagri_kit,
                 },
             )
             db.execute(
@@ -1487,6 +1502,136 @@ def list_settlements(
     }
 
 
+OFFLINE_METHODS = {
+    "neft": "NEFT", "imps": "IMPS", "rtgs": "RTGS", "upi": "UPI",
+    "cheque": "Cheque", "cash": "Cash", "other": "Other",
+}
+_OFFLINE_REF = re.compile(r"^[A-Z0-9][A-Z0-9/_-]{5,39}$")
+OFFLINE_MAX_AGE_DAYS = 60
+
+
+def offline_reference(raw: str | None) -> str:
+    """UTR / UPI / cheque reference as stored: spaces removed, upper case. The web sends it the same way."""
+    return re.sub(r"\s+", "", str(raw or "")).upper()
+
+
+def _check_offline_payment(db: Session, settlement_id: str, body: SettlementOverrideIn) -> tuple[str, str, date]:
+    from app.settlement_cycle import today_ist
+
+    method = str(body.payment_method or "").strip().lower()
+    if method not in OFFLINE_METHODS:
+        raise HTTPException(400, "Choose how the pujari was paid (NEFT, IMPS, RTGS, UPI, cheque, cash or other).")
+    ref = offline_reference(body.payment_reference)
+    if not ref:
+        raise HTTPException(400, "Enter the payment reference (UTR / transaction ID) of the payment you made.")
+    if not _OFFLINE_REF.fullmatch(ref):
+        raise HTTPException(400, "The payment reference should be 6–40 letters or digits (for NEFT, the 16–22 character UTR).")
+    today = today_ist()
+    paid_on = body.paid_on or today
+    if paid_on > today:
+        raise HTTPException(400, "The payment date can't be in the future.")
+    if (today - paid_on).days > OFFLINE_MAX_AGE_DAYS:
+        raise HTTPException(400, f"The payment date is more than {OFFLINE_MAX_AGE_DAYS} days ago. Check the date.")
+    dup = db.execute(
+        text(
+            """
+            SELECT s.id, b.booking_number FROM settlements s LEFT JOIN bookings b ON b.id = s.booking_id
+            WHERE upper(s.payment_reference) = :r AND s.payment_method IS NOT NULL AND s.id <> CAST(:id AS uuid)
+            LIMIT 1
+            """
+        ),
+        {"r": ref, "id": settlement_id},
+    ).first()
+    if dup:
+        raise HTTPException(409, f"This reference is already recorded for booking {dup[1] or str(dup[0])[:8]}. Check the UTR.")
+    return method, ref, paid_on
+
+
+@router.get("/settlements/{settlement_id}/offline-preview")
+def offline_payment_preview(settlement_id: str, user=Depends(require_super_admin), db: Session = Depends(get_db)):
+    """What the Super Admin should pay outside B-Seva: the amount after any penalty the pujari owes, and where."""
+    from app.payouts import service as payout_service
+    from app.payouts.verification import verification_summary
+    from app.settlement_cycle import payout_mode
+
+    s = sa.settlement_for_action(db, settlement_id)
+    split = payout_service.payout_split(db, s)
+    try:
+        dest = payout_service.pujari_payout_details(db, str(s["pujari_id"]))
+        destination = {"instrument": dest.get("instrument"), "masked": dest.get("masked")}
+    except HTTPException:
+        destination = None
+    v = verification_summary(db, str(s["pujari_id"]))
+    name = db.execute(text("SELECT name FROM users WHERE id = CAST(:id AS uuid)"), {"id": str(s["pujari_id"])}).scalar()
+    return {
+        "mode": payout_mode(db),
+        "pujari_id": str(s["pujari_id"]),
+        "pujari_name": name,
+        "gross_paise": split["gross_paise"],
+        "penalty_recovered_paise": split["penalty_recovered_paise"],
+        "net_paise": split["net_paise"],
+        "destination": destination,
+        "verified": bool(v.get("payable")),
+        "verification_message": v.get("message"),
+        "methods": [{"value": k, "label": v_} for k, v_ in OFFLINE_METHODS.items()],
+    }
+
+
+def _notify_offline_paid(db: Session, s: dict, *, net: int, method: str, ref: str) -> None:
+    try:
+        from app.routers.notifications import create_notification
+
+        num = db.execute(
+            text("SELECT booking_number FROM bookings WHERE id = CAST(:id AS uuid)"), {"id": str(s["booking_id"])}
+        ).scalar() or str(s["booking_id"])[:8]
+        amount = f"₹{net / 100:,.0f}" if net % 100 == 0 else f"₹{net / 100:,.2f}"
+        label = OFFLINE_METHODS[method]
+        create_notification(
+            db,
+            user_id=str(s["pujari_id"]),
+            title="Settlement Paid",
+            body=f"{amount} for booking {num} has been paid to you by {label}. Reference: {ref}.",
+            category="payment",
+            link="/pujari/earnings",
+            extra_data={"settlement_id": str(s["id"])},
+            message_key="settlementPaid",
+            message_vars={"amount": amount, "number": num, "method": label, "reference": ref},
+        )
+    except Exception:
+        logger.exception("SETTLEMENT_PAID_NOTIFY_FAILED settlement=%s", s.get("id"))
+
+
+def _settle_offline(db: Session, user: dict, s: dict, *, settlement_id: str, body: SettlementOverrideIn,
+                    method: str, ref: str, paid_on: date, audit: dict) -> int:
+    """Record a payment made outside B-Seva. Credits no wallet: the money already went to the pujari's bank.
+    A penalty the pujari owes is kept back from what should be paid (as a bank payout does) and cleared here."""
+    from app.payouts import service as payout_service
+
+    split = payout_service.payout_split(db, s, lock=True)
+    net, recovered = split["net_paise"], split["penalty_recovered_paise"]
+    if recovered > 0:
+        apply_wallet(db, str(s["pujari_id"]), recovered, "credit", f"Penalty recovered from settlement {settlement_id[:8]}",
+                     str(s["booking_id"]), f"OFFLINE-RECOVER-{settlement_id}", allow_overdraft=True)
+    try:
+        db.execute(
+            text(
+                """
+                UPDATE settlements SET status = 'settled', settled_at = NOW(), override_flag = TRUE,
+                  override_reason = :r, override_by = CAST(:u AS uuid), payment_reference = :pref,
+                  payment_method = :m, paid_offline_on = :on, paid_offline_paise = :net
+                WHERE id = CAST(:id AS uuid)
+                """
+            ),
+            {"r": body.reason.strip(), "u": user["id"], "pref": ref, "m": method, "on": paid_on, "net": net, "id": settlement_id},
+        )
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "This reference is already recorded for another settlement. Check the UTR.")
+    db.execute(text("UPDATE bookings SET settlement_status = 'settled' WHERE id = CAST(:id AS uuid)"), {"id": str(s["booking_id"])})
+    sa.log_event(db, user, "settled", "success", reason=f"Paid offline by {OFFLINE_METHODS[method]} on {paid_on}: {body.reason.strip()}", **audit)
+    return net
+
+
 @router.post("/settlements/{settlement_id}/override")
 def override_settlement(
     settlement_id: str,
@@ -1495,13 +1640,19 @@ def override_settlement(
     user=Depends(require_super_admin),
     db: Session = Depends(get_db),
 ):
+    from app.settlement_cycle import payout_mode
+
     ip = rate_limit.client_ip(request)
     reference = (body.payment_reference or "").strip() or None
     action = "settlement_override" if body.mark_settled else "settlement_note"
+    # Bank mode: pujaris are paid to their bank, so "settle" means recording a payment made outside B-Seva.
+    offline = body.mark_settled and payout_mode(db) == "bank"
     try:
         amount = int(sa.settlement_for_action(db, settlement_id)["settlement_amount_paise"] or 0)
+        if offline:
+            method, reference, paid_on = _check_offline_payment(db, settlement_id, body)
     except HTTPException as e:
-        if e.status_code == 400:
+        if e.status_code in (400, 409):
             sa.log_failure(db, user, action, str(e.detail), settlement_id=settlement_id, reference=reference, ip=ip)
         raise
     audit = {"settlement_id": settlement_id, "amount_paise": amount, "reference": reference, "ip": ip}
@@ -1526,6 +1677,14 @@ def override_settlement(
         sa.log_failure(db, user, action, f"state_changed:{s['status']}", **audit)
         raise HTTPException(400, "This settlement changed while it was being verified. Nothing was paid.")
     sa.log_event(db, user, "approved", "success", **audit)
+    if offline:
+        net = _settle_offline(db, user, s, settlement_id=settlement_id, body=body, method=method, ref=reference,
+                              paid_on=paid_on, audit=audit)
+        write_audit(db, str(user["id"]), "settlement_paid_offline", "settlement", settlement_id,
+                    reason=f"{OFFLINE_METHODS[method]} {reference} {paid_on}: {body.reason.strip()}")
+        _notify_offline_paid(db, s, net=net, method=method, ref=reference)
+        db.commit()
+        return {"ok": True, "paid_offline": True, "net_paise": net, "payment_reference": reference}
     if body.mark_settled:
         # Credit pujari if not legacy/double
         try:
@@ -1594,7 +1753,7 @@ def public_config(db: Session = Depends(get_db)):
         ),
         "pujari_gps_update_interval_seconds": int(get_setting(db, "pujari_gps_update_interval_seconds", 60)),
         "customer_tracking_refresh_seconds": int(get_setting(db, "customer_tracking_refresh_seconds", 60)),
-        "pujari_arrival_radius_meters": int(get_setting(db, "pujari_arrival_radius_meters", 100)),
+        "pujari_arrival_radius_meters": int(get_setting(db, "pujari_arrival_radius_meters", 50)),
         "puja_complete_otp_before_minutes": int(get_setting(db, "puja_complete_otp_before_minutes", 15)),
         "puja_otp_resend_cooldown_seconds": int(get_setting(db, "puja_otp_resend_cooldown_seconds", 60)),
         "customer_cancel_fee_over_48h_percent": int(get_setting(db, "customer_cancel_fee_over_48h_percent", 10)),

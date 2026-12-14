@@ -330,6 +330,261 @@ def unlink_samagri(
     return {"ok": True}
 
 
+class ServiceSamagriBulkIn(BaseModel):
+    samagri_item_ids: list[str] = Field(min_length=1, max_length=500)
+    action: str
+
+
+# What each bulk action changes on the selected rows; other fields (quantities per size, notes) stay as they are.
+_BULK_SAMAGRI_SET = {
+    "move_to_kit": "provided_by = 'BSEVA', customer_provided = FALSE",
+    "move_to_customer": "provided_by = 'CUSTOMER', customer_provided = TRUE",
+    "set_optional": "optional = TRUE, required = FALSE",
+    "set_required": "optional = FALSE, required = TRUE",
+}
+
+
+@router.post("/admin/services/{service_id}/samagri/bulk")
+def bulk_samagri(
+    service_id: UUID,
+    body: ServiceSamagriBulkIn,
+    user=Depends(require_permission("manage_samagri")),
+    db: Session = Depends(get_db),
+):
+    """Move, mark or remove many items of one puja's Samagri list in one step."""
+    action = (body.action or "").strip().lower()
+    try:
+        ids = sorted({str(UUID(i)) for i in body.samagri_item_ids})
+    except ValueError:
+        raise HTTPException(400, "Pick items from this puja's list") from None
+    params = {"s": str(service_id), "ids": ids}
+    where = "service_id = CAST(:s AS uuid) AND samagri_item_id = ANY(CAST(:ids AS uuid[]))"
+    if action == "remove":
+        res = db.execute(text(f"DELETE FROM service_samagri WHERE {where}"), params)
+    elif action in _BULK_SAMAGRI_SET:
+        res = db.execute(text(f"UPDATE service_samagri SET {_BULK_SAMAGRI_SET[action]} WHERE {where}"), params)
+    else:
+        raise HTTPException(400, "Unknown action")
+    write_audit(db, str(user["id"]), f"service_samagri_bulk_{action}", "service", str(service_id), reason=f"{res.rowcount} items")
+    db.commit()
+    return {"ok": True, "updated": res.rowcount}
+
+
+class SamagriImportRow(BaseModel):
+    row: int | None = None
+    item_name: str = ""
+    item_name_te: str | None = None
+    qty: str = ""
+    unit: str | None = None
+    provided_by: str = ""
+    optional: bool = False
+
+
+class ServiceSamagriImportIn(BaseModel):
+    rows: list[SamagriImportRow] = Field(max_length=400)
+    replace: bool = False
+    dry_run: bool = True
+
+
+def _norm_name(value: str | None) -> str:
+    return " ".join((value or "").split()).casefold()
+
+
+def _qty_number(qty: str) -> float | None:
+    import re
+
+    m = re.match(r"\s*(\d+(?:\.\d+)?)", qty or "")
+    return float(m.group(1)) if m else None
+
+
+@router.post("/admin/services/{service_id}/samagri/import")
+def import_samagri(
+    service_id: UUID,
+    body: ServiceSamagriImportIn,
+    user=Depends(require_permission("manage_samagri")),
+    db: Session = Depends(get_db),
+):
+    """Load a puja's Samagri list from the filled Excel template (rows already read by the admin site).
+
+    dry_run=True only reports what would happen. Items are matched to the Samagri catalogue by English name
+    (or Telugu name); names not in the catalogue are added to it. replace=True also removes items of this puja
+    that are not in the file.
+    """
+    sid = str(service_id)
+    if not db.execute(text("SELECT 1 FROM services WHERE id = CAST(:s AS uuid)"), {"s": sid}).first():
+        raise HTTPException(404, "Service not found")
+
+    errors: list[str] = []
+    seen: dict[str, int] = {}
+    clean_rows = []
+    for i, r in enumerate(body.rows, 1):
+        n = r.row or i
+        name = " ".join(r.item_name.split())
+        qty = " ".join(r.qty.split())
+        who = r.provided_by.strip().upper()
+        if not name:
+            errors.append(f"Row {n}: item name is missing")
+            continue
+        if len(name) > 120 or len(qty) > 40 or len(r.unit or "") > 30 or len(r.item_name_te or "") > 120:
+            errors.append(f"Row {n}: {name[:40]} has a value that is too long")
+            continue
+        if not qty:
+            errors.append(f"Row {n}: quantity is missing for {name}")
+            continue
+        if who not in ("BSEVA", "CUSTOMER"):
+            errors.append(f"Row {n}: Who Provides must be B-Seva Kit or Customer Arranges ({name})")
+            continue
+        key = _norm_name(name)
+        if key in seen:
+            errors.append(f"Row {n}: {name} is already on row {seen[key]}")
+            continue
+        seen[key] = n
+        clean_rows.append({"row": n, "name": name, "te": " ".join((r.item_name_te or "").split()) or None,
+                           "qty": qty, "unit": (r.unit or "").strip() or None, "who": who, "optional": r.optional})
+    if not body.rows:
+        errors.append("The file has no items")
+
+    catalogue = db.execute(
+        text(
+            """
+            SELECT si.id::text AS id, si.name,
+                   (SELECT item_name FROM samagri_item_translations t
+                    WHERE t.samagri_item_id = si.id AND t.language_code = 'te') AS te
+            FROM samagri_items si WHERE si.active = TRUE
+            """
+        )
+    ).mappings().all()
+    by_en = {_norm_name(c["name"]): c for c in catalogue}
+    by_te: dict[str, dict] = {}
+    for c in catalogue:
+        if c["te"]:
+            by_te.setdefault(_norm_name(c["te"]), c)
+    current = {
+        r["samagri_item_id"]: r
+        for r in db.execute(
+            text(
+                """
+                SELECT samagri_item_id::text AS samagri_item_id, qty_small, unit, provided_by, optional
+                FROM service_samagri WHERE service_id = CAST(:s AS uuid)
+                """
+            ),
+            {"s": sid},
+        ).mappings().all()
+    }
+
+    plan = []
+    for r in clean_rows:
+        match = by_en.get(_norm_name(r["name"])) or (by_te.get(_norm_name(r["te"])) if r["te"] else None)
+        item_id = match["id"] if match else None
+        if not item_id:
+            action = "new_item"
+        elif item_id not in current:
+            action = "add"
+        else:
+            cur = current[item_id]
+            same = (
+                str(cur["qty_small"] or "") == r["qty"]
+                and (cur["unit"] or None) == r["unit"]
+                and str(cur["provided_by"] or "").upper() == r["who"]
+                and bool(cur["optional"]) == r["optional"]
+            )
+            action = "same" if same else "update"
+        plan.append({**r, "samagri_item_id": item_id, "matched_name": match["name"] if match else None, "action": action})
+    keep = {p["samagri_item_id"] for p in plan if p["samagri_item_id"]}
+    removing = [i for i in current if i not in keep] if body.replace else []
+
+    summary = {
+        "items": len(plan),
+        "new_items": sum(p["action"] == "new_item" for p in plan),
+        "added": sum(p["action"] in ("new_item", "add") for p in plan),
+        "updated": sum(p["action"] == "update" for p in plan),
+        "unchanged": sum(p["action"] == "same" for p in plan),
+        "removed": len(removing),
+    }
+    result = {
+        "ok": not errors,
+        "dry_run": body.dry_run,
+        "errors": errors,
+        "summary": summary,
+        "rows": [
+            {"row": p["row"], "item_name": p["name"], "matched_name": p["matched_name"], "qty": p["qty"],
+             "unit": p["unit"], "provided_by": p["who"], "optional": p["optional"], "action": p["action"]}
+            for p in plan
+        ],
+    }
+    if body.dry_run:
+        return result
+    if errors:
+        raise HTTPException(400, errors[0] if len(errors) == 1 else f"{errors[0]} (and {len(errors) - 1} more)")
+
+    for order, p in enumerate(plan, 1):
+        item_id = p["samagri_item_id"]
+        if not item_id:
+            item_id = str(uuid4())
+            db.execute(
+                text(
+                    """
+                    INSERT INTO samagri_items (id, name, unit, default_unit, active)
+                    VALUES (CAST(:id AS uuid), :n, :u, :u, TRUE)
+                    """
+                ),
+                {"id": item_id, "n": p["name"], "u": p["unit"]},
+            )
+            db.execute(
+                text(
+                    """
+                    INSERT INTO samagri_item_translations (samagri_item_id, language_code, item_name)
+                    VALUES (CAST(:id AS uuid), 'en', :n)
+                    ON CONFLICT (samagri_item_id, language_code) DO NOTHING
+                    """
+                ),
+                {"id": item_id, "n": p["name"]},
+            )
+        if p["te"]:
+            # Fill a missing Telugu name; an existing one is kept (it may already be reviewed).
+            db.execute(
+                text(
+                    """
+                    INSERT INTO samagri_item_translations (samagri_item_id, language_code, item_name)
+                    VALUES (CAST(:id AS uuid), 'te', :n)
+                    ON CONFLICT (samagri_item_id, language_code) DO NOTHING
+                    """
+                ),
+                {"id": item_id, "n": p["te"]},
+            )
+        db.execute(
+            text(
+                """
+                INSERT INTO service_samagri (
+                  service_id, samagri_item_id, required, optional, customer_provided, sort_order,
+                  quantity, unit, category, provided_by, active, qty_small
+                ) VALUES (
+                  CAST(:s AS uuid), CAST(:i AS uuid), :req, :opt, :cp, :ord,
+                  :qty, :unit, 'PUJA_SAMAGRI', :prov, TRUE, :qs
+                )
+                ON CONFLICT (service_id, samagri_item_id) DO UPDATE SET
+                  required = EXCLUDED.required, optional = EXCLUDED.optional,
+                  customer_provided = EXCLUDED.customer_provided, sort_order = EXCLUDED.sort_order,
+                  quantity = EXCLUDED.quantity, unit = EXCLUDED.unit, provided_by = EXCLUDED.provided_by,
+                  active = TRUE, qty_small = EXCLUDED.qty_small
+                """
+            ),
+            {"s": sid, "i": item_id, "req": not p["optional"], "opt": p["optional"], "cp": p["who"] == "CUSTOMER",
+             "ord": order, "qty": _qty_number(p["qty"]), "unit": p["unit"], "prov": p["who"], "qs": p["qty"]},
+        )
+    if removing:
+        db.execute(
+            text("DELETE FROM service_samagri WHERE service_id = CAST(:s AS uuid) AND samagri_item_id = ANY(CAST(:ids AS uuid[]))"),
+            {"s": sid, "ids": removing},
+        )
+    write_audit(
+        db, str(user["id"]), "service_samagri_imported", "service", sid,
+        reason=f"{summary['items']} items, {summary['new_items']} new, {summary['removed']} removed",
+    )
+    db.commit()
+    return result
+
+
 @router.get("/services/{service_id}/samagri")
 def service_samagri(
     service_id: str,
@@ -477,6 +732,8 @@ def update_config(body: SettingIn, user=Depends(require_permission("manage_confi
     )
     if super_only and not is_super_admin(user):
         raise HTTPException(403, "Super Admin only")
+    if body.key in ("app_versions", "app_versions_live"):
+        raise HTTPException(400, "Change app versions on the App Versions page")
     if body.key == "settlement_payout_mode" and body.value not in ("wallet", "bank"):
         raise HTTPException(400, 'Settlement payout mode must be "wallet" or "bank"')
     if body.key == "customer_wallet_enabled":
@@ -1168,8 +1425,58 @@ def list_surge_rules(user=Depends(require_any_permission("view_pricing", "manage
     return [row_dict(r) for r in rows]
 
 
+class SurgeRuleActiveIn(BaseModel):
+    active: bool
+
+
+def _surge_rule_or_404(db: Session, rule_id: str) -> dict:
+    try:
+        UUID(str(rule_id))
+    except ValueError:
+        raise HTTPException(404, "Surge rule not found")
+    row = db.execute(text("SELECT * FROM surge_rules WHERE id = CAST(:id AS uuid)"), {"id": rule_id}).mappings().first()
+    if not row:
+        raise HTTPException(404, "Surge rule not found")
+    return dict(row)
+
+
+def _surge_summary(r: dict) -> str:
+    return f"{r.get('label') or 'Surge'}: {float(r.get('percent_increase') or 0):g}% + {int(r.get('fixed_paise') or 0)} paise"
+
+
+@router.patch("/admin/surge-rules/{rule_id}")
+def set_surge_rule_active(
+    rule_id: str, body: SurgeRuleActiveIn, user=Depends(require_permission("manage_pricing")), db: Session = Depends(get_db)
+):
+    """Switch a surge rule on or off. Only active rules are added to new bookings' prices."""
+    rule = _surge_rule_or_404(db, rule_id)
+    db.execute(
+        text("UPDATE surge_rules SET active = :a, updated_at = NOW() WHERE id = CAST(:id AS uuid)"),
+        {"a": body.active, "id": rule_id},
+    )
+    write_audit(db, str(user["id"]), "surge_rule_on" if body.active else "surge_rule_off", "surge_rule", rule_id,
+                reason=_surge_summary(rule))
+    db.commit()
+    return {"ok": True, "active": body.active}
+
+
+@router.delete("/admin/surge-rules/{rule_id}")
+def delete_surge_rule(rule_id: str, user=Depends(require_permission("manage_pricing")), db: Session = Depends(get_db)):
+    """Bookings already made keep the surge they were charged (it is stored on each booking)."""
+    rule = _surge_rule_or_404(db, rule_id)
+    db.execute(text("DELETE FROM surge_rules WHERE id = CAST(:id AS uuid)"), {"id": rule_id})
+    write_audit(db, str(user["id"]), "surge_rule_deleted", "surge_rule", rule_id, reason=_surge_summary(rule))
+    db.commit()
+    return {"ok": True}
+
+
 @router.post("/admin/surge-rules")
 def create_surge_rule(body: SurgeRuleIn, user=Depends(require_permission("manage_pricing")), db: Session = Depends(get_db)):
+    if float(body.percent_increase or 0) <= 0 and int(body.fixed_paise or 0) <= 0:
+        # A 0% + ₹0 rule changes nothing; to stop a surge, switch that rule off instead.
+        raise HTTPException(400, "Enter a % or a fixed amount above zero. To stop a surge, switch its rule off.")
+    if float(body.percent_increase or 0) < 0 or int(body.fixed_paise or 0) < 0:
+        raise HTTPException(400, "Surge can't be negative")
     iid = str(uuid4())
     if body.service_id:
         db.execute(
@@ -1207,6 +1514,9 @@ def create_surge_rule(body: SurgeRuleIn, user=Depends(require_permission("manage
                 "vf": body.valid_from, "vt": body.valid_to, "pr": body.priority, "act": body.active,
             },
         )
+    write_audit(db, str(user["id"]), "surge_rule_created", "surge_rule", iid,
+                reason=_surge_summary({"label": body.label, "percent_increase": body.percent_increase, "fixed_paise": body.fixed_paise})
+                + (f" for service {body.service_id}" if body.service_id else " for all pujas"))
     db.commit()
     return {"id": iid}
 

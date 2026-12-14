@@ -48,6 +48,32 @@ def _sender_domain(from_addr: str) -> str:
     return domain or "b-seva.com"
 
 
+def _smtp_code(e: Exception) -> int | None:
+    code = getattr(e, "smtp_code", None)
+    return int(code) if isinstance(code, int) else None
+
+
+def sender_refused(e: Exception) -> bool:
+    """The server refused the From address itself, e.g. Zoho's "550 5.7.1 Sender is not allowed to relay emails"
+    when From is neither the signed-in mailbox nor one of its send-as aliases."""
+    if isinstance(e, smtplib.SMTPSenderRefused):
+        return True
+    code = _smtp_code(e)
+    if code is None or code < 500:
+        return False
+    detail = str(getattr(e, "smtp_error", b"") or b"")
+    detail = detail.lower()
+    return "relay" in detail or "sender" in detail
+
+
+def permanent_failure(e: Exception) -> bool:
+    """A refusal that will be the same on every retry (5xx reply, bad login, refused recipient)."""
+    if isinstance(e, (smtplib.SMTPAuthenticationError, smtplib.SMTPRecipientsRefused, smtplib.SMTPSenderRefused)):
+        return True
+    code = _smtp_code(e)
+    return code is not None and code >= 500
+
+
 def recipient_allowed(to_addr: str) -> bool:
     """EMAIL_ALLOWLIST (comma-separated addresses or @domains) limits who non-production
     environments may email. Unset = no restriction (current behaviour)."""
@@ -120,6 +146,8 @@ def send_email(
         )
 
     last_error: str | None = None
+    permanent = False
+    sender_fallback: str | None = None
     for attempt in range(1, MAX_ATTEMPTS + 1):
         try:
             with smtplib.SMTP(cfg.host, cfg.port, timeout=30) as smtp:
@@ -134,7 +162,7 @@ def send_email(
                 msg["Message-ID"],
                 attempt,
             )
-            return {
+            out = {
                 "ok": True,
                 "status": "sent",
                 "to": to_addr,
@@ -142,6 +170,9 @@ def send_email(
                 "from": display_from,
                 "attempt": attempt,
             }
+            if sender_fallback:
+                out["sender_fallback"] = sender_fallback
+            return out
         except Exception as e:
             last_error = f"{type(e).__name__}: {e}"
             logger.warning(
@@ -151,8 +182,32 @@ def send_email(
                 attempt,
                 last_error,
             )
+            account_from = (cfg.from_email or cfg.username or "").strip()
+            if (
+                sender_refused(e)
+                and not sender_fallback
+                and account_from
+                and display_from.strip().lower() != account_from.lower()
+            ):
+                # The configured sender (e.g. accounts@) is not a send-as address of the signed-in mailbox. Send
+                # from the mailbox's own address instead, with replies still going to the intended sender, so
+                # a sender setting the mail server does not accept cannot stop customer emails.
+                logger.warning(
+                    "EMAIL_SENDER_REFUSED_FALLBACK subject=%s refused_from=%s using=%s",
+                    subject,
+                    display_from,
+                    account_from,
+                )
+                sender_fallback = display_from
+                if not msg["Reply-To"]:
+                    msg["Reply-To"] = display_from
+                del msg["From"]
+                msg["From"] = formataddr((display_name, account_from)) if display_name else account_from
+                display_from = account_from
+                continue
             # Auth / permanent failures won't recover on retry
-            if type(e).__name__ in ("SMTPAuthenticationError", "SMTPRecipientsRefused", "SMTPSenderRefused"):
+            if permanent_failure(e):
+                permanent = True
                 break
             if attempt < MAX_ATTEMPTS:
                 time.sleep(RETRY_BACKOFF_SEC[min(attempt - 1, len(RETRY_BACKOFF_SEC) - 1)])
@@ -162,6 +217,7 @@ def send_email(
         "ok": False,
         "status": "failed",
         "error": last_error or "send_failed",
+        "permanent": permanent,
         "to": to_addr,
         "subject": subject,
         "from": display_from,

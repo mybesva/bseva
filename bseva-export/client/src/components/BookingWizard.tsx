@@ -560,6 +560,9 @@ export default function BookingWizard({
   const deathRelated = isDeathRelatedService(serviceCategories);
   // Samagri: on by default for every puja unless admin turns it off. Alankaram: admin-only.
   const showSamagri = addonPrices?.samagriAvailable !== false;
+  // Premium home pujas include the samagri kit at no extra cost where the puja offers a kit (same rule as the server).
+  const premiumIncludesSamagri = serviceMode !== "virtual" && showSamagri && samagriListPaise > 0;
+  const samagriInPremium = tier === "premium" && premiumIncludesSamagri;
   const alankaramOffered =
     !deathRelated && Boolean(addonPrices?.alankaramAvailable) && alankaramPrice > 0;
   const showAlankaramComingSoon = !deathRelated && !alankaramOffered;
@@ -586,11 +589,19 @@ export default function BookingWizard({
           <span className="text-muted-foreground">{t("booking.service")} ({tierDetails[tier].name})</span>
           <span className="font-medium tabular-nums">{formatInr(bill.basePrice)}</span>
         </div>
-        {includeSamagri && samagriAmt > 0 && (
+        {samagriInPremium ? (
           <div className="flex justify-between gap-4">
             <span className="text-muted-foreground">{t("booking.samagri")}</span>
-            <span className="font-medium tabular-nums">{formatInr(samagriAmt)}</span>
+            <span className="font-medium text-emerald-700 dark:text-emerald-400">{t("booking.samagriIncludedInPremium")}</span>
           </div>
+        ) : (
+          includeSamagri &&
+          samagriAmt > 0 && (
+            <div className="flex justify-between gap-4">
+              <span className="text-muted-foreground">{t("booking.samagri")}</span>
+              <span className="font-medium tabular-nums">{formatInr(samagriAmt)}</span>
+            </div>
+          )
         )}
         {includeAlankaram && alankaramAmt > 0 && (
           <div className="flex justify-between gap-4">
@@ -673,7 +684,21 @@ export default function BookingWizard({
                 {t("web.booking.addonsDescription")}
               </p>
             </div>
-            {showSamagri && (
+            {samagriInPremium && (
+              <div className="flex items-start gap-3 rounded-lg p-3.5 border-[3px] border-primary bg-primary/10 shadow-sm">
+                <Checkbox checked disabled className="mt-0.5" aria-label={t("booking.samagri")} />
+                <div className="flex-1 min-w-0 flex justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="font-medium text-foreground">{t("booking.samagri")}</p>
+                    <p className="text-xs text-muted-foreground mt-0.5">{t("booking.samagriIncludedInPremiumNote")}</p>
+                  </div>
+                  <p className="text-sm font-semibold text-emerald-700 dark:text-emerald-400 shrink-0 text-right">
+                    {t("booking.samagriIncludedInPremium")}
+                  </p>
+                </div>
+              </div>
+            )}
+            {showSamagri && !samagriInPremium && (
             <label
               className={cn(
                 "flex items-start gap-3 rounded-lg p-3.5 cursor-pointer transition-colors",
@@ -829,7 +854,7 @@ export default function BookingWizard({
     },
     premium: {
       name: t("booking.premium"),
-      description: t("booking.premiumDesc"),
+      description: premiumIncludesSamagri ? t("booking.premiumDescWithSamagri") : t("booking.premiumDesc"),
       features: [t("booking.feat.fullRites"), t("booking.feat.deluxeKit"), t("booking.feat.durationLong"), t("booking.feat.video"), t("booking.feat.prasadPacked")],
     },
   };
@@ -912,12 +937,12 @@ export default function BookingWizard({
         tier,
         basePrices,
         settings,
-        includeSamagri,
+        includeSamagri: includeSamagri && !samagriInPremium,
         includeAlankaram,
         includeFood,
         addonPrices,
       }),
-    [quote, basePrices, tier, settings, includeSamagri, includeAlankaram, includeFood, addonPrices],
+    [quote, basePrices, tier, settings, includeSamagri, samagriInPremium, includeAlankaram, includeFood, addonPrices],
   );
 
   function selectedBookingStart(): Date | null {

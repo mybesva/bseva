@@ -2,6 +2,7 @@ import { Stack } from "expo-router";
 import * as Notifications from "expo-notifications";
 import { StatusBar } from "expo-status-bar";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
+import { AppUpdatePrompt } from "@/components/AppUpdatePrompt";
 import { BrandSplash } from "@/components/BrandSplash";
 import { AppProviders } from "@/providers/AppProviders";
 import { SessionEffects } from "@/providers/SessionEffects";
@@ -23,6 +24,7 @@ function ThemedStack() {
     <>
       <StatusBar style={theme === "dark" ? "light" : "light"} />
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background } }} />
+      <AppUpdatePrompt />
     </>
   );
 }

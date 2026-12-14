@@ -1070,6 +1070,76 @@ def check_payout_otp_bound_to_bank_details_and_override_blocked():
     expect(ov.status_code == 400 and "in progress" in ov.text, f"override allowed during payout {ov.text}")
 
 
+def _record_offline(settlement_id: str, **body):
+    _reset_otp_limits()
+    sql("UPDATE security_challenges SET consumed_at = NOW() WHERE consumed_at IS NULL")
+    ref = body.get("payment_reference")
+    ch = call("POST", "/admin/security/challenge", SUPER,
+              {"action": "settlement_override", "settlement_id": settlement_id, "payment_reference": ref})
+    if ch.status_code != 200:
+        return ch
+    return call("POST", f"/settlements/{settlement_id}/override", SUPER,
+                {"mark_settled": True, "challenge_id": ch.json()["challenge_id"], "otp": OTP, "mpin": MPIN, **body})
+
+
+def check_offline_payment_needs_utr_credits_no_wallet_and_notifies():
+    enable_cashfree()
+    _payout_ready("bank")
+    s = _completed_settlement(70_00)
+    sid = str(s["id"])
+    before = wallet(PUJARI)
+    pv = call("GET", f"/settlements/{sid}/offline-preview", SUPER).json()
+    expect(pv["mode"] == "bank" and pv["net_paise"] == 70_00 and pv["verified"], f"preview {pv}")
+    base = {"reason": "Paid by NEFT from HDFC", "payment_method": "neft"}
+    # The reference is required and must look like one; the method is required.
+    for bad, why in (({**base}, "payment reference"), ({**base, "payment_reference": "12"}, "6–40"),
+                     ({"reason": "x paid", "payment_reference": "HDFCN52026121412345"}, "Choose how")):
+        r = _record_offline(sid, **bad)
+        expect(r.status_code == 400 and why in r.text, f"bad offline input accepted: {bad} {r.status_code} {r.text[:200]}")
+    future = _record_offline(sid, **base, payment_reference="HDFCN52026121412345", paid_on="2999-01-01")
+    expect(future.status_code == 400 and "future" in future.text, f"future date {future.text[:200]}")
+    ok = _record_offline(sid, **base, payment_reference="hdfc n5 2026121412345")
+    expect(ok.status_code == 200 and ok.json()["payment_reference"] == "HDFCN52026121412345", f"record {ok.status_code} {ok.text[:300]}")
+    row = one("SELECT * FROM settlements WHERE id = :id", id=sid)
+    expect(row["status"] == "settled" and row["payment_method"] == "neft" and row["paid_offline_paise"] == 70_00
+           and row["override_reason"] == "Paid by NEFT from HDFC", f"settlement row {dict(row)}")
+    expect(wallet(PUJARI) == before, "offline payment credited the wallet too")
+    expect(one("SELECT settlement_status FROM bookings WHERE id = :id", id=str(s["booking_id"]))["settlement_status"] == "settled",
+           "booking not settled")
+    note = one("SELECT title, body, category FROM notifications WHERE user_id = (SELECT id FROM users WHERE email = :e) "
+               "ORDER BY created_at DESC LIMIT 1", e=PUJARI)
+    expect(note["category"] == "payment" and "HDFCN52026121412345" in note["body"] and "NEFT" in note["body"], f"notification {dict(note)}")
+    # Recording again, or reusing the same UTR for another settlement, is refused.
+    again = _record_offline(sid, **base, payment_reference="HDFCN52026121412345")
+    expect(again.status_code == 400, f"settled twice {again.status_code}")
+    s2 = _completed_settlement(50_00)
+    dup = _record_offline(str(s2["id"]), **base, payment_reference="HDFCN52026121412345")
+    expect(dup.status_code == 409 and "already recorded" in dup.text, f"duplicate UTR {dup.status_code} {dup.text[:200]}")
+    expect(one("SELECT status FROM settlements WHERE id = :id", id=str(s2["id"]))["status"] == "pending", "dup settled")
+
+
+def check_offline_payment_keeps_back_penalty_owed():
+    enable_cashfree()
+    _payout_ready("bank")
+    s = _completed_settlement(100_00)
+    set_wallet(PUJARI, -30_00)
+    pv = call("GET", f"/settlements/{s['id']}/offline-preview", SUPER).json()
+    expect(pv["penalty_recovered_paise"] == 30_00 and pv["net_paise"] == 70_00, f"penalty preview {pv}")
+    ok = _record_offline(str(s["id"]), reason="UPI to pandit", payment_method="upi", payment_reference="UPI534512349876")
+    expect(ok.status_code == 200 and ok.json()["net_paise"] == 70_00, f"record {ok.text[:300]}")
+    expect(wallet(PUJARI) == 0, f"penalty not cleared: wallet {wallet(PUJARI)}")
+
+
+def check_wallet_mode_override_still_credits_wallet():
+    enable_cashfree()
+    _payout_ready("wallet")
+    s = _completed_settlement(40_00)
+    before = wallet(PUJARI)
+    ok = _record_offline(str(s["id"]), reason="early payout")
+    expect(ok.status_code == 200 and wallet(PUJARI) == before + 40_00, f"wallet override {ok.status_code} {ok.text[:200]}")
+    _payout_ready("bank")
+
+
 def check_payout_reuses_cashfree_beneficiary_for_same_bank_account():
     enable_cashfree()
     _payout_ready("bank")
@@ -1273,6 +1343,29 @@ def check_wallet_booking_records_follow_ups_done():
     expect(set(eff) == {"preparation", "offers", "notifications", "confirmation_email", "invoice"}, f"planned {eff}")
     expect(all(st == "done" and n == 1 for st, n in eff.values()), f"wallet follow-ups {eff}")
     expect(count("SELECT COUNT(*) FROM invoices WHERE booking_id = CAST(:id AS uuid) AND invoice_type = 'customer'", id=out["id"]) == 1, "invoice")
+
+
+def check_refused_confirmation_email_fails_once_not_eight_times():
+    """A mail-server refusal that retrying cannot fix marks the task failed at once, with one ops notice."""
+    import app.email_service as email_mod
+
+    svc = prepare_catalogue()
+    set_wallet(CUSTOMER, 5_000_000)
+    real = email_mod.send_booking_preparation_email
+    email_mod.send_booking_preparation_email = lambda **kw: {
+        "ok": False, "status": "failed", "permanent": True,
+        "error": "SMTPDataError: (550, b'5.7.1 Sender is not allowed to relay emails')",
+    }
+    try:
+        out = call("POST", "/bookings", CUSTOMER, booking_body(svc)).json()
+    finally:
+        email_mod.send_booking_preparation_email = real
+    eff = _effects(out["id"])
+    expect(eff["confirmation_email"] == ("failed", 1), f"confirmation_email {eff}")
+    expect(eff["invoice"][0] == "done", f"invoice blocked by the email failure {eff}")
+    number = bk(out["id"])["booking_number"]
+    notices = sql("SELECT body FROM notifications WHERE title = 'Booking follow-up failed' AND body LIKE :n || '%'", n=number).scalars().all()
+    expect(len(set(notices)) == 1 and "failed 1 time (" in notices[0], f"notices {notices}")
 
 
 def check_failed_offers_are_retried_without_duplicates():

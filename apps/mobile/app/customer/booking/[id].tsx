@@ -461,7 +461,11 @@ export default function BookingDetail() {
             ) : b.admin_assignment_required ? (
               <AppText variant="small" color={colors.mutedForeground}>{t("booking.confirmedAssign")}</AppText>
             ) : null}
-            <PrimaryButton title={t("web.booking.connectAdmin")} variant="outline" onPress={() => router.push("/customer/support")} />
+            <PrimaryButton
+              title={t("web.booking.connectAdmin")}
+              variant="outline"
+              onPress={() => router.push(`/customer/support/new?booking=${encodeURIComponent(String(b.id))}` as never)}
+            />
           </Card>
         ) : null}
 
@@ -598,7 +602,7 @@ export default function BookingDetail() {
           />
         ) : null}
 
-        {!pujari ? <BookingContactSupport bookingNumber={String(b.booking_number || b.id)} /> : null}
+        <BookingContactSupport bookingNumber={String(b.booking_number || b.id)} bookingId={String(b.id)} />
 
         {!pujari ? (
           <RescheduleSection

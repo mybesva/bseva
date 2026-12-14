@@ -87,6 +87,84 @@ export type PaymentsConfig = {
 /** Wallet summary; `customer_wallet_enabled` is false when customers can no longer pay from or top up the wallet. */
 export type WalletSummary = Wallet & { customer_wallet_enabled?: boolean; self_topup_enabled?: boolean };
 
+/** Support chat (tickets drawn as chats). Unknown kinds/types must be drawn as plain text, never crash. */
+export type SupportChatAuthorKind = "reporter" | "agent" | "bot" | "system" | (string & {});
+
+export type SupportChatAttachment = { name: string; type: string; size?: number | null; url: string };
+
+export type SupportChatEvent = {
+  id: string;
+  event_type: string;
+  body?: string | null;
+  created_at?: string | null;
+  author?: { kind: SupportChatAuthorKind; name?: string | null } | null;
+  message_kind?: "text" | "attachment" | "card" | "quick_replies" | (string & {}) | null;
+  attachment?: SupportChatAttachment | null;
+  card?: { title: string; subtitle?: string | null; link?: string | null } | null;
+  quick_replies?: string[] | null;
+  [key: string]: unknown;
+};
+
+export type SupportChatSettlement = {
+  status?: string | null;
+  settlement_amount_paise?: number | null;
+  samagri_kit_paise?: number | null;
+  payment_method?: string | null;
+  payment_reference?: string | null;
+  paid_offline_on?: string | null;
+  settled_at?: string | null;
+  due_date?: string | null;
+};
+
+export type SupportChatBooking = {
+  id: string;
+  booking_number?: string | null;
+  service_name?: string | null;
+  booking_date?: string | null;
+  start_time?: string | null;
+  location_label?: string | null;
+  status?: string | null;
+  settlement?: SupportChatSettlement | null;
+};
+
+export type SupportChatSummary = {
+  id: string;
+  ticket_number?: string | null;
+  subject?: string | null;
+  status?: string | null;
+  status_label?: string | null;
+  category?: string | null;
+  category_label?: string | null;
+  unread_count?: number | null;
+  last_message?: { body?: string | null; author_kind?: SupportChatAuthorKind | null; created_at?: string | null } | null;
+  last_activity_at?: string | null;
+  created_at?: string | null;
+  booking_number?: string | null;
+  service_name?: string | null;
+  can_reply?: boolean | null;
+  reopen_until?: string | null;
+  rating?: number | null;
+  [key: string]: unknown;
+};
+
+export type SupportChat = SupportChatSummary & {
+  events?: SupportChatEvent[];
+  booking?: SupportChatBooking | null;
+  team_last_read_at?: string | null;
+  reporter_last_read_at?: string | null;
+  rating?: number | null;
+  feedback?: string | null;
+};
+
+export type SupportChatList = {
+  items: SupportChatSummary[];
+  total?: number;
+  page?: number;
+  pages?: number;
+  counts?: Record<string, number>;
+  inbox?: Record<string, number> | null;
+};
+
 export class ApiError extends Error {
   status: number;
   code?: string;
@@ -1248,6 +1326,70 @@ export function createApiClient(opts: ApiClientOptions) {
 
     reopenSupportTicket(id: string) {
       return api(`/support/tickets/${encodeURIComponent(id)}/reopen`, { method: "POST", body: JSON.stringify({}) });
+    },
+
+    /** Chat list with counts (the plain `listSupportTickets` keeps returning only the items). */
+    listSupportChats(params?: Record<string, string | number | boolean | undefined>) {
+      return api<SupportChatList>(
+        `/support/tickets${toQuery({ sort: "last_activity_at", dir: "desc", page_size: 50, ...(params || {}) })}`
+      ).then((d) => ({ ...d, items: asArray<SupportChatSummary>(d) }));
+    },
+
+    getSupportChat(id: string) {
+      return api<SupportChat>(`/support/tickets/${encodeURIComponent(id)}`);
+    },
+
+    /** A customer/pujari starts a chat: topic + first message (10–5000 chars). The server makes the subject. */
+    startSupportChat(body: { category: string; description: string; related_booking_id?: string | null }) {
+      return api<{ id: string; ticket_number?: string; status?: string }>("/support/tickets", {
+        method: "POST",
+        body: JSON.stringify({ ...body, related_booking_id: body.related_booking_id || undefined }),
+      });
+    },
+
+    sendSupportMessage(id: string, body: string, kind?: "reply" | "internal_note" | "call_note") {
+      return api<{ ok: boolean; id: string }>(`/support/tickets/${encodeURIComponent(id)}/messages`, {
+        method: "POST",
+        body: JSON.stringify(kind ? { body, kind } : { body }),
+      });
+    },
+
+    /** Photo (jpg, png, webp) or PDF, up to 8 MB. `internal` is for admins only. */
+    uploadSupportAttachment(id: string, file: UploadFile, opts?: { caption?: string; internal?: boolean }) {
+      const form = new FormData();
+      form.append("file", { uri: file.uri, name: file.name, type: file.type } as unknown as Blob);
+      if (opts?.caption) form.append("caption", opts.caption);
+      if (opts?.internal) form.append("internal", "true");
+      return upload<{ ok: boolean; id: string }>(`/support/tickets/${encodeURIComponent(id)}/attachments`, form);
+    },
+
+    /** Absolute URL of a chat attachment (`attachment.url` is relative to the API base). Fetch it with the auth header. */
+    supportAttachmentUrl(url: string) {
+      const rel = url.replace(/^\/api\/v1(?=\/)/, "");
+      return joinUrl(opts.getBaseUrl(), `/api/v1${rel.startsWith("/") ? rel : `/${rel}`}`);
+    },
+
+    /** Download a chat attachment with auth (web / blob consumers). */
+    fetchSupportAttachment(url: string) {
+      const rel = url.replace(/^\/api\/v1(?=\/)/, "");
+      return apiBlob(rel.startsWith("/") ? rel : `/${rel}`);
+    },
+
+    markSupportTicketRead(id: string) {
+      return api<{ ok?: boolean }>(`/support/tickets/${encodeURIComponent(id)}/read`, {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+    },
+
+    supportTicketFeedback(
+      id: string,
+      body: { rating?: number; resolved?: "yes" | "no" | "partially"; feedback?: string }
+    ) {
+      return api<{ ok: boolean }>(`/support/tickets/${encodeURIComponent(id)}/feedback`, {
+        method: "POST",
+        body: JSON.stringify(body),
+      });
     },
 
     serviceSamagri(serviceId: string) {

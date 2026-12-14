@@ -27,6 +27,7 @@ import { Badge } from "@/components/ui/badge";
 import { adminServiceActivationError, buildAdminServicePayload, uniqueServiceSlug, type AdminServiceForm } from "@bseva/config";
 import { copyTextSafely } from "@/lib/browserActions";
 import { SamagriItemPicker } from "@/components/admin/SamagriItemPicker";
+import { ServiceSamagriEditor } from "@/components/admin/ServiceSamagriEditor";
 import { LeadHoursControl } from "@/components/admin/LeadHoursControl";
 import { api, rupees, apiBase, getToken } from "@/lib/api";
 import { useAuth } from "@/_core/hooks/useAuth";
@@ -185,6 +186,11 @@ export default function ServicesAdmin() {
   const [imageUploading, setImageUploading] = useState(false);
   const [imagePreviewKey, setImagePreviewKey] = useState(0);
   const [linkOptional, setLinkOptional] = useState(false);
+  // Which tab of the service dialog is open; the Samagri tab gets a wider dialog for its two tables.
+  const [serviceTab, setServiceTab] = useState("basic");
+  useEffect(() => {
+    if (open) setServiceTab(canServices ? "basic" : "samagri");
+  }, [open, canServices]);
 
   const [categoriesOpen, setCategoriesOpen] = useState(false);
   const [categoryEditId, setCategoryEditId] = useState<string | null>(null);
@@ -652,7 +658,9 @@ export default function ServicesAdmin() {
       </Dialog>
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="sm:max-w-3xl max-h-[90vh] overflow-y-auto">
+        <DialogContent
+          className={`${serviceTab === "samagri" ? "sm:max-w-6xl" : "sm:max-w-3xl"} max-h-[90vh] overflow-y-auto`}
+        >
           <DialogHeader className="sticky -top-6 z-20 -mx-6 -mt-6 bg-background px-6 pt-6 pb-3 border-b border-border/70">
             <p className="text-sm font-semibold text-primary">
               {!editId ? "Add puja service" : canServices ? "Edit Puja Service" : "Puja Samagri"}
@@ -662,7 +670,11 @@ export default function ServicesAdmin() {
             </DialogTitle>
           </DialogHeader>
           <form id="add-service-form" onSubmit={handleSave} className="space-y-4">
-            <Tabs defaultValue={canServices ? "basic" : "samagri"} className="w-full">
+            <Tabs
+              defaultValue={canServices ? "basic" : "samagri"}
+              onValueChange={setServiceTab}
+              className="w-full"
+            >
               <TabsList className="flex flex-wrap h-auto gap-1 justify-start">
                 {canServices && (
                   <>
@@ -1733,196 +1745,21 @@ export default function ServicesAdmin() {
               )}
             </div>
             {editId ? (
-              <div className="space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <Label>Samagri Items for This Puja</Label>
-                  <Select
-                    value={form.samagri_review_status}
-                    onValueChange={(v) =>
-                      setForm({
-                        ...form,
-                        samagri_review_status: v as "UNVERIFIED" | "VERIFIED" | "NEEDS_REVIEW",
-                      })
-                    }
-                  >
-                    <SelectTrigger className="w-[13rem]">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="VERIFIED">Ready for Customers</SelectItem>
-                      <SelectItem value="UNVERIFIED">Not Ready</SelectItem>
-                      <SelectItem value="NEEDS_REVIEW">Needs Review</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  Customers see this list on their booking receipt only when it is Ready for customers.
-                </p>
-                {[
-                  { title: "Included in Kit", items: linked.filter(isKitItem) },
-                  { title: "Customer Arranges", items: linked.filter((it) => !isKitItem(it)) },
-                ].map((group) => (
-                  <div key={group.title} className="space-y-1">
-                    <p className="text-sm font-bold text-foreground">
-                      {group.title} ({group.items.length})
-                    </p>
-                    <ul className="text-sm space-y-1 max-h-36 overflow-y-auto">
-                      {group.items.map((it) => (
-                        <li key={it.samagri_item_id || it.id} className="flex items-start justify-between gap-2">
-                          <span>
-                            {it.name}
-                            {it.qty_small || it.quantity != null
-                              ? ` — ${qtyWithUnit(it.qty_small || it.quantity, it.unit)}`
-                              : ""}
-                            {it.optional ? " (optional)" : ""}
-                          </span>
-                          {canSamagri && it.samagri_item_id ? (
-                            <span className="flex shrink-0 items-center gap-3">
-                              <button
-                                type="button"
-                                className="text-xs font-medium text-primary hover:underline"
-                                onClick={() => editLinkedItem(it)}
-                              >
-                                Edit
-                              </button>
-                              <button
-                                type="button"
-                                className="text-xs font-medium text-destructive hover:underline"
-                                onClick={async () => {
-                                  if (!editId) return;
-                                  if (!confirm(`Remove "${it.name}" from this puja's Samagri list?`)) return;
-                                  try {
-                                    await api(`/admin/services/${editId}/samagri/${it.samagri_item_id}`, { method: "DELETE" });
-                                    toast.success("Item removed");
-                                    if (String(linkItemId) === String(it.samagri_item_id)) resetLinkForm();
-                                    await loadLinked(editId);
-                                  } catch (e: any) {
-                                    toast.error(e.message || "Remove failed");
-                                  }
-                                }}
-                              >
-                                Remove
-                              </button>
-                            </span>
-                          ) : null}
-                        </li>
-                      ))}
-                      {group.items.length === 0 && <li className="text-muted-foreground">None yet</li>}
-                    </ul>
-                  </div>
-                ))}
-                {canSamagri && (
-                <div className="space-y-3 rounded-lg border p-3">
-                  <div className="space-y-1">
-                    <Label>Item</Label>
-                    <SamagriItemPicker
-                      items={samagriItems}
-                      addedIds={linked.map((it) => String(it.samagri_item_id))}
-                      value={linkItemId}
-                      onOpen={loadSamagriItems}
-                      onChange={(id) => {
-                        const existing = linked.find((it) => String(it.samagri_item_id) === id);
-                        if (existing) {
-                          editLinkedItem(existing);
-                          return;
-                        }
-                        setLinkItemId(id);
-                        setLinkUnit(String(samagriItems.find((it) => it.id === id)?.unit || ""));
-                      }}
-                    />
-                    <p className="text-xs text-muted-foreground">
-                      Can't find it here? Add it first in the{" "}
-                      <a href={adminPath("/samagri")} target="_blank" rel="noreferrer" className="text-primary underline">
-                        Samagri tab
-                      </a>
-                      , then come back and pick it.
-                    </p>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <div className="space-y-1">
-                      <Label htmlFor="link-qty">Quantity</Label>
-                      <Input
-                        id="link-qty"
-                        inputMode="decimal"
-                        placeholder="e.g. 2"
-                        value={linkQty}
-                        onChange={(e) => setLinkQty(e.target.value)}
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <Label htmlFor="link-unit">Unit</Label>
-                      <Input
-                        id="link-unit"
-                        placeholder="e.g. pcs"
-                        value={linkUnit}
-                        onChange={(e) => setLinkUnit(e.target.value)}
-                      />
-                    </div>
-                  </div>
-                  <div className="space-y-1">
-                    <Label>Who provides this?</Label>
-                    <div className="grid grid-cols-2 gap-2">
-                      {[
-                        { label: "Included in Kit", kit: true },
-                        { label: "Customer Arranges", kit: false },
-                      ].map((option) => (
-                        <Button
-                          key={option.label}
-                          type="button"
-                          variant={isKitItem({ provided_by: linkProvidedBy }) === option.kit ? "default" : "outline"}
-                          onClick={() => {
-                            if (option.kit && !isKitItem({ provided_by: linkProvidedBy })) setLinkProvidedBy("BSEVA");
-                            if (!option.kit) setLinkProvidedBy("CUSTOMER");
-                          }}
-                        >
-                          {option.label}
-                        </Button>
-                      ))}
-                    </div>
-                    <p className="text-xs text-muted-foreground">
-                      If the customer doesn't buy the kit, kit items move to their "arrange" list.
-                    </p>
-                  </div>
-                  <label className="flex items-center gap-2 text-sm">
-                    <Checkbox checked={linkOptional} onCheckedChange={(v) => setLinkOptional(!!v)} />
-                    Optional item
-                  </label>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    disabled={!linkItemId}
-                    onClick={async () => {
-                      if (!editId || !linkItemId) return;
-                      const parsedQty = parseFloat(linkQty);
-                      try {
-                        await api(`/admin/services/${editId}/samagri`, {
-                          method: "POST",
-                          body: JSON.stringify({
-                            samagri_item_id: linkItemId,
-                            required: !linkOptional,
-                            optional: linkOptional,
-                            customer_provided: linkProvidedBy === "CUSTOMER",
-                            sort_order: linked.length,
-                            quantity: Number.isFinite(parsedQty) ? parsedQty : null,
-                            unit: linkUnit || null,
-                            category: linkCategory,
-                            provided_by: linkProvidedBy,
-                            qty_small: linkQty || null,
-                          }),
-                        });
-                        toast.success("Item saved");
-                        resetLinkForm();
-                        await loadLinked(editId);
-                      } catch (e: any) {
-                        toast.error(e.message);
-                      }
-                    }}
-                  >
-                    {linked.some((it) => String(it.samagri_item_id) === linkItemId) ? "Update Item" : "Add Item"}
-                  </Button>
-                </div>
-                )}
-              </div>
+              <ServiceSamagriEditor
+                serviceId={editId}
+                serviceName={form.name.trim() || "Puja"}
+                linked={linked}
+                reload={() => loadLinked(editId)}
+                samagriItems={samagriItems}
+                loadSamagriItems={loadSamagriItems}
+                canEdit={canSamagri}
+                status={form.samagri_review_status}
+                onStatusChange={(st) => {
+                  // Saved right away, so the list behind the dialog must show it too.
+                  setForm((f) => ({ ...f, samagri_review_status: st }));
+                  setRows((all) => all.map((r) => (r.id === editId ? { ...r, samagri_review_status: st } : r)));
+                }}
+              />
             ) : (
               <p className="text-sm text-muted-foreground">Save the service first to manage samagri items.</p>
             )}

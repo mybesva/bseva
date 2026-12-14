@@ -1,16 +1,14 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useQuery } from "@tanstack/react-query";
 import type { ComponentProps } from "react";
+import { useRouter } from "expo-router";
 import { Alert, Linking, Pressable, View } from "react-native";
-import { AppText, Card } from "@/components/ui";
+import { dialDigits, supportBasePath } from "@/components/support/supportChat";
+import { AppText, Card, PrimaryButton } from "@/components/ui";
+import { useAuth } from "@/providers/AuthProvider";
+import { useI18n } from "@/providers/I18nProvider";
 import { apiClient } from "@/services/api";
 import { useAppTheme } from "@/theme/ThemeContext";
-
-/** Digits with country code. A 10-digit number is treated as Indian. */
-function dialDigits(raw: unknown): string {
-  const digits = String(raw || "").replace(/\D/g, "");
-  return digits.length === 10 ? `91${digits}` : digits;
-}
 
 async function open(url: string, label: string) {
   try {
@@ -20,8 +18,13 @@ async function open(url: string, label: string) {
   }
 }
 
-export function BookingContactSupport({ bookingNumber }: { bookingNumber: string }) {
+/** "Need help with this booking?": a support chat about this booking, plus WhatsApp / Call / Email. */
+export function BookingContactSupport({ bookingNumber, bookingId }: { bookingNumber: string; bookingId?: string }) {
   const { colors } = useAppTheme();
+  const { t } = useI18n();
+  const router = useRouter();
+  const { user } = useAuth();
+  const newChatHref = `${supportBasePath(user?.role)}/new${bookingId ? `?booking=${encodeURIComponent(bookingId)}` : ""}`;
   const config = useQuery({ queryKey: ["public-config"], queryFn: () => apiClient.publicConfig() });
   const data = config.data || {};
   const whatsapp = dialDigits(data.bseva_whatsapp_number);
@@ -45,34 +48,36 @@ export function BookingContactSupport({ bookingNumber }: { bookingNumber: string
         ]
       : []),
   ];
-  if (!actions.length) return null;
   return (
     <Card>
       <View style={{ gap: 10 }}>
         <AppText variant="h3">Need help with this booking?</AppText>
-        <View style={{ flexDirection: "row", gap: 8 }}>
-          {actions.map((action) => (
-            <Pressable
-              key={action.label}
-              accessibilityRole="button"
-              accessibilityLabel={action.label}
-              onPress={() => void open(action.url, action.label)}
-              style={{
-                flex: 1,
-                minHeight: 64,
-                alignItems: "center",
-                justifyContent: "center",
-                gap: 4,
-                borderWidth: 1,
-                borderColor: colors.border,
-                borderRadius: 12,
-              }}
-            >
-              <Ionicons name={action.icon} size={22} color={action.color} />
-              <AppText variant="small">{action.label}</AppText>
-            </Pressable>
-          ))}
-        </View>
+        <PrimaryButton icon="chatbubbles-outline" title={t("chat.newChat")} onPress={() => router.push(newChatHref as never)} />
+        {actions.length ? (
+          <View style={{ flexDirection: "row", gap: 8 }}>
+            {actions.map((action) => (
+              <Pressable
+                key={action.label}
+                accessibilityRole="button"
+                accessibilityLabel={action.label}
+                onPress={() => void open(action.url, action.label)}
+                style={{
+                  flex: 1,
+                  minHeight: 64,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 4,
+                  borderWidth: 1,
+                  borderColor: colors.border,
+                  borderRadius: 12,
+                }}
+              >
+                <Ionicons name={action.icon} size={22} color={action.color} />
+                <AppText variant="small">{action.label}</AppText>
+              </Pressable>
+            ))}
+          </View>
+        ) : null}
       </View>
     </Card>
   );
