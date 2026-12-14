@@ -30,6 +30,7 @@ import { notifyBadgesChanged } from "@/components/NotificationBell";
 import { useAdminCan } from "@/hooks/useAdminPermissions";
 import PayoutDetailsVerification from "@/components/admin/PayoutDetailsVerification";
 import { ReferralsPanel, type ReferralDetails } from "@/components/admin/Referrals";
+import PujariPhoto from "@/components/admin/PujariPhoto";
 
 const DOC_LABELS: Record<string, string> = {
   identity: "Aadhaar (Required)",
@@ -355,6 +356,17 @@ export default function PujariDetailPage({ headView = false }: { headView?: bool
   return (
     <Frame>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-start gap-4">
+        {id ? (
+          <div className="pt-6">
+            <PujariPhoto
+              pujariId={id}
+              base={apiBase}
+              name={String(profile.full_name || profile.name || "Pujari")}
+              hasPhoto={Boolean(profile.profile_photo_path)}
+            />
+          </div>
+        ) : null}
         <div className="space-y-1">
           <Link href={listPath} className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
             <ArrowLeft size="0.875rem" />
@@ -395,6 +407,7 @@ export default function PujariDetailPage({ headView = false }: { headView?: bool
                 .join(", ")}
             </div>
           ) : null}
+        </div>
         </div>
         <div className="flex flex-wrap gap-2">
           {!canEdit ? null : !editing ? (
