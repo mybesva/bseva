@@ -4,6 +4,7 @@ import { ArrowLeft, MessageCircle, Paperclip, Phone, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import ChatThread from "@/components/support/ChatThread";
 import ChatComposer from "@/components/support/ChatComposer";
 import { WhatsAppIcon } from "@/components/MarketingLayout";
@@ -22,6 +23,9 @@ const STATUS_TONE: Record<string, string> = {
   resolved: "bg-emerald-100 text-emerald-800",
   closed: "bg-gray-100 text-gray-700",
 };
+
+/** Select items cannot use an empty value, so "not about a booking" gets its own. */
+const NO_BOOKING = "__none__";
 
 function rupees(p?: number | null) {
   return `₹${Math.round(Number(p || 0) / 100).toLocaleString("en-IN")}`;
@@ -180,7 +184,7 @@ export default function ReporterSupportChat({
     <aside className={`w-full shrink-0 flex-col rounded-2xl border border-[#F1E3C8] bg-white dark:border-white/10 dark:bg-transparent lg:flex lg:w-[340px] ${chatId || creating ? "hidden" : "flex"}`}>
       <div className="space-y-2 border-b border-[#f3efe6] p-3 dark:border-white/10">
         <Button className="w-full gap-2" onClick={() => setLocation(`${basePath}/new`)} data-testid="chat-new">
-          <MessageCircle size={16} /> {label("chat.newChat", "Start a new chat")}
+          <MessageCircle size={16} /> {label("chat.newChat", "Raise a ticket")}
         </Button>
         <div className="grid grid-cols-2 gap-2">
           <a href={telHref(phone)} className="inline-flex items-center justify-center gap-1.5 rounded-md border px-3 py-2 text-sm font-medium">
@@ -223,11 +227,11 @@ export default function ReporterSupportChat({
   );
 
   const newPane = (
-    <section className="flex min-w-0 flex-1 flex-col rounded-2xl border border-[#F1E3C8] bg-white p-5 dark:border-white/10 dark:bg-transparent" data-testid="chat-new-form">
+    <section className="flex min-w-0 flex-1 flex-col overflow-y-auto rounded-2xl border border-[#F1E3C8] bg-white p-5 dark:border-white/10 dark:bg-transparent [&>*]:shrink-0" data-testid="chat-new-form">
       <button type="button" className="mb-3 inline-flex items-center gap-1 self-start text-sm text-muted-foreground" onClick={() => open(null)}>
         <ArrowLeft size={14} /> {label("chat.yourChats", "Your chats")}
       </button>
-      <h2 className="text-lg font-extrabold">{label("chat.newChat", "Start a new chat")}</h2>
+      <h2 className="text-lg font-extrabold">{label("chat.newChat", "Raise a ticket")}</h2>
       <p className="mb-4 text-sm text-muted-foreground">{label("chat.replyTime", "")}</p>
       <p className="mb-2 text-sm font-semibold">{label("chat.topicQuestion", "What do you need help with?")}</p>
       <div className="mb-4 flex flex-wrap gap-2">
@@ -241,19 +245,19 @@ export default function ReporterSupportChat({
       {bookingOptions.length ? (
         <>
           <p className="mb-2 text-sm font-semibold">{label("chat.bookingQuestion", "Which booking? (optional)")}</p>
-          <div className="mb-4 grid gap-2 sm:grid-cols-2">
-            <button type="button" onClick={() => setBookingId("")}
-              className={`rounded-xl border px-3 py-2 text-left text-sm ${!bookingId ? "border-[#F97316] bg-[#FFF7ED]" : ""}`}>
-              {label("chat.noBooking", "Not about a booking")}
-            </button>
-            {bookingOptions.map((b) => (
-              <button key={b.id} type="button" onClick={() => setBookingId(String(b.id))} data-testid="chat-booking-option"
-                className={`rounded-xl border px-3 py-2 text-left text-sm ${bookingId === String(b.id) ? "border-[#F97316] bg-[#FFF7ED]" : ""}`}>
-                <b className="block truncate">{b.service_name || b.service?.name || "Puja"}</b>
-                <span className="text-xs text-muted-foreground">{b.booking_number} · {formatDisplayDate(b.booking_date)}</span>
-              </button>
-            ))}
-          </div>
+          <Select value={bookingId || NO_BOOKING} onValueChange={(v) => setBookingId(v === NO_BOOKING ? "" : v)}>
+            <SelectTrigger className="mb-4 h-auto min-h-10 w-full sm:max-w-md *:data-[slot=select-value]:min-w-0" data-testid="chat-booking-select">
+              <SelectValue placeholder={label("chat.noBooking", "Not about a booking")} />
+            </SelectTrigger>
+            <SelectContent className="max-h-72">
+              <SelectItem value={NO_BOOKING}>{label("chat.noBooking", "Not about a booking")}</SelectItem>
+              {bookingOptions.map((b) => (
+                <SelectItem key={b.id} value={String(b.id)} data-testid="chat-booking-option">
+                  <span className="truncate">{b.service_name || b.service?.name || "Puja"} · {b.booking_number} · {formatDisplayDate(b.booking_date)}</span>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </>
       ) : null}
       <p className="mb-2 text-sm font-semibold">{label("chat.messageLabel", "Your message")}</p>
@@ -346,8 +350,8 @@ export default function ReporterSupportChat({
           </div>
           {chat.can_reply === false ? (
             <div className="border-t border-[#F1E3C8] px-5 py-3 text-sm text-muted-foreground dark:border-white/10" data-testid="chat-closed-note">
-              {label("chat.closedNote", "This chat is closed. Start a new chat if you still need help.")}{" "}
-              <button type="button" className="font-semibold text-[#F97316]" onClick={() => setLocation(`${basePath}/new`)}>{label("chat.newChat", "Start a new chat")}</button>
+              {label("chat.closedNote", "This ticket is closed. Raise a new ticket if you still need help.")}{" "}
+              <button type="button" className="font-semibold text-[#F97316]" onClick={() => setLocation(`${basePath}/new`)}>{label("chat.newChat", "Raise a ticket")}</button>
             </div>
           ) : (
             <>

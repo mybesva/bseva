@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useSearch } from "wouter";
-import { AlertTriangle, ArrowLeft, CheckCircle2, Phone, Plus, Search, ShieldAlert, Undo2 } from "lucide-react";
+import { AlertTriangle, ArrowLeft, BookOpen, CheckCircle2, Phone, Plus, Search, ShieldAlert, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import AdminLayout from "@/components/AdminLayout";
 import CreateTicketDialog from "@/components/support/CreateTicketDialog";
@@ -30,7 +30,16 @@ type Meta = {
   resolution_types?: Option[];
   quick_replies?: { label: string; text: string }[];
   me?: { id: string; role: string; is_super_admin: boolean };
+  sla_hours?: Record<string, number>;
+  rules?: {
+    category_priority: (Option & { priority: string })[];
+    urgent_before_start_hours: number;
+    urgent_after_start_hours: number;
+    reopen_by_reply_days: number;
+  };
 };
+
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 type Inbox = { mine: number; unassigned: number; escalated_to_me: number; unread: number };
 
 const FILTERS: { id: string; label: string; params: Record<string, string> }[] = [
@@ -168,6 +177,7 @@ export default function AdminSupport() {
   const [busy, setBusy] = useState(false);
   const [oldChats, setOldChats] = useState<any[]>([]);
   const [oldOpen, setOldOpen] = useState(false);
+  const [rulesOpen, setRulesOpen] = useState(false);
 
   const me = meta.me;
   const lockedForMe = Boolean(
@@ -345,7 +355,12 @@ export default function AdminSupport() {
     <AdminLayout>
       <div className="-m-4 flex h-[calc(100vh-4.5rem)] flex-col md:-m-6" data-testid="support-inbox">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F1E3C8] bg-[#FFFBF3] px-5 py-3 dark:border-white/10 dark:bg-transparent">
-          <h1 className="text-xl font-extrabold">Support inbox</h1>
+          <div className="flex items-center gap-3">
+            <h1 className="text-xl font-extrabold">Support Inbox</h1>
+            <Button variant="outline" size="sm" className="gap-1.5" onClick={() => setRulesOpen(true)} data-testid="support-rules">
+              <BookOpen size={14} /> Support rules
+            </Button>
+          </div>
           <div className="flex flex-wrap items-center gap-2 text-sm">
             {inbox ? (
               <span className="text-muted-foreground">
@@ -587,6 +602,78 @@ export default function AdminSupport() {
           void loadList(true);
         }}
       />
+
+      <Dialog open={rulesOpen} onOpenChange={setRulesOpen}>
+        <DialogContent className="flex max-h-[85vh] flex-col sm:max-w-2xl" data-testid="support-rules-dialog">
+          <DialogHeader>
+            <DialogTitle>Support rules</DialogTitle>
+          </DialogHeader>
+          <div className="-mr-2 min-h-0 space-y-5 overflow-y-auto pr-2 text-sm">
+            <section>
+              <h3 className="mb-1 font-semibold">Time to resolve (SLA)</h3>
+              <p className="mb-2 text-muted-foreground">Each chat is due this long after it starts. Changing the priority on a chat changes its due time.</p>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {(meta.priorities || []).map((p) => (
+                  <div key={p.id} className="rounded-lg border p-2.5">
+                    <Badge className={priorityClass(p.id)}>{p.label}</Badge>
+                    <p className="mt-1 text-base font-bold">{meta.sla_hours?.[p.id] ?? "—"} hours</p>
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            {meta.rules ? (
+              <section>
+                <h3 className="mb-1 font-semibold">Starting priority</h3>
+                <p className="mb-2 text-muted-foreground">
+                  A chat about a booking whose puja starts within {meta.rules.urgent_before_start_hours} hours, or started less than{" "}
+                  {meta.rules.urgent_after_start_hours} hours ago, starts as <b>Urgent</b>. Otherwise it starts by category:
+                </p>
+                <div className="grid gap-1.5 sm:grid-cols-2">
+                  {meta.rules.category_priority.map((c) => (
+                    <div key={c.id} className="flex items-center justify-between rounded-lg border px-2.5 py-1.5">
+                      <span>{c.label}</span>
+                      <Badge className={priorityClass(c.priority)}>{cap(c.priority)}</Badge>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            ) : null}
+
+            <section>
+              <h3 className="mb-1 font-semibold">Escalation</h3>
+              <p className="text-muted-foreground">
+                Escalate a chat to: {(meta.escalation_teams || []).map((t) => t.label).join(", ") || "Super Admin"}. A chat escalated to Super Admin is
+                locked for admins until a Super Admin hands it back; admins can still add internal notes.
+              </p>
+            </section>
+
+            {meta.rules ? (
+              <section>
+                <h3 className="mb-1 font-semibold">Resolved chats</h3>
+                <p className="text-muted-foreground">
+                  The customer or pujari can reply to a resolved chat for {meta.rules.reopen_by_reply_days} days, and the reply reopens it. After that they
+                  raise a new ticket.
+                </p>
+              </section>
+            ) : null}
+
+            {meta.quick_replies?.length ? (
+              <section>
+                <h3 className="mb-2 font-semibold">Quick replies</h3>
+                <div className="space-y-2">
+                  {meta.quick_replies.map((q) => (
+                    <div key={q.label} className="rounded-lg border p-2.5">
+                      <b>{q.label}</b>
+                      <p className="text-muted-foreground">{q.text}</p>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            ) : null}
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={oldOpen} onOpenChange={setOldOpen}>
         <DialogContent>

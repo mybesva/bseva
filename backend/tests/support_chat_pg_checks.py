@@ -259,7 +259,7 @@ def check_resolved_chat_reopens_by_reply_for_seven_days():
     _sql("UPDATE support_tickets SET resolved_at = NOW() - INTERVAL '8 days' WHERE id = CAST(:i AS uuid)", i=tid)
     expect(_get(cust, tid)["can_reply"] is False, "can_reply after 7 days")
     late = _say(cust, tid, "Hello again after a long time")
-    expect(late.status_code == 400 and "new chat" in late.text, f"late reply {late.status_code} {late.text[:150]}")
+    expect(late.status_code == 400 and "new ticket" in late.text, f"late reply {late.status_code} {late.text[:150]}")
     _sql("UPDATE support_tickets SET status = 'closed' WHERE id = CAST(:i AS uuid)", i=tid)
     closed = _say(cust, tid, "Is anyone there?")
     expect(closed.status_code == 400 and "closed" in closed.text, "reply on closed")
