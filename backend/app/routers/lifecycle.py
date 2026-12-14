@@ -730,10 +730,14 @@ def _run_completion_pipeline(db: Session, b, booking_id: str, actor_id: str) -> 
     base = int(b["base_price_paise"])
     payable = pujari_dakshina_paise(svc, base, b.get("package_type"))
     reimbursement = int(b.get("pujari_reimbursement_paise") or 0)
-    # Repayments the customer didn't pay for (the samagri kit included in Premium) come out of B-Seva's share.
+    # A repayment the customer didn't pay for would come out of B-Seva's share (none today: Premium's kit is not repaid).
     charged = sum(int(b.get(k) or 0) for k in ("samagri_charge_paise", "alankaram_charge_paise", "food_charge_paise"))
     platform = base - payable - max(0, reimbursement - charged)
-    settlement_total = payable + reimbursement
+    # The samagri kit the customer paid for (Standard) is repaid to the pujari offline by a Super Admin: shown on
+    # the settlement, not part of its amount. Other repayments (alankaram, food) stay in the settlement.
+    samagri_kit = min(reimbursement, int(b.get("samagri_charge_paise") or 0)) if b.get("samagri_requested") else 0
+    reimbursement_in_settlement = reimbursement - samagri_kit
+    settlement_total = payable + reimbursement_in_settlement
     due = pujari_next_payday(db, str(b["pujari_id"]))
     try:
         st = b.get("settlement_status") or "not_applicable"
@@ -744,9 +748,9 @@ def _run_completion_pipeline(db: Session, b, booking_id: str, actor_id: str) -> 
                     INSERT INTO settlements (
                       booking_id, pujari_id, customer_payment_paise, base_puja_paise,
                       platform_fee_paise, gst_paise, pujari_payable_paise, settlement_amount_paise,
-                      due_date, status, reimbursement_paise
+                      due_date, status, reimbursement_paise, samagri_kit_paise
                     ) VALUES (
-                      CAST(:bid AS uuid), CAST(:pid AS uuid), :pay, :base, :plat, :gst, :payable, :settle, :due, 'pending', :reimb
+                      CAST(:bid AS uuid), CAST(:pid AS uuid), :pay, :base, :plat, :gst, :payable, :settle, :due, 'pending', :reimb, :kit
                     )
                     ON CONFLICT (booking_id) DO NOTHING
                     """
@@ -761,7 +765,8 @@ def _run_completion_pipeline(db: Session, b, booking_id: str, actor_id: str) -> 
                     "payable": payable,
                     "settle": settlement_total,
                     "due": due,
-                    "reimb": reimbursement,
+                    "reimb": reimbursement_in_settlement,
+                    "kit": samagri_kit,
                 },
             )
             db.execute(

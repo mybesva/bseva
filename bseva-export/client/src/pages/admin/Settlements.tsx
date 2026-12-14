@@ -485,7 +485,14 @@ export default function AdminSettlements() {
                 <TableCell>{formatDisplayDate(s.due_date)}</TableCell>
                 <TableCell>{rupees(s.customer_payment_paise)}</TableCell>
                 <TableCell>{rupees(s.platform_fee_paise)}</TableCell>
-                <TableCell>{rupees(s.settlement_amount_paise)}</TableCell>
+                <TableCell>
+                  {rupees(s.settlement_amount_paise)}
+                  {Number(s.samagri_kit_paise || 0) > 0 ? (
+                    <p className="mt-1 text-xs text-amber-700 dark:text-amber-400" title="The customer paid B-Seva for the samagri kit. Repay the pujari for it offline; it is not part of this settlement.">
+                      + Samagri kit {rupees(s.samagri_kit_paise)} (pay offline)
+                    </p>
+                  ) : null}
+                </TableCell>
                 <TableCell>{blockedAmount(s) ? rupees(blockedAmount(s)) : "—"}</TableCell>
                 <TableCell title={s.processed_by_email || undefined}>{settledBy(s, s.processed_by_name)}</TableCell>
                 <TableCell title={s.approved_by_email || undefined}>{settledBy(s, s.approved_by_name)}</TableCell>
@@ -538,6 +545,12 @@ export default function AdminSettlements() {
                       {preview ? rupees(preview.net_paise) : rupees(active?.settlement_amount_paise)}
                     </span>
                   </div>
+                  {Number(active?.samagri_kit_paise || 0) > 0 ? (
+                    <p className="text-xs text-amber-700 dark:text-amber-400" data-testid="offline-kit-note">
+                      Also repay the pujari {rupees(active?.samagri_kit_paise)} for the samagri kit the customer paid
+                      for. It is not part of this amount; pay and track it separately.
+                    </p>
+                  ) : null}
                   {preview && preview.penalty_recovered_paise > 0 ? (
                     <p className="text-xs text-amber-700 dark:text-amber-400">
                       Settlement {rupees(preview.gross_paise)} − penalty the pujari owes {rupees(preview.penalty_recovered_paise)}.
