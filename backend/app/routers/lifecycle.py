@@ -721,8 +721,10 @@ def _run_completion_pipeline(db: Session, b, booking_id: str, actor_id: str) -> 
     ).mappings().first()
     base = int(b["base_price_paise"])
     payable = pujari_dakshina_paise(svc, base, b.get("package_type"))
-    platform = base - payable
     reimbursement = int(b.get("pujari_reimbursement_paise") or 0)
+    # Repayments the customer didn't pay for (the samagri kit included in Premium) come out of B-Seva's share.
+    charged = sum(int(b.get(k) or 0) for k in ("samagri_charge_paise", "alankaram_charge_paise", "food_charge_paise"))
+    platform = base - payable - max(0, reimbursement - charged)
     settlement_total = payable + reimbursement
     due = pujari_next_payday(db, str(b["pujari_id"]))
     try:
@@ -1594,7 +1596,7 @@ def public_config(db: Session = Depends(get_db)):
         ),
         "pujari_gps_update_interval_seconds": int(get_setting(db, "pujari_gps_update_interval_seconds", 60)),
         "customer_tracking_refresh_seconds": int(get_setting(db, "customer_tracking_refresh_seconds", 60)),
-        "pujari_arrival_radius_meters": int(get_setting(db, "pujari_arrival_radius_meters", 100)),
+        "pujari_arrival_radius_meters": int(get_setting(db, "pujari_arrival_radius_meters", 50)),
         "puja_complete_otp_before_minutes": int(get_setting(db, "puja_complete_otp_before_minutes", 15)),
         "puja_otp_resend_cooldown_seconds": int(get_setting(db, "puja_otp_resend_cooldown_seconds", 60)),
         "customer_cancel_fee_over_48h_percent": int(get_setting(db, "customer_cancel_fee_over_48h_percent", 10)),

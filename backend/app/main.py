@@ -40,6 +40,7 @@ from app.routers import (
     wallet,
     whatsapp_webhook,
 )
+from app.routers import app_versions as app_versions_router
 
 
 logger = logging.getLogger("bseva.api")
@@ -102,6 +103,7 @@ app.include_router(whatsapp_webhook.router, prefix="/api/v1")
 app.include_router(payments.router, prefix="/api/v1")
 app.include_router(payouts.router, prefix="/api/v1")
 app.include_router(devices.router, prefix="/api/v1")
+app.include_router(app_versions_router.router, prefix="/api/v1")
 
 try:
     from fastapi.staticfiles import StaticFiles

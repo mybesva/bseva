@@ -349,6 +349,7 @@ def notify_pujaris_new_offer(
                 body=body,
                 category="booking",
                 link=link,
+                extra_data={"sound": "new_booking"},
                 message_key="newRequest",
                 message_vars={
                     "service": service_name or "Puja",

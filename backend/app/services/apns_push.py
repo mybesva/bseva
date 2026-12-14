@@ -98,8 +98,10 @@ def _provider_token() -> str:
 
 def build_payload(title: str, body: str, data: Mapping[str, str]) -> dict[str, Any]:
     # expo-notifications reads remote-notification data from the "body" key on iOS.
+    from app.services.notification_sounds import sound_for
+
     return {
-        "aps": {"alert": {"title": title, "body": body}, "sound": "default", "badge": 1},
+        "aps": {"alert": {"title": title, "body": body}, "sound": sound_for(data).file, "badge": 1},
         "body": dict(data),
     }
 

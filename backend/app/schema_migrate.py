@@ -1207,7 +1207,7 @@ def _seed_platform_settings(conn) -> None:
         "pujari_full_booking_details_before_hours": 20,
         "pujari_gps_update_interval_seconds": 60,
         "customer_tracking_refresh_seconds": 60,
-        "pujari_arrival_radius_meters": 100,
+        "pujari_arrival_radius_meters": 50,
         "pujari_arrival_confirm_pings": 2,
         "puja_complete_otp_before_minutes": 15,
         "puja_otp_expiry_minutes": 240,
@@ -1271,6 +1271,18 @@ def _seed_platform_settings(conn) -> None:
             """
         ),
         {"v": json.dumps(20)},
+    )
+    # Pujari Arrived alert: the old 100 m default becomes 50 m; a radius an admin chose is kept.
+    conn.execute(
+        text(
+            """
+            UPDATE platform_settings
+            SET value = CAST(:v AS jsonb)
+            WHERE key = 'pujari_arrival_radius_meters'
+              AND btrim(COALESCE(value #>> '{}', '')) = '100'
+            """
+        ),
+        {"v": json.dumps(50)},
     )
     addr = "Divyasree Holdings Pvt Ltd, Plot No. 5 & 43, HITEC City Layout, Madhapur, Shaikpet, Hyderabad – 500081, Telangana, India"
     conn.execute(

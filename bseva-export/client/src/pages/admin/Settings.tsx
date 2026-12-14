@@ -24,6 +24,7 @@ import type { PujariLevelRow } from "@/hooks/usePujariLevels";
 import { useAuth } from "@/_core/hooks/useAuth";
 import CaptchaSettingsCard from "@/components/admin/CaptchaSettingsCard";
 import LoginMethodsCard from "@/components/admin/LoginMethodsCard";
+import AppVersionsCard from "@/components/admin/AppVersionsCard";
 
 const emptyRoleForm = { title: "", summary: "", examplesText: "" };
 
@@ -138,7 +139,7 @@ const PLATFORM_KEYS: PlatformKey[] = [
   },
   { key: "pujari_gps_update_interval_seconds", label: "Pujari GPS Update Interval (Seconds)", type: "number", group: "booking", hint: "Default 60." },
   { key: "customer_tracking_refresh_seconds", label: "Customer Tracking Refresh (Seconds)", type: "number", group: "booking", hint: "Default 60." },
-  { key: "pujari_arrival_radius_meters", label: "Arrival Geofence Radius (Meters)", type: "number", group: "booking", hint: "Default 100." },
+  { key: "pujari_arrival_radius_meters", label: "Arrival Geofence Radius (Meters)", type: "number", group: "booking", hint: "Default 50. The customer gets the Pujari Arrived alert inside this distance." },
   { key: "pujari_arrival_confirm_pings", label: "Arrival Confirmation Pings", type: "number", group: "booking", hint: "Consecutive in-radius GPS points required. Default 2." },
   { key: "puja_complete_otp_before_minutes", label: "Completion OTP Minutes Before Expected End", type: "number", group: "booking", hint: "Default 15. Expected end = actual start + service duration." },
   { key: "puja_otp_expiry_minutes", label: "Start OTP Expiry (Minutes)", type: "number", group: "booking", hint: "Default 240." },
@@ -906,6 +907,7 @@ export default function Settings() {
           ...SETTING_GROUPS.map((group) => ({ id: `settings-${group.id}`, title: group.title })),
           { id: "settings-cancellation", title: "Cancellation" },
           { id: "settings-pujari-roles", title: "Pujari Roles" },
+          { id: "settings-app-versions", title: "App Versions" },
           ...(isSuper ? [{ id: "settings-login-methods", title: "Verification Codes" }, { id: "settings-captcha", title: "CAPTCHA" }] : []),
         ].map((item) => (
           <Button
@@ -974,6 +976,7 @@ export default function Settings() {
           );
         })}
 
+        <AppVersionsCard />
         {isSuper && <LoginMethodsCard />}
         {isSuper && <CaptchaSettingsCard />}
 

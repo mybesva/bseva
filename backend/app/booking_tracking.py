@@ -54,7 +54,7 @@ def customer_refresh_seconds(db: Session) -> int:
 
 
 def arrival_radius_meters(db: Session) -> int:
-    return max(25, _int_setting(db, "pujari_arrival_radius_meters", 100))
+    return max(25, _int_setting(db, "pujari_arrival_radius_meters", 50))
 
 
 def arrival_confirm_pings(db: Session) -> int:

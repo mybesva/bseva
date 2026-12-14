@@ -291,6 +291,9 @@ export default function BookService() {
   const showAlankaramComingSoon = !deathRelated && !alankaramOffered;
   const showFood = Boolean(svc?.food_available);
   const samagriListPaise = Number(svc?.samagri_price_paise || quote?.samagriListPrice || 0);
+  // Premium home pujas include the samagri kit at no extra cost where the puja offers a kit (same rule as the server).
+  const premiumIncludesSamagri = mode !== "virtual" && showSamagri && samagriListPaise > 0;
+  const samagriInPremium = pkg === "premium" && premiumIncludesSamagri;
   const foodPrice = Number(svc?.food_price_paise || (quote as Quote | null)?.foodListPrice || 0);
   const pujariCount =
     pkg === "premium"
@@ -673,7 +676,10 @@ export default function BookService() {
                 selected={pkg === "premium"}
                 onPress={() => setPkg("premium")}
                 title={t("booking.premium")}
-                subtitle={t("web.booking.pujarisIncluded", { count: Number(svc.premium_pujaris_required || svc.pujaris_required || 2) })}
+                subtitle={
+                  t("web.booking.pujarisIncluded", { count: Number(svc.premium_pujaris_required || svc.pujaris_required || 2) }) +
+                  (premiumIncludesSamagri ? `\n${t("booking.premiumDescWithSamagri")}` : "")
+                }
                 right={rupees(svc.premium_price_paise)}
               />
             ) : null}
@@ -975,7 +981,32 @@ export default function BookService() {
                   : t("booking.samagriOptional")}
               </AppText>
               <AppText variant="small" color={colors.mutedForeground}>{t("web.booking.addonsDescription")}</AppText>
-              {showSamagri ? (
+              {samagriInPremium ? (
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "flex-start",
+                    justifyContent: "space-between",
+                    gap: 12,
+                    padding: 12,
+                    borderRadius: 10,
+                    borderWidth: 2,
+                    borderColor: colors.primary,
+                    backgroundColor: colors.primary + "18",
+                  }}
+                >
+                  <View style={{ flex: 1, gap: 4 }}>
+                    <AppText>{t("booking.samagri")}</AppText>
+                    <AppText variant="small" color={colors.mutedForeground}>
+                      {t("booking.samagriIncludedInPremiumNote")}
+                    </AppText>
+                  </View>
+                  <AppText color={colors.primary} style={{ fontWeight: "700" }}>
+                    {t("booking.samagriIncludedInPremium")}
+                  </AppText>
+                </View>
+              ) : null}
+              {showSamagri && !samagriInPremium ? (
                 <View
                   style={{
                     flexDirection: "row",
@@ -1092,7 +1123,13 @@ export default function BookService() {
                   {t("web.booking.pujarisIncluded", { count: pujariCount })}
                 </AppText>
                 <AppText>{t("booking.service")} ({pkg === "premium" ? t("booking.premium") : t("booking.standard")}) {rupees(Number(quote.basePrice))}</AppText>
-                {includeSamagri && Number(quote.samagri) ? <AppText>{t("booking.samagri")} {rupees(Number(quote.samagri))}</AppText> : null}
+                {samagriInPremium ? (
+                  <AppText>
+                    {t("booking.samagri")} · {t("booking.samagriIncludedInPremium")}
+                  </AppText>
+                ) : includeSamagri && Number(quote.samagri) ? (
+                  <AppText>{t("booking.samagri")} {rupees(Number(quote.samagri))}</AppText>
+                ) : null}
                 {includeAlankaram && Number(quote.alankaram) ? <AppText>{t("booking.alankaram")} {rupees(Number(quote.alankaram))}</AppText> : null}
                 {includeFood && Number(quote.foodPrasadam) ? <AppText>{t("booking.food")} {rupees(Number(quote.foodPrasadam))}</AppText> : null}
                 {Number(quote.peakFee) ? <AppText>{t("booking.peakFee")} {rupees(Number(quote.peakFee))}</AppText> : null}
@@ -1139,7 +1176,13 @@ export default function BookService() {
             {quote ? (
               <Card style={{ gap: 6 }}>
                 <AppText>{t("booking.service")} ({pkg === "premium" ? t("booking.premium") : t("booking.standard")}) {rupees(Number(quote.basePrice))}</AppText>
-                {includeSamagri && Number(quote.samagri) ? <AppText>{t("booking.samagri")} {rupees(Number(quote.samagri))}</AppText> : null}
+                {samagriInPremium ? (
+                  <AppText>
+                    {t("booking.samagri")} · {t("booking.samagriIncludedInPremium")}
+                  </AppText>
+                ) : includeSamagri && Number(quote.samagri) ? (
+                  <AppText>{t("booking.samagri")} {rupees(Number(quote.samagri))}</AppText>
+                ) : null}
                 {includeAlankaram && Number(quote.alankaram) ? <AppText>{t("booking.alankaram")} {rupees(Number(quote.alankaram))}</AppText> : null}
                 {includeFood && Number(quote.foodPrasadam) ? <AppText>{t("booking.food")} {rupees(Number(quote.foodPrasadam))}</AppText> : null}
                 {Number(quote.peakFee) ? <AppText>{t("booking.peakFee")} {rupees(Number(quote.peakFee))}</AppText> : null}
