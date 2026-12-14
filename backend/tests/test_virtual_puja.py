@@ -57,6 +57,14 @@ def test_customer_local_converts_to_ist_and_utc():
     assert pair["customer_local"]
 
 
+def test_display_pair_accepts_iso_strings_from_row_dict():
+    # The admin booking list passes start_at_utc after row_dict turned it into a string.
+    pair = display_pair("2026-12-06T12:00:00+00:00", None)
+    assert pair == {"customer_local": None, "india_local": "06-12-2026 17:30 IST", "utc": "2026-12-06T12:00:00Z"}
+    assert display_pair("2026-12-06T12:00:00Z", "Asia/Kolkata")["customer_local"] == "06-12-2026 17:30"
+    assert display_pair("not a date", None) == {"customer_local": None, "india_local": None, "utc": None}
+
+
 def test_vpn_lookup_skips_localhost():
     info = inspect_ip("127.0.0.1")
     assert info["vpn_or_proxy"] is False
