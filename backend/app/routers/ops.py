@@ -1418,8 +1418,58 @@ def list_surge_rules(user=Depends(require_any_permission("view_pricing", "manage
     return [row_dict(r) for r in rows]
 
 
+class SurgeRuleActiveIn(BaseModel):
+    active: bool
+
+
+def _surge_rule_or_404(db: Session, rule_id: str) -> dict:
+    try:
+        UUID(str(rule_id))
+    except ValueError:
+        raise HTTPException(404, "Surge rule not found")
+    row = db.execute(text("SELECT * FROM surge_rules WHERE id = CAST(:id AS uuid)"), {"id": rule_id}).mappings().first()
+    if not row:
+        raise HTTPException(404, "Surge rule not found")
+    return dict(row)
+
+
+def _surge_summary(r: dict) -> str:
+    return f"{r.get('label') or 'Surge'}: {float(r.get('percent_increase') or 0):g}% + {int(r.get('fixed_paise') or 0)} paise"
+
+
+@router.patch("/admin/surge-rules/{rule_id}")
+def set_surge_rule_active(
+    rule_id: str, body: SurgeRuleActiveIn, user=Depends(require_permission("manage_pricing")), db: Session = Depends(get_db)
+):
+    """Switch a surge rule on or off. Only active rules are added to new bookings' prices."""
+    rule = _surge_rule_or_404(db, rule_id)
+    db.execute(
+        text("UPDATE surge_rules SET active = :a, updated_at = NOW() WHERE id = CAST(:id AS uuid)"),
+        {"a": body.active, "id": rule_id},
+    )
+    write_audit(db, str(user["id"]), "surge_rule_on" if body.active else "surge_rule_off", "surge_rule", rule_id,
+                reason=_surge_summary(rule))
+    db.commit()
+    return {"ok": True, "active": body.active}
+
+
+@router.delete("/admin/surge-rules/{rule_id}")
+def delete_surge_rule(rule_id: str, user=Depends(require_permission("manage_pricing")), db: Session = Depends(get_db)):
+    """Bookings already made keep the surge they were charged (it is stored on each booking)."""
+    rule = _surge_rule_or_404(db, rule_id)
+    db.execute(text("DELETE FROM surge_rules WHERE id = CAST(:id AS uuid)"), {"id": rule_id})
+    write_audit(db, str(user["id"]), "surge_rule_deleted", "surge_rule", rule_id, reason=_surge_summary(rule))
+    db.commit()
+    return {"ok": True}
+
+
 @router.post("/admin/surge-rules")
 def create_surge_rule(body: SurgeRuleIn, user=Depends(require_permission("manage_pricing")), db: Session = Depends(get_db)):
+    if float(body.percent_increase or 0) <= 0 and int(body.fixed_paise or 0) <= 0:
+        # A 0% + ₹0 rule changes nothing; to stop a surge, switch that rule off instead.
+        raise HTTPException(400, "Enter a % or a fixed amount above zero. To stop a surge, switch its rule off.")
+    if float(body.percent_increase or 0) < 0 or int(body.fixed_paise or 0) < 0:
+        raise HTTPException(400, "Surge can't be negative")
     iid = str(uuid4())
     if body.service_id:
         db.execute(
@@ -1457,6 +1507,9 @@ def create_surge_rule(body: SurgeRuleIn, user=Depends(require_permission("manage
                 "vf": body.valid_from, "vt": body.valid_to, "pr": body.priority, "act": body.active,
             },
         )
+    write_audit(db, str(user["id"]), "surge_rule_created", "surge_rule", iid,
+                reason=_surge_summary({"label": body.label, "percent_increase": body.percent_increase, "fixed_paise": body.fixed_paise})
+                + (f" for service {body.service_id}" if body.service_id else " for all pujas"))
     db.commit()
     return {"id": iid}
 

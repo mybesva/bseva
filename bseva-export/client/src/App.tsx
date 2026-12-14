@@ -134,6 +134,7 @@ function Router() {
       <Route path="/customer/history" component={CustomerHistoryPage} />
       <Route path="/customer/change-password" component={CustomerChangePasswordPage} />
       <Route path="/customer/support" component={CustomerSupportPage} />
+      <Route path="/customer/support/:id" component={CustomerSupportPage} />
       <Route path="/customer/invoices" component={CustomerInvoicesPage} />
       <Route path="/customer/rewards" component={CustomerRewardsPage} />
       <Route path="/customer/my-seva">{() => <RedirectTo to="/customer/bookings" />}</Route>
@@ -161,6 +162,7 @@ function Router() {
       <Route path="/pujari/referral" component={PujariReferralPage} />
       <Route path="/pujari/change-password" component={PujariChangePasswordPage} />
       <Route path="/pujari/support" component={PujariSupportPage} />
+      <Route path="/pujari/support/:id" component={PujariSupportPage} />
       <Route path="/pujari/terms" component={PujariTermsPage} />
       <Route path="/support" component={SupportPage} />
       <Route path="/pujaris" component={PujariDashboard} />
@@ -207,6 +209,7 @@ function Router() {
       <Route path={`${ops}/settings`} component={adminRoute(AdminSettings)} />
       <Route path={`${ops}/pricing`} component={adminRoute(AdminPricingRules)} />
       <Route path={`${ops}/support`} component={adminRoute(AdminSupport)} />
+      <Route path={`${ops}/support/:id`} component={adminRoute(AdminSupport)} />
       <Route path={`${ops}/legal`} component={adminRoute(AdminLegal)} />
       <Route path={`${ops}/email-templates`} component={adminRoute(AdminEmailTemplates)} />
       <Route path={`${ops}/sms-templates`} component={adminRoute(AdminSMSTemplates)} />

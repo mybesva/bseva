@@ -576,21 +576,26 @@ function WalletRewardsSummary() {
       .catch(() => setRewardCount(null));
   }, []);
 
+  // Wallet off and nothing left in it: show only rewards (the wallet has nothing to show).
+  const hideWallet = walletOff && (balance ?? 0) <= 0;
+
   return (
-    <SectionCard icon={<Wallet size="1.125rem" />} title={t("customer.walletPayments")}>
-      <div className="grid grid-cols-2 gap-3">
+    <SectionCard icon={<Wallet size="1.125rem" />} title={t(hideWallet ? "nav.rewards" : "customer.walletPayments")}>
+      <div className={hideWallet ? "grid grid-cols-1 gap-3" : "grid grid-cols-2 gap-3"}>
+        {hideWallet ? null : (
         <Link href="/customer/wallet" className="@container min-w-0 rounded-2xl bg-[#FFF6EA] p-4 dark:bg-[#FF7A00]/10">
           <span className="block text-[0.6875rem] font-extrabold uppercase tracking-[0.12em] text-muted-foreground">{t("wallet.balance")}</span>
           <span className="mt-1 block whitespace-nowrap tabular-nums tracking-tight text-[clamp(1rem,12cqi,1.5rem)] font-extrabold text-foreground">
             {balance == null ? "—" : `₹${(balance / 100).toLocaleString("en-IN")}`}
           </span>
         </Link>
+        )}
         <Link href="/customer/rewards" className="rounded-2xl bg-[#F2EDFA] p-4 dark:bg-[#6B4BA8]/20">
           <span className="block text-[0.6875rem] font-extrabold uppercase tracking-[0.12em] text-muted-foreground">{t("nav.rewards")}</span>
           <span className="mt-1 block text-2xl font-extrabold text-foreground">{rewardCount == null ? "—" : rewardCount}</span>
         </Link>
       </div>
-      {walletOff && (
+      {walletOff && !hideWallet && (
         <div className="mt-3 space-y-1 text-sm">
           <p className="font-medium text-foreground">{t("wallet.off.title")}</p>
           <p className="text-muted-foreground">

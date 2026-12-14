@@ -312,6 +312,16 @@ export function mapNotificationLinkToMobile(
   const book = pathname.match(/^\/book\/([^/]+)$/);
   if (book) return `/customer/book/${book[1]}${qs}`;
   if (pathname === "/astrology") return `/customer/astrology${qs}`;
+  // Support chats: `/customer/support/{id}` and `/pujari/support/{id}` open the chat; an older
+  // `/customer/support?ticket={id}` link opens the same chat.
+  const supportChat = pathname.match(/^\/(customer|pujari)\/support\/([^/]+)$/);
+  if (supportChat) return `/${supportChat[1]}/support/${supportChat[2]}${qs}`;
+  const supportList = pathname.match(/^\/(customer|pujari)\/support$/);
+  if (supportList) {
+    // No URLSearchParams.get: React Native's URL polyfill does not implement it.
+    const ticket = search.match(/(?:^|&)ticket=([^&]+)/)?.[1];
+    return ticket ? `/${supportList[1]}/support/${ticket}` : `/${supportList[1]}/support${qs}`;
+  }
   if (pathname === "/customer" || pathname.startsWith("/customer/")) return `${pathname}${qs}`;
   if (pathname === "/pujari" || pathname.startsWith("/pujari/")) return `${pathname}${qs}`;
   return `${pathname}${qs}`;

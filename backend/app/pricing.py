@@ -364,15 +364,13 @@ def compute_quote(
         if food_prov == "reimbursable":
             reimbursement += food
 
-    # Premium includes the kit: the customer is not charged for it, the pujari is still repaid for buying it,
-    # and that repayment comes out of B-Seva's share.
+    # Premium includes the kit: the customer is not charged for it and the pujari brings it as part of the
+    # Premium puja, so nobody repays him for it (his Premium share covers it).
     samagri_in_premium = premium_includes_samagri(service, package_type, mode) and samagri_list > 0
-    kit_paid_by_bseva = 0
     if samagri_in_premium:
-        reimbursement = reimbursement - samagri_reimbursed + samagri_list
+        reimbursement = reimbursement - samagri_reimbursed
         samagri_charge = 0
         samagri_prov = "premium_included"
-        kit_paid_by_bseva = samagri_list
 
     components_total = samagri_charge + alankaram_charge + food_charge
 
@@ -387,7 +385,7 @@ def compute_quote(
         adjusted_base + peak + components_total - int(discount_paise or 0) - int(wallet_credit_paise or 0),
     )
     pujari_share = pujari_dakshina_paise(service, adjusted_base, package_type)
-    platform_fee = adjusted_base - pujari_share - kit_paid_by_bseva
+    platform_fee = adjusted_base - pujari_share
     pricing = db.execute(text("SELECT * FROM pricing_config WHERE id = 1")).mappings().one()
     from app.tax_config import quote_tax
 
@@ -443,7 +441,6 @@ def compute_quote(
         "foodProvider": food_prov,
         "includeSamagri": True if samagri_in_premium else (bool(include_samagri) if include_samagri is not None else None),
         "samagriIncludedInPremium": samagri_in_premium,
-        "samagriPaidByBseva": kit_paid_by_bseva,
         "includeAlankaram": bool(include_alankaram) if include_alankaram is not None else None,
         "includeFood": bool(include_food) if include_food is not None else None,
         "locationAdjustment": loc_adj,

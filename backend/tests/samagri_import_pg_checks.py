@@ -208,12 +208,13 @@ def check_premium_includes_samagri_kit():
     share = pujari_dakshina_paise(svc, prem["basePrice"] + prem["locationAdjustment"], "premium")
     expect(prem["samagriIncludedInPremium"] is True and prem["includeSamagri"] is True, prem)
     expect(prem["samagri"] == 0 and prem["componentsTotal"] == 0, f"customer charged for kit: {prem['samagri']}")
-    expect(prem["pujariReimbursement"] == 80000 and prem["samagriPaidByBseva"] == 80000, prem)
-    expect(prem["platformFee"] == prem["basePrice"] + prem["locationAdjustment"] - share - 80000, prem)
+    # The pujari brings the kit as part of Premium: nobody repays him for it and B-Seva's share is unchanged.
+    expect(prem["pujariReimbursement"] == 0 and "samagriPaidByBseva" not in prem, prem)
+    expect(prem["platformFee"] == prem["basePrice"] + prem["locationAdjustment"] - share, prem)
 
     # Ticking the kit on Premium never charges twice.
     both = compute_quote(db, service=svc, package_type="premium", include_samagri=True, include_alankaram=False, include_food=False)
-    expect(both["samagri"] == 0 and both["pujariReimbursement"] == 80000 and both["totalAmount"] == prem["totalAmount"], both)
+    expect(both["samagri"] == 0 and both["pujariReimbursement"] == 0 and both["totalAmount"] == prem["totalAmount"], both)
 
     # Standard still charges the kit when the customer adds it.
     std = compute_quote(db, service=svc, package_type="standard", include_samagri=True, include_alankaram=False, include_food=False)
@@ -226,6 +227,58 @@ def check_premium_includes_samagri_kit():
     off = compute_quote(db, service=svc_off, package_type="premium", include_samagri=False, include_alankaram=False, include_food=False)
     expect(off["samagriIncludedInPremium"] is False and off["pujariReimbursement"] == 0 and off["samagri"] == 0, off)
     db.close()
+
+
+def _completed_booking(sid: str, package: str, *, kit_paise: int, reimb_paise: int, samreq: bool) -> str:
+    cust, pujari = _user("customer"), _user("pujari")
+    bid = str(uuid.uuid4())
+    with engine.begin() as c:
+        c.execute(text("""INSERT INTO bookings (id, booking_number, customer_id, pujari_id, service_id, package_type, mode,
+                            booking_date, start_time, end_time, status, payment_status, settlement_status, rating_status,
+                            base_price_paise, total_paise, gst_amount_paise, samagri_charge_paise, pujari_reimbursement_paise,
+                            samagri_requested, terms_accepted, gst_percent)
+                          VALUES (CAST(:id AS uuid), :num, CAST(:c AS uuid), CAST(:p AS uuid), CAST(:s AS uuid), :pkg, 'in_person',
+                            CURRENT_DATE, '10:00', '12:00', 'completed', 'paid', 'pending', 'not_applicable',
+                            :base, :total, 0, :kit, :reimb, :samreq, TRUE, 18)"""),
+                  {"id": bid, "num": f"BSV-KIT-{bid[:8]}", "c": str(cust["id"]), "p": str(pujari["id"]), "s": sid, "pkg": package,
+                   "base": 300000 if package == "standard" else 500000, "total": 400000, "kit": kit_paise, "reimb": reimb_paise,
+                   "samreq": samreq})
+    from app.db import SessionLocal
+    from app.routers.lifecycle import _run_completion_pipeline
+
+    db = SessionLocal()
+    b = dict(db.execute(text("SELECT * FROM bookings WHERE id = CAST(:id AS uuid)"), {"id": bid}).mappings().one())
+    _run_completion_pipeline(db, b, bid, str(cust["id"]))
+    db.commit()
+    db.close()
+    return bid
+
+
+def check_settlement_shows_standard_kit_for_offline_repayment():
+    from app.pricing import pujari_dakshina_paise
+
+    sid = _service()
+    with engine.begin() as c:
+        c.execute(text("""UPDATE services SET samagri_available = TRUE, samagri_price_paise = 80000, standard_price_paise = 300000,
+                          premium_price_paise = 500000, main_puja_price_paise = NULL WHERE id = CAST(:s AS uuid)"""), {"s": sid})
+        svc = dict(c.execute(text("SELECT * FROM services WHERE id = CAST(:s AS uuid)"), {"s": sid}).mappings().one())
+
+    def settlement(bid):
+        with engine.connect() as c:
+            return dict(c.execute(text("SELECT * FROM settlements WHERE booking_id = CAST(:b AS uuid)"), {"b": bid}).mappings().one())
+
+    # Standard + kit the customer paid for: the settlement is the pujari's share; the kit is shown beside it.
+    std = settlement(_completed_booking(sid, "standard", kit_paise=80000, reimb_paise=80000, samreq=True))
+    share = pujari_dakshina_paise(svc, 300000, "standard")
+    expect(std["settlement_amount_paise"] == share and std["samagri_kit_paise"] == 80000 and std["reimbursement_paise"] == 0, std)
+    expect(std["platform_fee_paise"] == 300000 - share, std)
+    # Premium: the kit is included and not repaid; nothing extra shown.
+    prem = settlement(_completed_booking(sid, "premium", kit_paise=0, reimb_paise=0, samreq=True))
+    pshare = pujari_dakshina_paise(svc, 500000, "premium")
+    expect(prem["settlement_amount_paise"] == pshare and prem["samagri_kit_paise"] == 0, prem)
+    # No kit: unchanged.
+    none = settlement(_completed_booking(sid, "standard", kit_paise=0, reimb_paise=0, samreq=False))
+    expect(none["settlement_amount_paise"] == share and none["samagri_kit_paise"] == 0, none)
 
 
 if __name__ == "__main__":
