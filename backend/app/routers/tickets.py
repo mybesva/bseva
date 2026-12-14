@@ -20,8 +20,11 @@ from app.domain import row_dict
 from app.rbac import ensure_admin_permission, has_permission, is_admin_like, is_super_admin, require_permission
 from app.support_domain import (
     REOPEN_BY_REPLY_DAYS,
+    URGENT_AFTER_START_HOURS,
+    URGENT_BEFORE_START_HOURS,
     author_kind,
     CATEGORIES,
+    CATEGORY_DEFAULT_PRIORITY,
     CATEGORY_LABELS,
     CONTACT_SOURCES,
     ESCALATION_LABELS,
@@ -540,6 +543,16 @@ def ticket_meta(user=Depends(current_user), db: Session = Depends(get_db)):
         "resolution_types": [{"id": t, "label": RESOLUTION_LABELS[t]} for t in RESOLUTION_TYPES],
         "outcomes": list(OUTCOMES),
         "sla_hours": SLA_HOURS,
+        "rules": {
+            # Starting priority per category; categories not listed start at medium.
+            "category_priority": [
+                {"id": c, "label": CATEGORY_LABELS.get(c, c), "priority": CATEGORY_DEFAULT_PRIORITY.get(c, "medium")}
+                for c in CATEGORIES
+            ],
+            "urgent_before_start_hours": URGENT_BEFORE_START_HOURS,
+            "urgent_after_start_hours": URGENT_AFTER_START_HOURS,
+            "reopen_by_reply_days": REOPEN_BY_REPLY_DAYS,
+        },
         "agents": agents,
     }
 
@@ -1145,11 +1158,11 @@ def _check_can_write(t: dict, user: dict) -> None:
         return
     status = str(t.get("status") or "open")
     if status == "closed":
-        raise HTTPException(400, "This chat is closed. Start a new chat if you still need help.")
+        raise HTTPException(400, "This ticket is closed. Raise a new ticket if you still need help.")
     if status == "resolved":
         ok, _until = _reply_window(dict(t))
         if not ok:
-            raise HTTPException(400, f"This chat was resolved more than {REOPEN_BY_REPLY_DAYS} days ago. Start a new chat if you still need help.")
+            raise HTTPException(400, f"This chat was resolved more than {REOPEN_BY_REPLY_DAYS} days ago. Raise a new ticket if you still need help.")
 
 
 def _post_message(
