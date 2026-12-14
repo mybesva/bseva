@@ -118,3 +118,106 @@ def test_only_super_admin_changes_support_contacts_and_reschedule_rules(key):
     with pytest.raises(HTTPException) as e:
         ops.update_config(ops.SettingIn(key=key, value="x"), user={"id": "a", "role": "admin"}, db=None)
     assert e.value.status_code == 403
+
+
+# --- Authenticator app (TOTP) -------------------------------------------------------------------------------------
+
+import pyotp  # noqa: E402
+
+from app import field_crypto, totp  # noqa: E402
+
+_NOW = 1_800_000_015.0  # a fixed moment, 15 s into a 30-second step
+
+
+def test_totp_code_for_now_and_one_step_either_side_is_accepted():
+    secret = totp.new_secret()
+    step = totp.current_step(_NOW)
+    for offset in (-1, 0, 1):
+        code = pyotp.TOTP(secret).at((step + offset) * totp.STEP_SECONDS)
+        assert totp.matching_step(secret, code, now=_NOW) == step + offset
+
+
+def test_totp_code_two_steps_away_is_refused():
+    secret = totp.new_secret()
+    step = totp.current_step(_NOW)
+    for offset in (-2, 2):
+        assert totp.matching_step(secret, pyotp.TOTP(secret).at((step + offset) * totp.STEP_SECONDS), now=_NOW) is None
+
+
+@pytest.mark.parametrize("code", ["", "12345", "1234567", "12a456", "١٢٣٤٥٦", None])
+def test_malformed_totp_code_is_refused(code):
+    assert totp.matching_step(totp.new_secret(), code, now=_NOW) is None
+
+
+def test_totp_code_from_another_secret_is_refused():
+    other = pyotp.TOTP(totp.new_secret()).at(_NOW)
+    secret = totp.new_secret()
+    if other != pyotp.TOTP(secret).at(_NOW):
+        assert totp.matching_step(secret, other, now=_NOW) is None
+
+
+def test_otpauth_link_names_bseva_and_the_account():
+    uri = totp.provisioning_uri("JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP", "owner@example.com")
+    assert uri.startswith("otpauth://totp/BSeva:owner%40example.com?") and "issuer=BSeva" in uri
+
+
+def test_recovery_codes_are_compared_without_case_spaces_or_dashes():
+    assert totp.normalize_recovery_code(" ABCDE-fghjk ") == "abcdefghjk"
+    assert totp.looks_like_recovery_code("abcde-fghjk") and not totp.looks_like_recovery_code("123456")
+
+
+def test_recovery_codes_avoid_look_alike_characters():
+    for _ in range(50):
+        code = totp._new_recovery_code()
+        assert len(code) == 11 and code[5] == "-"
+        assert not set(code) & set("01ilo")
+
+
+@pytest.fixture
+def encryption_key(monkeypatch):
+    monkeypatch.setenv("DATA_ENCRYPTION_KEY", "ZmFrZS10ZXN0LWtleS0wMTIzNDU2Nzg5YWJjZGVmMDE=")
+    field_crypto._fernet.cache_clear()
+    yield
+    field_crypto._fernet.cache_clear()
+
+
+def test_setup_token_round_trips_and_hides_the_secret(encryption_key):
+    secret = totp.new_secret()
+    token = totp.create_enroll_token({"id": "abc", "password_hash": "h"}, secret)
+    assert secret not in token
+    assert totp.decode_enroll_token(token)["secret"] == secret
+
+
+def test_setup_token_is_not_an_access_token_or_login_challenge(encryption_key):
+    token = totp.create_enroll_token({"id": "abc", "password_hash": "h"}, totp.new_secret())
+    with pytest.raises(ValueError):
+        decode_token(token)
+    with pytest.raises(ValueError):
+        decode_login_challenge(token)
+    with pytest.raises(ValueError):
+        totp.decode_enroll_token(create_login_challenge("abc", "h"))
+
+
+def test_setup_token_with_an_unencrypted_secret_is_refused(encryption_key):
+    from datetime import datetime, timedelta, timezone
+
+    forged = jwt.encode(
+        {"sub": "abc", "pv": "x", "sec": "JBSWY3DPEHPK3PXP", "aud": totp.ENROLL_AUDIENCE,
+         "exp": datetime.now(timezone.utc) + timedelta(minutes=5)},
+        settings.jwt_secret, algorithm=settings.jwt_algorithm,
+    )
+    with pytest.raises(ValueError):
+        totp.decode_enroll_token(forged)
+
+
+def test_setup_is_off_without_the_encryption_key(monkeypatch):
+    monkeypatch.delenv("DATA_ENCRYPTION_KEY", raising=False)
+    field_crypto._fernet.cache_clear()
+    try:
+        assert totp.available() is False
+    finally:
+        field_crypto._fernet.cache_clear()
+
+
+def test_qr_code_is_an_svg_data_uri():
+    assert totp.qr_data_uri(totp.provisioning_uri(totp.new_secret(), "a@example.com")).startswith("data:image/svg+xml")

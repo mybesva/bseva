@@ -296,8 +296,27 @@ export type LoginOut = {
   access_token?: string;
   user?: AuthUser;
   otp_required?: boolean;
+  /** "totp": code from the authenticator app. "email": a code was emailed. */
+  method?: "email" | "totp";
+  /** With method "email": the authenticator app is set up right after the emailed code. */
+  totp_setup_required?: boolean;
   challenge_token?: string;
   email_hint?: string;
+};
+
+export type TotpEnrollment = {
+  enroll_token: string;
+  otpauth_uri: string;
+  qr_svg: string;
+  secret: string;
+  expires_in_minutes: number;
+};
+
+export type LoginCompleteOut = {
+  access_token?: string;
+  user?: AuthUser;
+  totp_enrollment?: TotpEnrollment;
+  recovery_codes_left?: number;
 };
 
 export type LoginPortal = "customer" | "pujari" | "admin";
@@ -319,10 +338,22 @@ export async function loginApi(
   return out;
 }
 
-export async function completeLoginOtp(challenge_token: string, code: string) {
-  const out = await api<{ access_token: string; user: AuthUser }>("/auth/login/otp/complete", {
+/** Second step of Super Admin sign-in. With `totpSetup`, a Super Admin who has not set up the authenticator app
+ *  yet gets `totp_enrollment` back instead of a session; finish it with enrollTotp. */
+export async function completeLoginOtp(challenge_token: string, code: string, totpSetup = false) {
+  const out = await api<LoginCompleteOut>("/auth/login/otp/complete", {
     method: "POST",
-    body: JSON.stringify({ challenge_token, code }),
+    body: JSON.stringify({ challenge_token, code, ...(totpSetup ? { totp_setup: true } : {}) }),
+  });
+  if (out.access_token) setToken(out.access_token);
+  return out;
+}
+
+/** The first code from the authenticator app turns it on and signs in. Recovery codes are returned only here. */
+export async function enrollTotp(enroll_token: string, code: string) {
+  const out = await api<{ access_token: string; user: AuthUser; recovery_codes: string[] }>("/auth/login/totp/enroll", {
+    method: "POST",
+    body: JSON.stringify({ enroll_token, code }),
   });
   setToken(out.access_token);
   return out;

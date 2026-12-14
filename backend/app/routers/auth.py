@@ -16,6 +16,7 @@ from app.profile_utils import CURRENT_PRIVACY_VERSION, CURRENT_TERMS_VERSION
 from app.schemas import (
     ChangePasswordIn,
     LoginChallengeIn,
+    LoginCompleteOut,
     LoginIn,
     LoginOtpIn,
     LoginOut,
@@ -27,6 +28,8 @@ from app.schemas import (
     PhonePasswordResetIn,
     RegisterIn,
     TokenOut,
+    TotpEnrollIn,
+    TotpEnrollOut,
 )
 from app.security import (
     create_access_token,
@@ -813,10 +816,28 @@ def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
         db.commit()
         row = db.execute(text("SELECT * FROM users WHERE id = CAST(:id AS uuid)"), {"id": str(row["id"])}).mappings().one()
     if row["role"] == "super_admin":
+        from app import totp
+        from app.security import SUPER_ADMIN_LOGIN_MINUTES
+
+        challenge = create_login_challenge(str(row["id"]), row["password_hash"])
+        if totp.is_enabled(dict(row)):
+            # The code comes from the authenticator app: nothing is emailed. email_hint is worded for app versions
+            # that only show "Enter the 6-digit OTP sent to <hint>".
+            return LoginOut(
+                otp_required=True,
+                method="totp",
+                challenge_token=challenge,
+                email_hint="your authenticator app",
+                expires_in_minutes=SUPER_ADMIN_LOGIN_MINUTES,
+            )
         _send_super_admin_otp(db, dict(row))
+        if not totp.available():
+            logger.warning("DATA_ENCRYPTION_KEY is not set: Super Admin authenticator setup is off, emailed code used")
         return LoginOut(
             otp_required=True,
-            challenge_token=create_login_challenge(str(row["id"]), row["password_hash"]),
+            method="email",
+            totp_setup_required=totp.available(),
+            challenge_token=challenge,
             email_hint=_mask_email(row["email"]),
             expires_in_minutes=OTP_TTL_MINUTES,
         )
@@ -826,29 +847,129 @@ def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
 @router.post("/login/otp/resend")
 def resend_super_admin_otp(body: LoginChallengeIn, request: Request, db: Session = Depends(get_db)):
     rate_limit.enforce(db, rate_limit.OTP_REQUEST_IP, rate_limit.client_ip(request))
-    _send_super_admin_otp(db, _super_admin_challenge(db, body.challenge_token))
+    from app import totp
+
+    row = _super_admin_challenge(db, body.challenge_token)
+    if totp.is_enabled(row):
+        # Once the authenticator app is set up, the emailed code no longer signs this account in.
+        raise coded_http(400, "TOTP_ENABLED", "Use the 6-digit code from your authenticator app.")
+    _send_super_admin_otp(db, row)
     return {"ok": True}
 
 
-@router.post("/login/otp/complete", response_model=TokenOut)
+TOTP_ATTEMPTS_MESSAGE = "Too many incorrect codes. Please wait 15 minutes and try again."
+
+
+def _check_totp_attempts(db: Session, row: dict) -> None:
+    if rate_limit.is_blocked(db, rate_limit.TOTP_FAIL_USER, str(row["id"])):
+        raise coded_http(429, "OTP_ATTEMPTS_EXCEEDED", TOTP_ATTEMPTS_MESSAGE)
+
+
+def _totp_failure(db: Session, row: dict, ip: str, reason: str) -> None:
+    """Count the wrong code against the address and the account, record it, and refuse."""
+    from app.sensitive_auth import log_failure
+
+    log_failure(db, row, "super_admin_login", reason, ip=ip)
+    rate_limit.record(db, rate_limit.OTP_VERIFY_FAIL_IP, ip)
+    count = rate_limit.record(db, rate_limit.TOTP_FAIL_USER, str(row["id"]))
+    db.commit()
+    if count >= rate_limit.TOTP_FAIL_USER[1]:
+        raise coded_http(429, "OTP_ATTEMPTS_EXCEEDED", TOTP_ATTEMPTS_MESSAGE)
+    raise coded_http(status.HTTP_401_UNAUTHORIZED, "INVALID_OTP", "Invalid or expired code")
+
+
+def _super_admin_session(db: Session, row: dict) -> str:
+    return create_access_token(str(row["id"]), row["role"], row["password_hash"], mfa=True)
+
+
+@router.post("/login/otp/complete", response_model=LoginCompleteOut, response_model_exclude_none=True)
 def complete_super_admin_login(body: LoginOtpIn, request: Request, db: Session = Depends(get_db)):
-    """Second step of Super Admin sign-in; only this mints a Super Admin session."""
+    """Second step of Super Admin sign-in; only this and /login/totp/enroll mint a Super Admin session.
+
+    With the authenticator app set up, the code is the app's 6-digit code or a recovery code. Before that it is
+    the emailed code, and a client that sends totp_setup gets the authenticator setup instead of a session."""
+    from app import totp
     from app.otp_service import verify_email_otp
     from app.sensitive_auth import log_event, log_failure
 
     ip = rate_limit.client_ip(request)
     _check_otp_verify_ip(db, ip)
     row = _super_admin_challenge(db, body.challenge_token)
+
+    if totp.is_enabled(row):
+        _check_totp_attempts(db, row)
+        code = body.code.strip()
+        if totp.looks_like_recovery_code(code):
+            if not totp.claim_recovery_code(db, str(row["id"]), code):
+                _totp_failure(db, row, ip, "wrong_recovery_code")
+            log_event(db, row, "super_admin_login", "success", reason="recovery_code_used", ip=ip)
+        else:
+            if not totp.claim_code(db, row, code):
+                _totp_failure(db, row, ip, "wrong_totp")
+            log_event(db, row, "super_admin_login", "success", reason="totp", ip=ip)
+        rate_limit.reset(db, rate_limit.TOTP_FAIL_USER, str(row["id"]))
+        left = totp.recovery_codes_left(db, str(row["id"]))
+        db.commit()
+        return LoginCompleteOut(access_token=_super_admin_session(db, row), user=_public(row), recovery_codes_left=left)
+
     verified = verify_email_otp(db, email=str(row["email"]), code=body.code, purpose="login", consume=True)
     if not verified.get("ok"):
         log_failure(db, row, "super_admin_login", "wrong_otp", ip=ip)
         _raise_otp_failure(db, ip, verified, status.HTTP_401_UNAUTHORIZED)
+    if body.totp_setup and totp.available():
+        # The emailed code proved the account; the session comes only after the authenticator app is set up.
+        secret = totp.new_secret()
+        uri = totp.provisioning_uri(secret, str(row["email"]))
+        log_event(db, row, "super_admin_login", "pending", reason="totp_setup_started", ip=ip)
+        db.commit()
+        return LoginCompleteOut(
+            totp_enrollment={
+                "enroll_token": totp.create_enroll_token(row, secret),
+                "otpauth_uri": uri,
+                "qr_svg": totp.qr_data_uri(uri),
+                "secret": secret,
+                "expires_in_minutes": totp.ENROLL_MINUTES,
+            }
+        )
     log_event(db, row, "super_admin_login", "success", ip=ip)
     db.commit()
-    return TokenOut(
-        access_token=create_access_token(str(row["id"]), row["role"], row["password_hash"], mfa=True),
-        user=_public(row),
-    )
+    return LoginCompleteOut(access_token=_super_admin_session(db, row), user=_public(row))
+
+
+@router.post("/login/totp/enroll", response_model=TotpEnrollOut)
+def enroll_super_admin_totp(body: TotpEnrollIn, request: Request, db: Session = Depends(get_db)):
+    """Last step of the first sign-in: the first code from the app turns TOTP on. Recovery codes are shown once."""
+    from app import totp
+    from app.sensitive_auth import log_event
+
+    ip = rate_limit.client_ip(request)
+    _check_otp_verify_ip(db, ip)
+    expired = coded_http(status.HTTP_401_UNAUTHORIZED, "LOGIN_EXPIRED", "Your sign-in expired. Please start again.")
+    try:
+        claims = totp.decode_enroll_token(body.enroll_token)
+    except ValueError:
+        raise expired from None
+    row = db.execute(text("SELECT * FROM users WHERE id = CAST(:id AS uuid)"), {"id": claims.get("sub")}).mappings().first()
+    if not row or row["role"] != "super_admin" or claims.get("pv") != password_version(row["password_hash"]):
+        raise expired
+    row = dict(row)
+    if row["blocked"]:
+        raise coded_http(status.HTTP_403_FORBIDDEN, "ACCOUNT_BLOCKED", ACCOUNT_BLOCKED)
+    if totp.is_enabled(row):
+        # Set up already (another tab, or a replayed request): this secret is not the saved one.
+        raise expired
+    _check_totp_attempts(db, row)
+    step = totp.matching_step(claims["secret"], body.code)
+    if step is None:
+        _totp_failure(db, row, ip, "wrong_totp_setup")
+    if not totp.save_secret(db, str(row["id"]), claims["secret"], step):
+        db.rollback()
+        raise expired
+    codes = totp.replace_recovery_codes(db, str(row["id"]))
+    rate_limit.reset(db, rate_limit.TOTP_FAIL_USER, str(row["id"]))
+    log_event(db, row, "super_admin_login", "success", reason="totp_enrolled", ip=ip)
+    db.commit()
+    return TotpEnrollOut(access_token=_super_admin_session(db, row), user=_public(row), recovery_codes=codes)
 
 
 @router.get("/me")
