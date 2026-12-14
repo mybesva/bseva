@@ -100,6 +100,7 @@ CATEGORY_ALIASES = {
 }
 
 ESCALATION_TEAMS = (
+    "super_admin",
     "senior_support",
     "operations",
     "finance",
@@ -109,6 +110,7 @@ ESCALATION_TEAMS = (
 )
 
 ESCALATION_LABELS = {
+    "super_admin": "Super Admin",
     "senior_support": "Senior Support",
     "operations": "Operations",
     "finance": "Finance",
@@ -152,6 +154,10 @@ PUBLIC_EVENT_TYPES = {
     "ticket_resolved",
     "ticket_closed",
     "ticket_reopened",
+    # Replies from an automated assistant (AI) are ordinary chat messages from a "bot" author.
+    "bot_reply",
+    # Shown to the reporter as a plain line ("A support agent has joined", "Escalated to a senior team member").
+    "chat_notice",
 }
 
 INTERNAL_EVENT_TYPES = {
@@ -203,7 +209,43 @@ USER_SAFE_FIELDS = {
     "reporter_type",
     "events",
     "booking",
+    "unread_count",
+    "last_message",
+    "team_last_read_at",
+    "can_reply",
+    "reopen_until",
 }
+
+# The reporter sees support replies from one name, never the agent's own account.
+SUPPORT_DISPLAY_NAME = "B-Seva Support"
+ASSISTANT_DISPLAY_NAME = "B-Seva Assistant"
+# Reporters may answer a resolved ticket for this long; the reply reopens it. After that they start a new chat.
+REOPEN_BY_REPLY_DAYS = 7
+CHAT_MESSAGE_KINDS = ("text", "attachment", "card", "quick_replies")
+
+
+def author_kind(event_type: str | None, actor_role: str | None) -> str:
+    et = str(event_type or "")
+    role = str(actor_role or "")
+    if et == "bot_reply" or role == "bot":
+        return "bot"
+    if et in ("user_message", "ticket_created") or role in ("customer", "pujari", "head_pujari"):
+        return "reporter"
+    if et in ("admin_reply", "admin_created_ticket", "internal_note", "call_note", "whatsapp_note", "email_note") or role in (
+        "agent", "admin", "super_admin"
+    ):
+        return "agent"
+    return "system"
+
+
+def public_author_name(kind: str, reporter_name: str | None) -> str:
+    if kind == "bot":
+        return ASSISTANT_DISPLAY_NAME
+    if kind == "agent":
+        return SUPPORT_DISPLAY_NAME
+    if kind == "reporter":
+        return reporter_name or "You"
+    return SUPPORT_DISPLAY_NAME
 
 LIST_SORT_COLUMNS = {
     "created_at": "t.created_at",
@@ -347,15 +389,22 @@ def sanitize_ticket_for_user(row: dict[str, Any]) -> dict[str, Any]:
                 continue
             if not event_is_public(str(ev.get("event_type") or ""), ev.get("visibility")):
                 continue
+            kind = author_kind(ev.get("event_type"), ev.get("actor_role"))
             public_events.append(
                 {
                     "id": ev.get("id"),
                     "event_type": ev.get("event_type"),
                     "body": ev.get("body"),
-                    "actor_name": ev.get("actor_name"),
-                    "actor_role": ev.get("actor_role"),
+                    # Agents' own names stay inside B-Seva; the reporter sees "B-Seva Support".
+                    "actor_name": public_author_name(kind, ev.get("actor_name")) if kind != "reporter" else ev.get("actor_name"),
+                    "actor_role": ev.get("actor_role") if kind == "reporter" else ("bot" if kind == "bot" else "agent" if kind == "agent" else "system"),
                     "created_at": ev.get("created_at"),
                     "new_value": ev.get("new_value") if ev.get("event_type") == "status_changed" else None,
+                    "author": {"kind": kind, "name": public_author_name(kind, ev.get("actor_name"))},
+                    "message_kind": ev.get("message_kind") or "text",
+                    "attachment": ev.get("attachment"),
+                    "card": ev.get("card"),
+                    "quick_replies": ev.get("quick_replies"),
                 }
             )
     booking = row.get("booking") if isinstance(row.get("booking"), dict) else None
@@ -370,6 +419,7 @@ def sanitize_ticket_for_user(row: dict[str, Any]) -> dict[str, Any]:
             "start_time": booking.get("start_time"),
             "location_label": booking.get("location_label") or booking.get("address"),
             "status": booking.get("status") or booking.get("booking_status"),
+            "settlement": booking.get("settlement"),
         }
     return out
 
