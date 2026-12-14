@@ -4,7 +4,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import PasswordInput from "@/components/PasswordInput";
-import SuperAdminOtpForm, { type LoginChallenge } from "@/components/auth/SuperAdminOtpForm";
+import SuperAdminOtpForm, { challengeFromLogin, type LoginChallenge } from "@/components/auth/SuperAdminOtpForm";
 import OtpLoginForm from "@/components/auth/OtpLoginForm";
 import { ACCOUNT_DELETION_PENDING, dashboardPath, loginApi, type AuthUser, type LoginPortal } from "@/lib/api";
 import { usePublicConfig } from "@/hooks/usePublicConfig";
@@ -109,7 +109,7 @@ export default function Login() {
       const out = await loginApi(identifier, password, showCaptcha ? captchaRef.current?.values() : undefined, portal);
       if (out.otp_required && out.challenge_token) {
         setPassword("");
-        setChallenge({ token: out.challenge_token, emailHint: out.email_hint || "your email" });
+        setChallenge(challengeFromLogin(out));
         return;
       }
       await finishLogin(out.user as AuthUser);

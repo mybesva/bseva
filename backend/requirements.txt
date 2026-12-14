@@ -23,3 +23,5 @@ google-api-python-client==2.179.0
 firebase-admin==6.9.0
 astronomy-engine==2.1.19
 cryptography>=42
+pyotp>=2.9  # Super Admin authenticator-app sign-in (app.totp)
+segno>=1.6  # QR code for the authenticator setup (pure Python, no dependencies)

@@ -180,12 +180,17 @@ class TokenOut(BaseModel):
 
 
 class LoginOut(BaseModel):
-    """A token, or for a Super Admin the challenge to complete with the emailed OTP."""
+    """A token, or for a Super Admin the challenge to complete with a second code.
+
+    method "totp": the code comes from the authenticator app (no email is sent). method "email": a code was
+    emailed; totp_setup_required then says the authenticator app is set up right after it."""
 
     access_token: Optional[str] = None
     token_type: str = "bearer"
     user: Optional[dict] = None
     otp_required: bool = False
+    method: Optional[Literal["email", "totp"]] = None
+    totp_setup_required: bool = False
     challenge_token: Optional[str] = None
     email_hint: Optional[str] = None
     expires_in_minutes: Optional[int] = None
@@ -196,7 +201,41 @@ class LoginChallengeIn(BaseModel):
 
 
 class LoginOtpIn(LoginChallengeIn):
+    # A 6-digit code, or a recovery code such as "abcde-fghjk".
+    code: str = Field(max_length=24)
+    # Sent by clients that can show the authenticator setup screen. Without it (older app versions), a Super Admin
+    # who has not set up the authenticator yet still signs in with the emailed code.
+    totp_setup: bool = False
+
+
+class TotpEnrollmentOut(BaseModel):
+    enroll_token: str
+    otpauth_uri: str
+    qr_svg: str
+    secret: str
+    expires_in_minutes: int
+
+
+class LoginCompleteOut(BaseModel):
+    """A token, or (first sign-in after the emailed code) the authenticator setup to finish first."""
+
+    access_token: Optional[str] = None
+    token_type: str = "bearer"
+    user: Optional[dict] = None
+    totp_enrollment: Optional[TotpEnrollmentOut] = None
+    recovery_codes_left: Optional[int] = None
+
+
+class TotpEnrollIn(BaseModel):
+    enroll_token: str = Field(max_length=2000)
     code: str = Field(max_length=12)
+
+
+class TotpEnrollOut(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    user: dict
+    recovery_codes: list[str]
 
 
 class BookingCreateIn(BaseModel):

@@ -8,7 +8,7 @@ import { Label } from "@/components/ui/label";
 import PasswordInput from "@/components/PasswordInput";
 import { loginApi, type AuthUser, type LoginPortal } from "@/lib/api";
 import { usePublicConfig } from "@/hooks/usePublicConfig";
-import SuperAdminOtpForm, { type LoginChallenge } from "@/components/auth/SuperAdminOtpForm";
+import SuperAdminOtpForm, { challengeFromLogin, type LoginChallenge } from "@/components/auth/SuperAdminOtpForm";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { Link, useLocation } from "wouter";
 import { toast } from "sonner";
@@ -139,7 +139,7 @@ export default function RolePortalGate({
       if (out.otp_required && out.challenge_token) {
         setPassword("");
         if (role === "admin") {
-          setChallenge({ token: out.challenge_token, emailHint: out.email_hint || "your email" });
+          setChallenge(challengeFromLogin(out));
         } else {
           toast.error(t("auth.wrongRole", { expected, actual: "super_admin" }));
         }

@@ -1345,6 +1345,29 @@ def check_wallet_booking_records_follow_ups_done():
     expect(count("SELECT COUNT(*) FROM invoices WHERE booking_id = CAST(:id AS uuid) AND invoice_type = 'customer'", id=out["id"]) == 1, "invoice")
 
 
+def check_refused_confirmation_email_fails_once_not_eight_times():
+    """A mail-server refusal that retrying cannot fix marks the task failed at once, with one ops notice."""
+    import app.email_service as email_mod
+
+    svc = prepare_catalogue()
+    set_wallet(CUSTOMER, 5_000_000)
+    real = email_mod.send_booking_preparation_email
+    email_mod.send_booking_preparation_email = lambda **kw: {
+        "ok": False, "status": "failed", "permanent": True,
+        "error": "SMTPDataError: (550, b'5.7.1 Sender is not allowed to relay emails')",
+    }
+    try:
+        out = call("POST", "/bookings", CUSTOMER, booking_body(svc)).json()
+    finally:
+        email_mod.send_booking_preparation_email = real
+    eff = _effects(out["id"])
+    expect(eff["confirmation_email"] == ("failed", 1), f"confirmation_email {eff}")
+    expect(eff["invoice"][0] == "done", f"invoice blocked by the email failure {eff}")
+    number = bk(out["id"])["booking_number"]
+    notices = sql("SELECT body FROM notifications WHERE title = 'Booking follow-up failed' AND body LIKE :n || '%'", n=number).scalars().all()
+    expect(len(set(notices)) == 1 and "failed 1 time (" in notices[0], f"notices {notices}")
+
+
 def check_failed_offers_are_retried_without_duplicates():
     enable_cashfree()
     import app.booking_offers as offers_mod
