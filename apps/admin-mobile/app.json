@@ -121,7 +121,13 @@
         "expo-notifications",
         {
           "icon": "./assets/notification-icon.png",
-          "color": "#FF7A00"
+          "color": "#FF7A00",
+          "defaultChannel": "bseva_general",
+          "sounds": [
+            "./assets/sounds/bseva_bell.wav",
+            "./assets/sounds/bseva_new_booking.wav",
+            "./assets/sounds/bseva_arrived.wav"
+          ]
         }
       ],
       [
