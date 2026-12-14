@@ -100,6 +100,16 @@ def request_challenge(
     sa.require_mpin_usable(db, user)
     amount = int(settlement["settlement_amount_paise"] or 0)
     reference = (body.payment_reference or "").strip() or None
+    from app.settlement_cycle import payout_mode
+
+    if body.action == "settlement_override" and payout_mode(db) == "bank":
+        # Recording an offline payment: the OTP is tied to the bank reference, cleaned the same way the
+        # settle step cleans it, and none is sent without one.
+        from app.routers.lifecycle import offline_reference
+
+        reference = offline_reference(body.payment_reference) or None
+        if not reference:
+            raise HTTPException(400, "Enter the payment reference (UTR / transaction ID) of the payment you made.")
     out = sa.open_challenge(db, user, body.action, settlement_id=settlement_id, amount_paise=amount, reference=reference)
     sa.log_event(db, user, "initiated", "pending", settlement_id=settlement_id, amount_paise=amount, reference=reference, ip=ip)
     db.commit()
