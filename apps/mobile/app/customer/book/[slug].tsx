@@ -914,7 +914,7 @@ export default function BookService() {
                 <PrimaryButton
                   title={t("web.booking.connectAdmin")}
                   variant="outline"
-                  onPress={() => router.push("/customer/support")}
+                  onPress={() => router.push("/customer/support/new" as never)}
                 />
               </Card>
             ) : null}

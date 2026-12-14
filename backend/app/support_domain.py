@@ -439,7 +439,10 @@ def ticket_list_filters(
 ) -> tuple[str, dict[str, Any]]:
     extra = ""
     params: dict[str, Any] = {}
-    if status and status not in ("all", ""):
+    if status == "active":
+        # Everything still being worked on (the inbox default).
+        extra += " AND t.status IN ('open', 'in_progress', 'waiting_for_user', 'escalated')"
+    elif status and status not in ("all", ""):
         extra += " AND t.status = :status"
         params["status"] = normalize_status(status)
     if priority and priority not in ("all", ""):

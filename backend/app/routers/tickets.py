@@ -63,6 +63,7 @@ SELECT
   u.email AS reporter_email,
   u.preferred_language AS reporter_language,
   u.role AS reporter_user_role,
+  u.created_at AS reporter_since,
   a.name AS assigned_agent_name,
   ab.name AS assigned_by_name,
   b.booking_number,
@@ -1378,7 +1379,8 @@ def escalate_ticket(
         actor=user,
         event_type="status_changed",
         body="Status changed to Escalated",
-        visibility="public",
+        # The reporter sees the friendlier chat notice below instead.
+        visibility="internal",
         previous=str(t.get("status") or "open"),
         new="escalated",
     )
