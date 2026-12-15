@@ -27,7 +27,7 @@ import {
 import { format } from "date-fns";
 import { formatDisplayDate } from "@/lib/formatDate";
 import { cn } from "@/lib/utils";
-import { api } from "@/lib/api";
+import { api, rupees } from "@/lib/api";
 import { openCashfreeCheckout, paymentConfig, type CheckoutSession } from "@/lib/cashfreeCheckout";
 import type { CustomerAddress } from "@bseva/types";
 import { formatAddressLines } from "@bseva/validation";
@@ -568,7 +568,7 @@ export default function BookingWizard({
   const showAlankaramComingSoon = !deathRelated && !alankaramOffered;
 
   function formatInr(paise: number): string {
-    return `₹${(paise / 100).toLocaleString("en-IN")}`;
+    return rupees(paise);
   }
 
   function formatPlusPrice(paise: number): string {

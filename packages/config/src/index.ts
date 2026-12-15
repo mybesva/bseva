@@ -241,8 +241,11 @@ export function sevaTypeLabel(serviceType?: string | null): string {
   return BOOKING_TYPE_FILTERS.find((f) => f.id === id)?.label || "Group Puja";
 }
 
+/** "₹2,128" for whole rupees, "₹2,128.40" otherwise (never one decimal). */
 export function rupees(paise: number | null | undefined): string {
-  return `₹${(Number(paise || 0) / 100).toLocaleString("en-IN")}`;
+  const n = Math.round(Number(paise || 0)) / 100;
+  const frac = Number.isInteger(n) ? 0 : 2;
+  return `₹${n.toLocaleString("en-IN", { minimumFractionDigits: frac, maximumFractionDigits: frac })}`;
 }
 
 /** Pujari dakshina for a puja: "₹X Standard · ₹Y Premium", or just "₹X" when there is no Premium price. */

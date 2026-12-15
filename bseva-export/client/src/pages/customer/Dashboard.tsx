@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { api, apiBookings } from "@/lib/api";
+import { api, apiBookings, rupees } from "@/lib/api";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { useServiceAvailability } from "@/lib/ServiceAvailabilityContext";
 import {
@@ -586,7 +586,7 @@ function WalletRewardsSummary() {
         <Link href="/customer/wallet" className="@container min-w-0 rounded-2xl bg-[#FFF6EA] p-4 dark:bg-[#FF7A00]/10">
           <span className="block text-[0.6875rem] font-extrabold uppercase tracking-[0.12em] text-muted-foreground">{t("wallet.balance")}</span>
           <span className="mt-1 block whitespace-nowrap tabular-nums tracking-tight text-[clamp(1rem,12cqi,1.5rem)] font-extrabold text-foreground">
-            {balance == null ? "—" : `₹${(balance / 100).toLocaleString("en-IN")}`}
+            {balance == null ? "—" : rupees(balance)}
           </span>
         </Link>
         )}
@@ -600,7 +600,7 @@ function WalletRewardsSummary() {
           <p className="font-medium text-foreground">{t("wallet.off.title")}</p>
           <p className="text-muted-foreground">
             {balance != null && balance > 0
-              ? t("wallet.off.balance", { amount: `₹${(balance / 100).toLocaleString("en-IN")}` })
+              ? t("wallet.off.balance", { amount: rupees(balance) })
               : t("wallet.off.body")}
           </p>
         </div>

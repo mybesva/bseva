@@ -231,7 +231,7 @@ export default function SupportInbox() {
             <Ionicons name="chevron-back" size={24} color="#fff" />
           </Pressable>
           <View style={{ flex: 1 }}>
-            <Text style={{ color: "#fff", fontWeight: "700", fontSize: 18 }}>Support inbox</Text>
+            <Text style={{ color: "#fff", fontWeight: "700", fontSize: 18 }}>Support Inbox</Text>
             <Text style={{ color: "rgba(255,255,255,0.75)", fontSize: 12 }} numberOfLines={1}>
               {summary.data ? subtitle : " "}
             </Text>

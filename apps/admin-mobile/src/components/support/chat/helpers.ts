@@ -139,7 +139,9 @@ export function attachmentPath(url?: string | null): string {
 
 export function rupees(paise?: number | null): string {
   if (paise === null || paise === undefined) return "";
-  return `₹${(Number(paise) / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+  const n = Math.round(Number(paise)) / 100;
+  const frac = Number.isInteger(n) ? 0 : 2;
+  return `₹${n.toLocaleString("en-IN", { minimumFractionDigits: frac, maximumFractionDigits: frac })}`;
 }
 
 export function optionsOr(list: IdLabel[] | undefined, fallback: IdLabel[]): IdLabel[] {

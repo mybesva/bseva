@@ -465,7 +465,12 @@ export function dashboardPath(role: string) {
   return "/customer";
 }
 
-export const rupees = (paise: number) => `₹${(Number(paise || 0) / 100).toLocaleString("en-IN")}`;
+/** "₹2,128" for whole rupees, "₹2,128.40" otherwise (never one decimal). */
+export const rupees = (paise: number | null | undefined) => {
+  const n = Math.round(Number(paise || 0)) / 100;
+  const frac = Number.isInteger(n) ? 0 : 2;
+  return `₹${n.toLocaleString("en-IN", { minimumFractionDigits: frac, maximumFractionDigits: frac })}`;
+};
 
 /** Download a signed-in file (PDF etc.) from `/api/v1{path}`; filename from Content-Disposition. */
 export async function downloadAuthorizedPdf(path: string, fallbackName: string) {
