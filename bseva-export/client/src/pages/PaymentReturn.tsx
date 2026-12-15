@@ -1,3 +1,4 @@
+import { rupees } from "@/lib/api";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useSearch } from "wouter";
 import { CheckCircle2, Clock, Loader2, XCircle } from "lucide-react";
@@ -140,7 +141,7 @@ function BookingReturn({ bookingId }: { bookingId: string }) {
     }
   };
 
-  const amount = status ? `₹${(status.total_paise / 100).toLocaleString("en-IN")}` : "";
+  const amount = status ? rupees(status.total_paise) : "";
   const icon =
     view === "paid" ? (
       <CheckCircle2 className="h-12 w-12 text-green-600" />
@@ -324,7 +325,7 @@ function ChargeReturn({ paymentId }: { paymentId: string }) {
     );
   }
 
-  const amount = status ? `₹${(status.amount_paise / 100).toLocaleString("en-IN")}` : "";
+  const amount = status ? rupees(status.amount_paise) : "";
   const icon =
     view === "paid" ? (
       <CheckCircle2 className="h-12 w-12 text-green-600" />

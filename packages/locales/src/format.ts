@@ -13,15 +13,17 @@ function toDate(value: string | Date | null | undefined): Date | null {
 }
 
 export function formatCurrencyPaise(paise: number | null | undefined, lang: Lang | string = "en"): string {
-  const n = Number(paise || 0) / 100;
+  const n = Math.round(Number(paise || 0)) / 100;
+  const frac = Number.isInteger(n) ? 0 : 2;
   try {
     return new Intl.NumberFormat(INTL_LOCALES[normalizeLang(lang)], {
       style: "currency",
       currency: "INR",
-      maximumFractionDigits: n % 1 === 0 ? 0 : 2,
+      minimumFractionDigits: frac,
+      maximumFractionDigits: frac,
     }).format(n);
   } catch {
-    return `₹${n.toLocaleString("en-IN")}`;
+    return `₹${n.toLocaleString("en-IN", { minimumFractionDigits: frac, maximumFractionDigits: frac })}`;
   }
 }
 

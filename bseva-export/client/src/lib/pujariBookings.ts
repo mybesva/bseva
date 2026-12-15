@@ -1,3 +1,4 @@
+import { rupees } from "./api";
 /** Shared pujari booking list helpers */
 
 import {
@@ -120,7 +121,7 @@ export function displayStatus(row: PujariBookingRow, now = new Date()) {
 }
 
 export function formatPaise(paise: number) {
-  return `₹${(paise / 100).toLocaleString("en-IN")}`;
+  return rupees(paise);
 }
 
 export function statusBadgeClass(status: string) {
