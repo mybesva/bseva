@@ -17,7 +17,7 @@
       "bundleIdentifier": "com.bseva.admin",
       "appleTeamId": "67ZN9U655H",
       "googleServicesFile": "./GoogleService-Info.admin.plist",
-      "buildNumber": "7",
+      "buildNumber": "8",
       "infoPlist": {
         "NSPhotoLibraryUsageDescription": "B-Seva Admin needs photo library access to attach verification documents and promo images.",
         "UIBackgroundModes": [
@@ -30,7 +30,7 @@
     "android": {
       "package": "com.bseva.admin",
       "googleServicesFile": "./google-services.json",
-      "versionCode": 7,
+      "versionCode": 8,
       "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
