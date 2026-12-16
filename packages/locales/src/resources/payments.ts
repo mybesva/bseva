@@ -53,6 +53,13 @@ const en: Dict = {
   "payout.consent.body": "Before sending your payments to UPI, B-Seva checks that the UPI ID is yours by sending ₹1 to it. Tap Allow to agree.",
   "payout.consent.allow": "Allow",
   "payout.consent.done": "Thank you. Your UPI ID can now be verified.",
+  // Booking receipt: payment statuses, the cancellation fee and refund, and invoice types.
+  "status.partial_refund": "Partially Refunded",
+  "status.refund_pending": "Refund Pending",
+  "status.awaiting_payment": "Awaiting Payment",
+  "web.booking.cancellationFee": "Cancellation Fee",
+  "web.booking.refundAmount": "Refund Amount",
+  "invoice.typeCustomer": "Invoice",
 };
 
 const hi: Dict = {
@@ -105,6 +112,12 @@ const hi: Dict = {
   "payout.consent.body": "UPI पर भुगतान भेजने से पहले B-Seva उस पर ₹1 भेजकर जाँचता है कि UPI ID आपकी है। सहमति के लिए ‘अनुमति दें’ दबाएँ।",
   "payout.consent.allow": "अनुमति दें",
   "payout.consent.done": "धन्यवाद। अब आपकी UPI ID की पुष्टि की जा सकती है।",
+  "status.partial_refund": "आंशिक रिफंड हुआ",
+  "status.refund_pending": "रिफंड लंबित",
+  "status.awaiting_payment": "भुगतान की प्रतीक्षा",
+  "web.booking.cancellationFee": "रद्दीकरण शुल्क",
+  "web.booking.refundAmount": "रिफंड राशि",
+  "invoice.typeCustomer": "इनवॉइस",
 };
 
 const te: Dict = {
@@ -157,6 +170,12 @@ const te: Dict = {
   "payout.consent.body": "మీ చెల్లింపులను UPIకి పంపే ముందు, B-Seva దానికి ₹1 పంపి ఆ UPI ID మీదేనని తనిఖీ చేస్తుంది. అంగీకరించడానికి ‘అనుమతించు’ నొక్కండి.",
   "payout.consent.allow": "అనుమతించు",
   "payout.consent.done": "ధన్యవాదాలు. ఇప్పుడు మీ UPI IDని ధృవీకరించవచ్చు.",
+  "status.partial_refund": "పాక్షికంగా రీఫండ్ అయింది",
+  "status.refund_pending": "రీఫండ్ పెండింగ్",
+  "status.awaiting_payment": "చెల్లింపు కోసం వేచి ఉంది",
+  "web.booking.cancellationFee": "రద్దు రుసుము",
+  "web.booking.refundAmount": "రీఫండ్ మొత్తం",
+  "invoice.typeCustomer": "ఇన్‌వాయిస్",
 };
 
 const mr: Dict = {
@@ -209,6 +228,12 @@ const mr: Dict = {
   "payout.consent.body": "UPI वर पेमेंट पाठवण्यापूर्वी B-Seva त्यावर ₹1 पाठवून UPI ID तुमचाच आहे हे तपासते. सहमतीसाठी ‘परवानगी द्या’ दाबा.",
   "payout.consent.allow": "परवानगी द्या",
   "payout.consent.done": "धन्यवाद. आता तुमचा UPI ID तपासता येईल.",
+  "status.partial_refund": "अंशतः रिफंड झाले",
+  "status.refund_pending": "रिफंड प्रलंबित",
+  "status.awaiting_payment": "पेमेंटची प्रतीक्षा",
+  "web.booking.cancellationFee": "रद्दीकरण शुल्क",
+  "web.booking.refundAmount": "रिफंड रक्कम",
+  "invoice.typeCustomer": "इनव्हॉइस",
 };
 
 const kn: Dict = {
@@ -261,6 +286,12 @@ const kn: Dict = {
   "payout.consent.body": "ನಿಮ್ಮ ಪಾವತಿಗಳನ್ನು UPI ಗೆ ಕಳುಹಿಸುವ ಮೊದಲು, B-Seva ಅದಕ್ಕೆ ₹1 ಕಳುಹಿಸಿ UPI ID ನಿಮ್ಮದೇ ಎಂದು ಪರಿಶೀಲಿಸುತ್ತದೆ. ಒಪ್ಪಲು ‘ಅನುಮತಿಸಿ’ ಒತ್ತಿ.",
   "payout.consent.allow": "ಅನುಮತಿಸಿ",
   "payout.consent.done": "ಧನ್ಯವಾದಗಳು. ಈಗ ನಿಮ್ಮ UPI ID ಪರಿಶೀಲಿಸಬಹುದು.",
+  "status.partial_refund": "ಭಾಗಶಃ ರಿಫಂಡ್ ಆಗಿದೆ",
+  "status.refund_pending": "ರಿಫಂಡ್ ಬಾಕಿ",
+  "status.awaiting_payment": "ಪಾವತಿಗಾಗಿ ಕಾಯಲಾಗುತ್ತಿದೆ",
+  "web.booking.cancellationFee": "ರದ್ದು ಶುಲ್ಕ",
+  "web.booking.refundAmount": "ರಿಫಂಡ್ ಮೊತ್ತ",
+  "invoice.typeCustomer": "ಇನ್‌ವಾಯ್ಸ್",
 };
 
 const ta: Dict = {
@@ -313,6 +344,12 @@ const ta: Dict = {
   "payout.consent.body": "உங்கள் கட்டணங்களை UPI-க்கு அனுப்பும் முன், B-Seva அதற்கு ₹1 அனுப்பி அந்த UPI ID உங்களுடையது என்பதைச் சரிபார்க்கும். ஒப்புக்கொள்ள ‘அனுமதி’ என்பதைத் தட்டவும்.",
   "payout.consent.allow": "அனுமதி",
   "payout.consent.done": "நன்றி. இப்போது உங்கள் UPI ID-ஐ சரிபார்க்கலாம்.",
+  "status.partial_refund": "பகுதியளவு பணம் திரும்பியது",
+  "status.refund_pending": "பணத்திருப்பம் நிலுவையில்",
+  "status.awaiting_payment": "கட்டணத்திற்காகக் காத்திருக்கிறது",
+  "web.booking.cancellationFee": "ரத்து கட்டணம்",
+  "web.booking.refundAmount": "பணத்திருப்பத் தொகை",
+  "invoice.typeCustomer": "விலைப்பட்டியல்",
 };
 
 const ml: Dict = {
@@ -365,6 +402,12 @@ const ml: Dict = {
   "payout.consent.body": "നിങ്ങളുടെ പേയ്‌മെന്റുകൾ UPI-യിലേക്ക് അയയ്ക്കുന്നതിന് മുമ്പ്, B-Seva അതിലേക്ക് ₹1 അയച്ച് ആ UPI ID നിങ്ങളുടേതാണെന്ന് പരിശോധിക്കും. സമ്മതിക്കാൻ ‘അനുവദിക്കുക’ ടാപ്പ് ചെയ്യുക.",
   "payout.consent.allow": "അനുവദിക്കുക",
   "payout.consent.done": "നന്ദി. ഇപ്പോൾ നിങ്ങളുടെ UPI ID പരിശോധിക്കാം.",
+  "status.partial_refund": "ഭാഗികമായി റീഫണ്ട് ചെയ്തു",
+  "status.refund_pending": "റീഫണ്ട് ബാക്കി",
+  "status.awaiting_payment": "പേയ്‌മെന്റിനായി കാത്തിരിക്കുന്നു",
+  "web.booking.cancellationFee": "റദ്ദാക്കൽ ഫീസ്",
+  "web.booking.refundAmount": "റീഫണ്ട് തുക",
+  "invoice.typeCustomer": "ഇൻവോയ്സ്",
 };
 
 export const paymentLocales: Record<Lang, Dict> = { en, hi, te, mr, kn, ta, ml };

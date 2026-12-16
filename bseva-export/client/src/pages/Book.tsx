@@ -75,7 +75,10 @@ export default function Book() {
 
   const virtualOn =
     Boolean(publicConfig?.virtual_puja_enabled) && pujaType.virtual_available !== false;
-  const inPersonBlocked = user?.role === "customer" && (!canBook || checking);
+  // Until the service-area check for the saved addresses answers, wait: showing "booking will unlock" (or the
+  // wizard) first would flash the wrong state. The wizard then starts at the address the check passed for.
+  const awaitingAvailability = user?.role === "customer" && (checking || status === "idle");
+  const inPersonBlocked = user?.role === "customer" && !canBook;
   const blockBooking = inPersonBlocked && !virtualOn;
   const forceVirtualOnly =
     user?.role === "customer" && virtualOn && !checking && status === "unavailable";
@@ -122,6 +125,10 @@ export default function Book() {
           <Button variant="outline" onClick={() => setLocation(inCustomerPortal ? "/customer" : "/services")}>
             {inCustomerPortal ? t("home.goDashboard") : t("web.book.browseServices")}
           </Button>
+        </div>
+      ) : awaitingAvailability ? (
+        <div className="min-h-[30vh] flex items-center justify-center">
+          <Loader2 className="w-10 h-10 animate-spin text-primary" />
         </div>
       ) : blockBooking ? (
         <div className="pb-8 max-w-2xl space-y-4">

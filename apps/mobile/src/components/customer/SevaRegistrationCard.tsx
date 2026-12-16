@@ -1,5 +1,5 @@
 import type { SevaRegistration } from "@bseva/types";
-import { rupees, sevaTypeLabel } from "@bseva/config";
+import { rupees, sevaTypeLabelKey } from "@bseva/config";
 import { useRouter } from "expo-router";
 import { View } from "react-native";
 import { AppText, Card, PrimaryButton, StatusBadge } from "@/components/ui";
@@ -36,7 +36,7 @@ export function SevaRegistrationCard({ reg }: { reg: SevaRegistration }) {
   return (
     <Card style={{ gap: 6 }}>
       <AppText variant="small" color={colors.primary} style={{ fontWeight: "700" }}>
-        {sevaTypeLabel(reg.service_type)}
+        {t(sevaTypeLabelKey(reg.service_type))}
       </AppText>
       <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
         <AppText variant="h3" style={{ flex: 1, minWidth: 0 }} numberOfLines={2}>

@@ -6,8 +6,10 @@ export type StoredAvailability = {
   userId: string;
   status: ServiceAvailabilityStatus;
   checkedAt: number;
-  /** Coords used for this result — invalidate when My Address pin changes. */
+  /** Saved address pins used for this result — invalidate when any of them changes. */
   locationKey: string;
+  /** Saved address the result is for (the one in the service area, when there is one). */
+  addressId?: string | null;
 };
 
 export function locationKey(lat: number, lng: number): string {

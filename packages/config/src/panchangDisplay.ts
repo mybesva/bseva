@@ -21,10 +21,17 @@ export function formatSolarPanchangDate(iso: string): string {
   return formatIsoDateDdMmYyyy(iso);
 }
 
+/** "Day 5". Apps pass their translated label (calendar.lunarDay) so the word follows the app language. */
+export type PanchangDayLabel = (day: number) => string;
+const englishDayLabel: PanchangDayLabel = (day) => `Day ${day}`;
+
 /** Lunar date label derived from Panchangam API response for the selected Gregorian day. */
-export function formatLunarPanchangDate(data: PanchangDateParts | null | undefined): string | null {
+export function formatLunarPanchangDate(
+  data: PanchangDateParts | null | undefined,
+  dayLabel: PanchangDayLabel = englishDayLabel,
+): string | null {
   if (!data?.tithi || !data.lunarMonth) return null;
-  const day = data.lunarDay != null ? ` · Day ${data.lunarDay}` : "";
+  const day = data.lunarDay != null ? ` · ${dayLabel(data.lunarDay)}` : "";
   const paksha = data.paksha ? ` (${data.paksha})` : "";
   return `${data.lunarMonth} · ${data.tithi}${paksha}${day}`;
 }
@@ -48,23 +55,25 @@ export function formatPanchangDateSubtitle(
   calendarType: PanchangCalendarType,
   isoDate: string,
   data?: PanchangDateParts | null,
+  dayLabel: PanchangDayLabel = englishDayLabel,
 ): string | null {
   void isoDate;
   if (calendarType === "lunar") {
-    return formatLunarPanchangDate(data);
+    return formatLunarPanchangDate(data, dayLabel);
   }
   // Solar mode: solar (Souramana) month and day — not the lunar month / tithi.
-  return formatSolarMonthLabel(data);
+  return formatSolarMonthLabel(data, dayLabel);
 }
 
 /** Solar month label for solar mode, e.g. "Purattasi · Day 23" (API solarMonth/solarDay). */
 export function formatSolarMonthLabel(
   data: (PanchangDateParts & { solarMonth?: string; solarDay?: number | null }) | null | undefined,
+  dayLabel: PanchangDayLabel = englishDayLabel,
 ): string | null {
   const month = data?.solarMonth ?? data?.lunarMonth;
   if (!month) return null;
   const day = data?.solarDay ?? data?.lunarDay;
-  return day != null ? `${month} · Day ${day}` : month;
+  return day != null ? `${month} · ${dayLabel(day)}` : month;
 }
 
 /** API query calendar param — matches backend normalize_calendar_pref. */

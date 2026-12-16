@@ -322,15 +322,16 @@ def list_pujari_roles(db: Session = Depends(get_db)):
 
 
 # The booking stays live when a pujari cancels late (it goes back out to other pujaris), so customers are not
-# promised a refund. Overrides older stored text in every language. Translations need native-speaker review.
+# promised a refund. Customers are not told about the pujari's own penalty. Overrides older stored text in every
+# language. Translations need native-speaker review.
 _UNDER_24H_CANCEL_BODY = {
-    "en": "100% cancellation charge, no refund. If the pujari cancels in this window, the pujari is charged 100% of that puja’s cost (same as a no-show) and your booking stays active while we arrange another pujari.",
-    "hi": "100% रद्दीकरण शुल्क, कोई वापसी नहीं। इस अवधि में पुजारी रद्द करे तो पूजा की पूरी लागत पुजारी के वॉलेट से ली जाती है, और आपकी बुकिंग जारी रहती है; हम दूसरे पुजारी की व्यवस्था करते हैं।",
-    "te": "100% రద్దు రుసుము, వాపసు లేదు. ఈ సమయంలో పూజారి రద్దు చేస్తే, పూజ పూర్తి ఖర్చు పూజారి వాలెట్ నుంచి తీసుకుంటాం. మీ బుకింగ్ కొనసాగుతుంది, మేము మరో పూజారిని ఏర్పాటు చేస్తాం.",
-    "kn": "100% ರದ್ದತಿ ಶುಲ್ಕ, ಮರುಪಾವತಿ ಇಲ್ಲ. ಈ ಅವಧಿಯಲ್ಲಿ ಪೂಜಾರಿ ರದ್ದುಪಡಿಸಿದರೆ, ಪೂಜೆಯ ಪೂರ್ಣ ವೆಚ್ಚವನ್ನು ಪೂಜಾರಿಯ ವಾಲೆಟ್‌ನಿಂದ ಕಡಿತಗೊಳಿಸಲಾಗುತ್ತದೆ. ನಿಮ್ಮ ಬುಕಿಂಗ್ ಮುಂದುವರಿಯುತ್ತದೆ, ನಾವು ಬೇರೆ ಪೂಜಾರಿಯನ್ನು ವ್ಯವಸ್ಥೆ ಮಾಡುತ್ತೇವೆ.",
-    "ta": "100% ரத்து கட்டணம், பணம் திருப்பித் தரப்படாது. இந்த நேரத்தில் பூசாரி ரத்து செய்தால், பூஜையின் முழு செலவு பூசாரியின் வாலெட்டில் இருந்து கழிக்கப்படும். உங்கள் முன்பதிவு தொடரும், நாங்கள் வேறு பூசாரியை ஏற்பாடு செய்வோம்.",
-    "mr": "100% रद्द शुल्क, परतावा नाही. या कालावधीत पुजारीने रद्द केल्यास पूजेचा पूर्ण खर्च पुजारीच्या वॉलेटमधून कापला जातो. तुमचे बुकिंग सुरू राहते आणि आम्ही दुसऱ्या पुजारीची व्यवस्था करतो.",
-    "ml": "100% റദ്ദാക്കൽ നിരക്ക്, റീഫണ്ട് ഇല്ല. ഈ സമയത്ത് പൂജാരി റദ്ദാക്കിയാൽ, പൂജയുടെ മുഴുവൻ ചെലവും പൂജാരിയുടെ വാലറ്റിൽ നിന്ന് ഈടാക്കും. നിങ്ങളുടെ ബുക്കിംഗ് തുടരും, ഞങ്ങൾ മറ്റൊരു പൂജാരിയെ ഏർപ്പാടാക്കും.",
+    "en": "100% cancellation charge, no refund. If the pujari cancels in this window, your booking stays active and we arrange another pujari.",
+    "hi": "100% रद्दीकरण शुल्क, कोई वापसी नहीं। इस अवधि में पुजारी रद्द करे तो आपकी बुकिंग जारी रहती है और हम दूसरे पुजारी की व्यवस्था करते हैं।",
+    "te": "100% రద్దు రుసుము, వాపసు లేదు. ఈ సమయంలో పూజారి రద్దు చేస్తే, మీ బుకింగ్ కొనసాగుతుంది, మేము మరో పూజారిని ఏర్పాటు చేస్తాం.",
+    "kn": "100% ರದ್ದತಿ ಶುಲ್ಕ, ಮರುಪಾವತಿ ಇಲ್ಲ. ಈ ಅವಧಿಯಲ್ಲಿ ಪೂಜಾರಿ ರದ್ದುಪಡಿಸಿದರೆ, ನಿಮ್ಮ ಬುಕಿಂಗ್ ಮುಂದುವರಿಯುತ್ತದೆ, ನಾವು ಬೇರೆ ಪೂಜಾರಿಯನ್ನು ವ್ಯವಸ್ಥೆ ಮಾಡುತ್ತೇವೆ.",
+    "ta": "100% ரத்து கட்டணம், பணம் திருப்பித் தரப்படாது. இந்த நேரத்தில் பூசாரி ரத்து செய்தால், உங்கள் முன்பதிவு தொடரும், நாங்கள் வேறு பூசாரியை ஏற்பாடு செய்வோம்.",
+    "mr": "100% रद्द शुल्क, परतावा नाही. या कालावधीत पुजारीने रद्द केल्यास तुमचे बुकिंग सुरू राहते आणि आम्ही दुसऱ्या पुजारीची व्यवस्था करतो.",
+    "ml": "100% റദ്ദാക്കൽ നിരക്ക്, റീഫണ്ട് ഇല്ല. ഈ സമയത്ത് പൂജാരി റദ്ദാക്കിയാൽ, നിങ്ങളുടെ ബുക്കിംഗ് തുടരും, ഞങ്ങൾ മറ്റൊരു പൂജാരിയെ ഏർപ്പാടാക്കും.",
 }
 
 
@@ -629,6 +630,16 @@ def virtual_precheck(request: Request, user=Depends(require_roles("customer"))):
     return {"ok": True, "blocked": False, "country_code": info.get("country_code")}
 
 
+
+def lead_notice_message(lead_hours: int) -> str:
+    """The exact notice the puja needs, worded like the apps (packages/config bookingLeadNotice): whole days from
+    48 hours up, otherwise hours ("1 hour", "36 hours")."""
+    h = max(1, int(lead_hours))
+    if h >= 48 and h % 24 == 0:
+        return f"This puja must be booked at least {h // 24} days in advance"
+    return f"This puja must be booked at least {h} hour{'' if h == 1 else 's'} in advance"
+
+
 @router.post("/bookings")
 def create_booking(
     body: BookingCreateIn,
@@ -731,15 +742,7 @@ def create_booking(
         earliest_allowed = datetime.now() + timedelta(hours=lead_hours)
 
     if booking_start < earliest_allowed:
-        if lead_hours <= 2:
-            msg = "This puja can only be booked for a time at least 2 hours from now"
-        elif lead_hours <= 24:
-            msg = "This puja must be booked at least 24 hours in advance"
-        elif lead_hours <= 48:
-            msg = "This puja must be booked at least 2 days in advance"
-        else:
-            msg = f"This puja must be booked at least {lead_hours} hours in advance"
-        raise HTTPException(400, msg)
+        raise HTTPException(400, lead_notice_message(lead_hours))
 
     if body.mode == "virtual" and not svc["virtual_available"]:
         raise HTTPException(400, "This service is not available as a virtual puja")
@@ -1513,7 +1516,16 @@ def list_bookings(
                      AND b.payment_status = 'paid'
                     )
                   )
-                ORDER BY b.booking_date ASC, b.start_time ASC NULLS LAST, b.created_at DESC
+                ORDER BY
+                  -- Live and upcoming pujas first (soonest first), then past ones (most recent first): the app asks
+                  -- for one page, so oldest-first left a busy pujari without their upcoming pujas and this month.
+                  CASE WHEN b.status = 'in_progress' OR b.booking_date >= (NOW() AT TIME ZONE 'Asia/Kolkata')::date
+                       THEN 0 ELSE 1 END,
+                  CASE WHEN b.status = 'in_progress' OR b.booking_date >= (NOW() AT TIME ZONE 'Asia/Kolkata')::date
+                       THEN b.booking_date END ASC,
+                  CASE WHEN b.status = 'in_progress' OR b.booking_date >= (NOW() AT TIME ZONE 'Asia/Kolkata')::date
+                       THEN b.start_time END ASC NULLS LAST,
+                  b.booking_date DESC, b.start_time DESC NULLS LAST, b.created_at DESC
                 LIMIT :lim OFFSET :off
                 """
             ),
@@ -1533,12 +1545,13 @@ def list_bookings(
         history_sql = ""
         history_order = "b.created_at DESC"
         if (bucket or "").strip().lower() == "history":
+            # Past days include bookings nobody accepted: the customer sees those as "Date passed".
             history_sql = """
                   AND (
                     lower(COALESCE(b.status, '')) IN ('completed', 'cancelled', 'rejected', 'refunded')
                     OR (
                       b.booking_date < (timezone('Asia/Kolkata', now()))::date
-                      AND lower(COALESCE(b.status, '')) IN ('confirmed', 'in_progress')
+                      AND lower(COALESCE(b.status, '')) IN ('pending', 'pending_acceptance', 'confirmed', 'in_progress')
                     )
                   )
             """
@@ -1639,6 +1652,30 @@ def _cancel_actor(user: dict, booking: dict) -> str:
     raise HTTPException(403, "Not allowed")
 
 
+CANCEL_AFTER_START = (
+    "This puja's start time has passed, so it can no longer be cancelled here. "
+    "Please raise a ticket and B-Seva support will help with this booking."
+)
+PUJARI_CANCEL_AFTER_DATE = (
+    "This puja's date has passed, so it can no longer be cancelled here. "
+    "Please contact B-Seva support about this booking."
+)
+
+
+def _cancel_closed_reason(user: dict, booking, actor: str) -> str | None:
+    """Past bookings are handled by the B-Seva team (admin "date passed" / "not completed" queues): a customer
+    cannot cancel once the puja's start time has passed, nor a pujari once its day is over. Admins always can."""
+    from app.booking_attention import puja_day_over, start_has_passed
+
+    if is_admin_like(user):
+        return None
+    if actor == "customer" and start_has_passed(booking.get("booking_date"), booking.get("start_time")):
+        return CANCEL_AFTER_START
+    if actor == "pujari" and puja_day_over(booking.get("booking_date")):
+        return PUJARI_CANCEL_AFTER_DATE
+    return None
+
+
 def _cancel_fee_and_refund(db, booking, policy: dict, actor: str, total: int, paid: bool) -> tuple[int, int]:
     """Customer fee is % of booking total. Pujari under-24h / 100% is no-show (100% of puja cost)."""
     if actor == "pujari":
@@ -1651,9 +1688,10 @@ def _cancel_fee_and_refund(db, booking, policy: dict, actor: str, total: int, pa
         return fee, 0
     if not paid:
         return 0, 0
-    fee = int(round(total * int(policy.get("fee_percent") or 0) / 100))
-    refund = int(round(total * int(policy.get("refund_percent") or 0) / 100))
-    return fee, refund
+    fee = min(total, int(round(total * int(policy.get("fee_percent") or 0) / 100)))
+    # The refund is what the fee leaves, so fee + refund is always the amount paid (rounding each share
+    # separately lost a paisa on odd totals, e.g. ₹7,332.85 → ₹733.28 + ₹6,599.56).
+    return fee, max(0, total - fee)
 
 
 PUJARI_CANCEL_WALLET_BLOCKED = (
@@ -1828,6 +1866,9 @@ def cancel_preview(booking_id: str, user=Depends(current_user), db: Session = De
     actor = _cancel_actor(user, b)
     if b["status"] not in ("pending", "pending_acceptance", "confirmed"):
         raise HTTPException(400, f"Cannot cancel a booking in status {b['status']}")
+    closed = _cancel_closed_reason(user, b, actor)
+    if closed:
+        raise HTTPException(400, closed)
     hours = hours_until(b["booking_date"], b["start_time"])
     policy = cancel_policy(hours, db=db, actor=actor)
     total = int(b["total_paise"] or 0)
@@ -1867,6 +1908,9 @@ def cancel_booking(booking_id: str, reason: str | None = None, user=Depends(curr
         raise HTTPException(400, "Already cancelled")
     if b["status"] not in ("pending", "pending_acceptance", "confirmed"):
         raise HTTPException(400, f"Cannot cancel a booking in status {b['status']}")
+    closed = _cancel_closed_reason(user, b, actor)
+    if closed:
+        raise HTTPException(400, closed)
     policy = cancel_policy(hours_until(b["booking_date"], b["start_time"]), db=db, actor=actor)
     total = int(b["total_paise"] or 0)
     paid = b["payment_status"] == "paid"
@@ -1927,10 +1971,11 @@ def cancel_booking(booking_id: str, reason: str | None = None, user=Depends(curr
 
         num = str(b.get("booking_number") or booking_id[:8])
         refund_note = ""
+        # Exact rupees and paise: the same amount the cancel preview, refund and credit note show.
         if refund and refund_to_wallet:
-            refund_note = f" A refund of ₹{int(refund) / 100:.0f} was credited to your wallet."
+            refund_note = f" A refund of ₹{int(refund) / 100:,.2f} was credited to your wallet."
         elif refund:
-            refund_note = f" A refund of ₹{int(refund) / 100:.0f} has been sent to your original payment method."
+            refund_note = f" A refund of ₹{int(refund) / 100:,.2f} has been sent to your original payment method."
         create_notification(
             db,
             user_id=str(b["customer_id"]),

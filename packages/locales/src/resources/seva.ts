@@ -405,7 +405,7 @@ const ml: Dict = {
   "seva.online": "ഓൺലൈൻ",
   "seva.hybrid": "ഹൈബ്രിഡ്",
   "seva.joinLive": "ലൈവിൽ ചേരുക",
-  "seva.free": "നിഃശुल്ക",
+  "seva.free": "സൗജന്യം",
   "seva.paid": "ശുല്കമുള്ള",
   "seva.upcoming": "വരാനിരിക്കുന്ന",
   "seva.live": "ലൈവ്",

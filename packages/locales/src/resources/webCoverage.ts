@@ -140,7 +140,7 @@ const en: Dict = {
   "web.pujariBookings.upcoming": "Upcoming",
   "web.pujariBookings.allStatuses": "All Statuses",
   "web.pujariBookings.clearFilters": "Clear Filters",
-  "web.pujariBookings.count": "{{count}} booking(s)",
+  "web.pujariBookings.count": "{{count}} bookings",
   "web.pujariBookings.none": "No bookings yet. New customer requests will appear here.",
   "web.pujariBookings.noMatches": "No bookings match your filters.",
   "web.pujariBookings.openDistance": "Open · {{distance}} Km",

@@ -54,7 +54,8 @@ export function MenuProfileHeader() {
         }}
       >
         {initials ? (
-          <AppText variant="h3" color={colors.navy}>
+          // secondaryForeground pairs with the secondary circle: navy in light mode, white in dark mode.
+          <AppText variant="h3" color={colors.secondaryForeground}>
             {initials}
           </AppText>
         ) : (

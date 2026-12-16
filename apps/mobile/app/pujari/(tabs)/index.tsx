@@ -1,4 +1,4 @@
-import { rupees } from "@bseva/config";
+import { pujariEarningsStats, rupees } from "@bseva/config";
 import type { Booking } from "@bseva/types";
 import { useQuery } from "@tanstack/react-query";
 import { useFocusEffect, useRouter } from "expo-router";
@@ -17,6 +17,7 @@ import { LoadingBlock, Screen } from "@/components/ui";
 import { useAuth } from "@/providers/AuthProvider";
 import { useI18n } from "@/providers/I18nProvider";
 import { apiClient } from "@/services/api";
+import { liveBookingPollInterval } from "@/utils/bookingQueries";
 import { pujariTodayScheduleBookings } from "@/utils/pujariTodaySchedule";
 import {
   filterAndSortBookings,
@@ -54,7 +55,12 @@ export default function PujariHome() {
   const { t } = useI18n();
   const router = useRouter();
   const profile = useQuery({ queryKey: ["pujari-profile"], queryFn: () => apiClient.getPujariProfile() });
-  const bookings = useQuery({ queryKey: ["bookings"], queryFn: () => apiClient.listBookings() });
+  const bookings = useQuery({
+    queryKey: ["bookings"],
+    queryFn: () => apiClient.listBookings(),
+    // While a puja is live, pick up the customer's completion (or a change from admin) without a pull-to-refresh.
+    refetchInterval: (query) => liveBookingPollInterval(query.state.data),
+  });
 
   useFocusEffect(
     useCallback(() => {
@@ -68,6 +74,8 @@ export default function PujariHome() {
   const showVerificationAlert = shouldShowPujariVerificationAlert(p);
 
   const stats = useMemo(() => pujariDashboardStats(allBookings, now), [allBookings, now]);
+  // Same Dakshina rule and data as the Earnings tab, so "this month" matches there.
+  const earnings = useMemo(() => pujariEarningsStats(allBookings, [], now), [allBookings, now]);
 
   const ongoing = useMemo(
     () => filterAndSortBookings(allBookings, (b) => isOngoingBooking(b, now), now),
@@ -152,10 +160,10 @@ export default function PujariHome() {
         <PujariStatGrid
           requestCount={stats.requestCount}
           scheduledCount={stats.scheduledCount}
-          monthDakshina={rupees(stats.monthEarnings)}
-          totalDakshina={rupees(stats.totalEarnings)}
+          monthDakshina={rupees(earnings.thisMonth)}
+          totalDakshina={rupees(earnings.completed + earnings.pending)}
           completedCount={stats.completedCount}
-          completedEarnings={rupees(stats.completedEarnings)}
+          completedEarnings={rupees(earnings.completed)}
         />
 
         {featuredSection ? (

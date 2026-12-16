@@ -592,7 +592,7 @@ function DeletionDetailView({ id }: { id: string }) {
                       </td>
                       <td className="py-2 pr-3">{b.service_name}</td>
                       <td className="whitespace-nowrap py-2 pr-3">
-                        {formatDisplayDate(b.booking_date)} {b.start_time}
+                        {formatDisplayDate(b.booking_date)} {String(b.start_time || "").slice(0, 5)}
                       </td>
                       <td className="py-2 pr-3">{displayTokenLabel(b.status)}</td>
                       <td className="py-2 pr-3">

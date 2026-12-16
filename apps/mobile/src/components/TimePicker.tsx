@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { Platform, Pressable, View } from "react-native";
+import { Modal, Platform, Pressable, View } from "react-native";
 import DateTimePicker, { DateTimePickerEvent } from "@react-native-community/datetimepicker";
 import { Ionicons } from "@expo/vector-icons";
-import { Field } from "@/components/ui";
+import { AppText, Field, PrimaryButton } from "@/components/ui";
 import { useAppTheme } from "@/theme/ThemeContext";
 import { useI18n } from "@/providers/I18nProvider";
 
@@ -27,13 +27,19 @@ function dateToHm(d: Date) {
   return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-/** Web-like time: one typable field; tap clock or field opens native picker when available. */
+/**
+ * Web-like time: one typable field, and a clock button that opens the native picker (a dialog on Android, a
+ * bottom sheet with Done on iOS). iOS used to render its inline "compact" picker under the field as well, so the
+ * time showed twice ("10:00" and a "10:00 AM" pill).
+ */
 export function TimePicker({ value, onChange }: { value: string; onChange: (hhmm: string) => void }) {
   const { colors } = useAppTheme();
   const { t } = useI18n();
-  const display = (value || "10:00").slice(0, 5);
+  // An emptied field stays empty (showing the placeholder) instead of displaying a time that is not set.
+  const display = (value || "").slice(0, 5);
   const { h, m } = parseHm(display);
-  const [showAndroidPicker, setShowAndroidPicker] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [iosDraft, setIosDraft] = useState(() => hmToDate(h, m));
 
   function commitHm(raw: string) {
     const cleaned = raw.replace(/[^\d:]/g, "").slice(0, 5);
@@ -45,9 +51,14 @@ export function TimePicker({ value, onChange }: { value: string; onChange: (hhmm
     }
   }
 
-  function onNativeChange(_event: DateTimePickerEvent, selected?: Date) {
-    if (Platform.OS === "android") setShowAndroidPicker(false);
-    if (selected) onChange(dateToHm(selected));
+  function openPicker() {
+    setIosDraft(hmToDate(h, m));
+    setOpen(true);
+  }
+
+  function onAndroidChange(event: DateTimePickerEvent, selected?: Date) {
+    setOpen(false);
+    if (event.type === "set" && selected) onChange(dateToHm(selected));
   }
 
   const timeLabel = t("web.booking.time") === "web.booking.time" ? "Time" : t("web.booking.time");
@@ -55,14 +66,7 @@ export function TimePicker({ value, onChange }: { value: string; onChange: (hhmm
   return (
     <View style={{ gap: 6 }}>
       <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8 }}>
-        <Pressable
-          style={{ flex: 1 }}
-          onPress={() => {
-            if (Platform.OS === "android") setShowAndroidPicker(true);
-          }}
-          accessibilityRole="button"
-          accessibilityLabel={timeLabel}
-        >
+        <Pressable style={{ flex: 1 }} onPress={openPicker} accessibilityRole="button" accessibilityLabel={timeLabel}>
           <Field
             label={timeLabel}
             value={display}
@@ -71,32 +75,60 @@ export function TimePicker({ value, onChange }: { value: string; onChange: (hhmm
             placeholder="10:00"
           />
         </Pressable>
-        {Platform.OS === "android" ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={timeLabel}
-            onPress={() => setShowAndroidPicker(true)}
-            style={{
-              marginBottom: 4,
-              minWidth: 48,
-              minHeight: 48,
-              borderRadius: 10,
-              borderWidth: 1,
-              borderColor: colors.border,
-              alignItems: "center",
-              justifyContent: "center",
-              backgroundColor: colors.card,
-            }}
-          >
-            <Ionicons name="time-outline" size={22} color={colors.primary} />
-          </Pressable>
-        ) : null}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={timeLabel}
+          onPress={openPicker}
+          style={{
+            marginBottom: 4,
+            minWidth: 48,
+            minHeight: 48,
+            borderRadius: 10,
+            borderWidth: 1,
+            borderColor: colors.border,
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: colors.card,
+          }}
+        >
+          <Ionicons name="time-outline" size={22} color={colors.primary} />
+        </Pressable>
       </View>
-      {Platform.OS === "ios" ? (
-        <DateTimePicker mode="time" display="compact" value={hmToDate(h, m)} onChange={onNativeChange} />
+      {Platform.OS === "android" && open ? (
+        <DateTimePicker mode="time" display="default" is24Hour value={hmToDate(h, m)} onChange={onAndroidChange} />
       ) : null}
-      {Platform.OS === "android" && showAndroidPicker ? (
-        <DateTimePicker mode="time" display="default" is24Hour value={hmToDate(h, m)} onChange={onNativeChange} />
+      {Platform.OS === "ios" ? (
+        <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
+          <View style={{ flex: 1, justifyContent: "flex-end" }}>
+            <Pressable style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.45)" }} onPress={() => setOpen(false)} />
+            <View
+              style={{
+                backgroundColor: colors.background,
+                borderTopLeftRadius: 16,
+                borderTopRightRadius: 16,
+                padding: 16,
+                paddingBottom: 28,
+                gap: 12,
+              }}
+            >
+              <AppText variant="h3">{timeLabel}</AppText>
+              <DateTimePicker
+                mode="time"
+                display="spinner"
+                value={iosDraft}
+                onChange={(_e, selected) => selected && setIosDraft(selected)}
+                textColor={colors.foreground}
+              />
+              <PrimaryButton
+                title={t("common.done")}
+                onPress={() => {
+                  onChange(dateToHm(iosDraft));
+                  setOpen(false);
+                }}
+              />
+            </View>
+          </View>
+        </Modal>
       ) : null}
     </View>
   );

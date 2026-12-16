@@ -48,7 +48,7 @@ const FALLBACK: LegalPolicy[] = [
     points: [
       { title: "More than 48 Hours", body: "10% cancellation charge, 90% refund to Customer Wallet." },
       { title: "24–48 hours", body: "50% cancellation charge, 50% refund to Customer Wallet." },
-      { title: "Less than 24 Hours", body: "100% cancellation charge, no refund. If the pujari cancels in this window, the pujari is charged 100% of that puja’s cost (same as a no-show) and your booking stays active while we arrange another pujari." },
+      { title: "Less than 24 Hours", body: "100% cancellation charge, no refund. If the pujari cancels in this window, your booking stays active and we arrange another pujari." },
     ],
   },
   {

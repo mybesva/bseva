@@ -107,6 +107,13 @@ def blocked_reason(booking: dict[str, Any], rules: dict[str, Any], now: datetime
         return "RESCHEDULE_DISABLED", "Rescheduling is not available right now."
     if booking.get("status") not in RESCHEDULABLE_STATUSES or booking.get("payment_status") != "paid":
         return "RESCHEDULE_NOT_ALLOWED", "This booking can no longer be rescheduled."
+    if booking_start(booking) <= now:
+        # Past bookings are followed up by the B-Seva team (admin "date passed" / "not completed" queues).
+        return (
+            "RESCHEDULE_START_PASSED",
+            "This puja's start time has passed, so it can no longer be rescheduled. "
+            "Please raise a ticket and B-Seva support will help with this booking.",
+        )
     if not outside_cutoff(booking_start(booking), now, rules["cutoff_hours"]):
         return (
             "RESCHEDULE_CUTOFF",

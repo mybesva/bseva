@@ -6,10 +6,23 @@ import { api, apiBase, downloadInvoicePdf, getToken, rupees } from "@/lib/api";
 import { formatDisplayDateTime } from "@/lib/formatDate";
 import { useI18n } from "@/i18n/I18nProvider";
 import { toast } from "sonner";
+import { displayTokenLabel } from "@bseva/config";
+
+// Same names as the app's Invoices screen: a tax invoice, and the refund note issued when a booking is refunded.
+const INVOICE_TYPE_LABELS: Record<string, string> = {
+  customer: "invoice.typeCustomer",
+  credit_note: "mobile.invoiceTypeCreditNote",
+  settlement: "mobile.invoiceTypeSettlement",
+};
 
 export default function CustomerInvoicesPage() {
   const { t } = useI18n();
   const [rows, setRows] = useState<any[]>([]);
+
+  function invoiceTypeLabel(type: unknown) {
+    const key = INVOICE_TYPE_LABELS[String(type || "")];
+    return key ? t(key) : displayTokenLabel(String(type || ""));
+  }
 
   useEffect(() => {
     api<any[]>("/invoices")
@@ -52,7 +65,7 @@ export default function CustomerInvoicesPage() {
             </CardHeader>
             <CardContent className="text-sm text-muted-foreground space-y-2">
               <div>
-                {t("invoice.type")}: {inv.invoice_type}
+                {t("invoice.type")}: {invoiceTypeLabel(inv.invoice_type)}
               </div>
               <div>
                 {t("invoice.created")}: {formatDisplayDateTime(inv.created_at)}

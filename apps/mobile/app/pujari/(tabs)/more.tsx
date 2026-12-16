@@ -25,7 +25,10 @@ export default function PujariMore() {
       : []),
     { href: "/pujari/profile", label: t("mobile.profile"), icon: "person-outline" as const },
     ...(profile.data?.is_head_pujari
-      ? [{ href: "/pujari/head/pujaris", label: t("nav.pujariDirectory"), icon: "people-outline" as const }]
+      ? [
+          { href: "/pujari/head/pujaris", label: t("nav.pujariDirectory"), icon: "people-outline" as const },
+          { href: "/pujari/head/ratings", label: t("nav.headRatings"), icon: "star-outline" as const },
+        ]
       : []),
     { href: "/pujari/documents", label: t("nav.documents"), icon: "document-outline" as const },
     { href: "/pujari/availability", label: t("nav.availability"), icon: "calendar-outline" as const },

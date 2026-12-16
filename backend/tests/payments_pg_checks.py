@@ -1932,6 +1932,143 @@ def check_payout_details_verification_gates_payouts():
     expect(r.status_code == 409 and "Secure ID" in r.text, f"unconfigured {r.status_code}")
 
 
+# ---------------------------------------------------------------- past bookings, cancel split and refund re-checks
+
+
+def _move_to_past(booking_id: str, days: int = 3) -> None:
+    sql(
+        "UPDATE bookings SET booking_date = (NOW() AT TIME ZONE 'Asia/Kolkata')::date - :d WHERE id = CAST(:id AS uuid)",
+        d=days,
+        id=booking_id,
+    )
+
+
+def _refund_status(refund_id: str) -> str:
+    return one("SELECT status FROM refunds WHERE refund_id = :r", r=refund_id)["status"]
+
+
+def check_refund_job_settles_open_refunds_without_recheck():
+    """QA: a Cashfree refund stayed "processing" for weeks; a newer one settled only after pressing Re-check."""
+    from app import worker
+
+    enable_cashfree()
+    run_refunds = worker.JOBS["refunds"][1]
+    out = _paid_online_booking()
+    oid = out["payment"]["order_id"]
+    FAKE.refund_status = "PENDING"
+    expect(call("POST", f"/bookings/{out['id']}/cancel?reason=Plans%20changed%20for%20family", CUSTOMER).status_code == 200, "cancel")
+    row = one("SELECT * FROM refunds WHERE booking_id = CAST(:id AS uuid)", id=out["id"])
+    rid = row["refund_id"]
+    expect(row["status"] == "processing" and int(row["attempts"]) == 1, f"refund {row['status']} attempts {row['attempts']}")
+    FAKE.refunds[(oid, rid)]["refund_status"] = "SUCCESS"
+    run_refunds()  # checked a moment ago: not due again yet
+    expect(_refund_status(rid) == "processing", "re-checked inside the back-off")
+    # Even while the payments job fails on every run, the refunds job settles the refund on its own.
+    real = pay_service.expire_unpaid_bookings
+    pay_service.expire_unpaid_bookings = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("simulated payments job failure"))
+    try:
+        sql("UPDATE refunds SET last_attempt_at = NOW() - INTERVAL '2 minutes' WHERE refund_id = :r", r=rid)
+        worker._run_locked("payments", worker.JOBS["payments"][1])
+        expect(_refund_status(rid) == "processing", "the failing payments job settled it")
+        worker._run_locked("refunds", run_refunds)
+    finally:
+        pay_service.expire_unpaid_bookings = real
+    row = one("SELECT status, processed_at FROM refunds WHERE refund_id = :r", r=rid)
+    expect(row["status"] == "successful" and row["processed_at"] is not None, f"refund {dict(row)}")
+    expect(bk(out["id"])["payment_status"] in ("refunded", "partial_refund"), f"booking {bk(out['id'])['payment_status']}")
+    # A refund still open after weeks (e.g. held by Cashfree) is checked once a day, and still settles.
+    out2 = _paid_online_booking()
+    FAKE.refund_status = "ONHOLD"
+    expect(call("POST", f"/bookings/{out2['id']}/cancel?reason=Plans%20changed%20for%20family", CUSTOMER).status_code == 200, "cancel 2")
+    rid2 = one("SELECT refund_id FROM refunds WHERE booking_id = CAST(:id AS uuid)", id=out2["id"])["refund_id"]
+    FAKE.refunds[(out2["payment"]["order_id"], rid2)]["refund_status"] = "SUCCESS"
+    sql(
+        "UPDATE refunds SET created_at = NOW() - INTERVAL '36 days', attempts = 900, "
+        "last_attempt_at = NOW() - INTERVAL '3 hours' WHERE refund_id = :r",
+        r=rid2,
+    )
+    run_refunds()
+    expect(_refund_status(rid2) == "processing", "a 36-day-old refund was checked again within the day")
+    sql("UPDATE refunds SET last_attempt_at = NOW() - INTERVAL '25 hours' WHERE refund_id = :r", r=rid2)
+    run_refunds()
+    expect(_refund_status(rid2) == "successful", "old refund not settled by the job")
+
+
+def check_cancel_split_keeps_every_paisa():
+    """QA: ₹7,332.85 cancelled more than 48h ahead showed ₹733.28 + ₹6,599.56 = ₹7,332.84."""
+    svc = prepare_catalogue()
+    set_wallet(CUSTOMER, 5_000_000)
+    out = call("POST", "/bookings", CUSTOMER, booking_body(svc)).json()
+    sql("UPDATE bookings SET total_paise = 733285 WHERE id = CAST(:id AS uuid)", id=out["id"])
+    pv = call("GET", f"/bookings/{out['id']}/cancel-preview", CUSTOMER).json()
+    fee = int(round(733285 * int(pv["fee_percent"]) / 100))
+    expect((pv["fee_paise"], pv["refund_paise"]) == (fee, 733285 - fee), f"preview {pv}")
+    before = wallet(CUSTOMER)
+    r = call("POST", f"/bookings/{out['id']}/cancel?reason=Plans%20changed%20for%20family", CUSTOMER)
+    expect(r.status_code == 200 and (r.json()["fee_paise"], r.json()["refund_paise"]) == (fee, 733285 - fee), r.text[:300])
+    expect(wallet(CUSTOMER) == before + 733285 - fee, "wallet credit")
+    c = one("SELECT fee_paise, refund_paise FROM cancellations WHERE booking_id = CAST(:id AS uuid)", id=out["id"])
+    expect(int(c["fee_paise"]) + int(c["refund_paise"]) == 733285, f"cancellation {dict(c)}")
+
+
+def check_past_bookings_are_closed_to_live_actions():
+    """QA: past requests could still be accepted, past confirmed bookings started, and customers saw them as live."""
+    svc = prepare_catalogue()
+    set_wallet(CUSTOMER, 5_000_000)
+    # A request nobody answered before its day.
+    request = call("POST", "/bookings", CUSTOMER, booking_body(svc)).json()
+    expect(offers(request["id"]) >= 1, "no offer to the pujari")
+    _move_to_past(request["id"])
+    for action, body in (("accept", {"terms_accepted": True, "terms_version": "2026-01"}), ("reject", {"reason": None})):
+        r = call("POST", f"/bookings/{request['id']}/{action}", PUJARI, body)
+        expect(r.status_code == 400 and "start time has passed" in r.text, f"{action} {r.status_code} {r.text[:200]}")
+    expect(bk(request["id"])["status"] == "pending_acceptance", "past request changed")
+    # The customer sees "Date passed" (list, details and history) and can neither cancel nor reschedule it.
+    listed = {b["id"]: b for b in call("GET", "/bookings?limit=200", CUSTOMER).json()["items"]}
+    expect(listed[request["id"]]["customer_display_status"] == "date_passed", "list status")
+    expect(call("GET", f"/bookings/{request['id']}", CUSTOMER).json()["customer_display_status"] == "date_passed", "details status")
+    in_history = False
+    for page in range(1, 6):
+        items = call("GET", f"/bookings?bucket=history&limit=200&page={page}", CUSTOMER).json()["items"]
+        in_history = in_history or any(b["id"] == request["id"] for b in items)
+        if in_history or len(items) < 200:
+            break
+    expect(in_history, "not in history")
+    for method, path in (("GET", "cancel-preview"), ("POST", "cancel?reason=Plans%20changed%20for%20family")):
+        r = call(method, f"/bookings/{request['id']}/{path}", CUSTOMER)
+        expect(r.status_code == 400 and "support" in r.text, f"{path} {r.status_code} {r.text[:200]}")
+    summary = call("GET", f"/bookings/{request['id']}/reschedule", CUSTOMER).json()
+    expect(summary["blocked_code"] == "RESCHEDULE_START_PASSED" and not summary["eligible"], f"reschedule {summary}")
+    new_day = (date.today() + timedelta(days=30)).isoformat()
+    moved = call("POST", f"/bookings/{request['id']}/reschedule", CUSTOMER, {"new_date": new_day, "new_start_time": "10:00"})
+    expect(moved.status_code == 400 and "RESCHEDULE_START_PASSED" in moved.text, f"reschedule {moved.status_code} {moved.text[:200]}")
+    # Admins still can cancel it.
+    r = call("POST", f"/bookings/{request['id']}/cancel?reason=Customer%20called%20support", SUPER)
+    expect(r.status_code == 200 and bk(request["id"])["status"] == "cancelled", f"admin cancel {r.status_code} {r.text[:200]}")
+    # An accepted booking whose day passed without the puja being started.
+    accepted = call("POST", "/bookings", CUSTOMER, booking_body(svc)).json()
+    r = call("POST", f"/bookings/{accepted['id']}/accept", PUJARI, {"terms_accepted": True, "terms_version": "2026-01"})
+    expect(r.status_code == 200, f"accept {r.status_code} {r.text[:200]}")
+    _move_to_past(accepted["id"])
+    for path, body in (("start-otp/request", None), ("start-otp/verify", {"code": "123456"})):
+        r = call("POST", f"/bookings/{accepted['id']}/{path}", PUJARI, body)
+        expect(r.status_code == 400 and "date has passed" in r.text, f"{path} {r.status_code} {r.text[:200]}")
+    r = call("POST", f"/bookings/{accepted['id']}/cancel?reason=Could%20not%20reach%20the%20customer", PUJARI)
+    expect(r.status_code == 400 and bk(accepted["id"])["pujari_id"], f"pujari cancel {r.status_code} {r.text[:200]}")
+    expect(call("GET", f"/bookings/{accepted['id']}", CUSTOMER).json()["customer_display_status"] == "date_passed", "not completed")
+    # A puja that was started stays completable with the completion code, whatever the date.
+    sql(
+        "UPDATE bookings SET status = 'in_progress', started_at = NOW() - INTERVAL '3 hours' WHERE id = CAST(:id AS uuid)",
+        id=accepted["id"],
+    )
+    _reset_otp_limits()
+    r = call("POST", f"/bookings/{accepted['id']}/complete-otp/request", PUJARI)
+    expect(r.status_code == 200, f"complete code {r.status_code} {r.text[:200]}")
+    code = call("GET", f"/bookings/{accepted['id']}/complete-otp", PUJARI).json()["code"]
+    r = call("POST", f"/bookings/{accepted['id']}/complete-otp/verify", CUSTOMER, {"code": code})
+    expect(r.status_code == 200 and bk(accepted["id"])["status"] == "completed", f"complete {r.status_code} {r.text[:200]}")
+
+
 CHECKS = {name[len("check_"):]: fn for name, fn in list(globals().items()) if name.startswith("check_")}
 
 if __name__ == "__main__":

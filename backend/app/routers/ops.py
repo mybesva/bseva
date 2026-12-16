@@ -415,6 +415,10 @@ def import_samagri(
         raise HTTPException(404, "Service not found")
 
     errors: list[str] = []
+    # Shown in yellow: the admin can still save (a row with no name is left out; some items need no quantity).
+    warnings: list[str] = []
+    skipped_rows: list[int] = []  # no item name: not saved
+    no_quantity: list[dict] = []  # saved without a quantity
     seen: dict[str, int] = {}
     clean_rows = []
     for i, r in enumerate(body.rows, 1):
@@ -423,14 +427,16 @@ def import_samagri(
         qty = " ".join(r.qty.split())
         who = r.provided_by.strip().upper()
         if not name:
-            errors.append(f"Row {n}: item name is missing")
+            warnings.append(f"Row {n}: no item name, so this row is left out")
+            skipped_rows.append(n)
             continue
         if len(name) > 120 or len(qty) > 40 or len(r.unit or "") > 30 or len(r.item_name_te or "") > 120:
             errors.append(f"Row {n}: {name[:40]} has a value that is too long")
             continue
         if not qty:
-            errors.append(f"Row {n}: quantity is missing for {name}")
-            continue
+            # Some items need no quantity (e.g. clothes): saved without one.
+            warnings.append(f"Row {n}: no quantity for {name} (saved without a quantity)")
+            no_quantity.append({"row": n, "item_name": name})
         if who not in ("BSEVA", "CUSTOMER"):
             errors.append(f"Row {n}: Who Provides must be B-Seva Kit or Customer Arranges ({name})")
             continue
@@ -441,7 +447,7 @@ def import_samagri(
         seen[key] = n
         clean_rows.append({"row": n, "name": name, "te": " ".join((r.item_name_te or "").split()) or None,
                            "qty": qty, "unit": (r.unit or "").strip() or None, "who": who, "optional": r.optional})
-    if not body.rows:
+    if not clean_rows and not errors:
         errors.append("The file has no items")
 
     catalogue = db.execute(
@@ -505,6 +511,9 @@ def import_samagri(
         "ok": not errors,
         "dry_run": body.dry_run,
         "errors": errors,
+        "warnings": warnings,
+        "skipped_rows": skipped_rows,
+        "no_quantity": no_quantity,
         "summary": summary,
         "rows": [
             {"row": p["row"], "item_name": p["name"], "matched_name": p["matched_name"], "qty": p["qty"],
@@ -570,7 +579,7 @@ def import_samagri(
                 """
             ),
             {"s": sid, "i": item_id, "req": not p["optional"], "opt": p["optional"], "cp": p["who"] == "CUSTOMER",
-             "ord": order, "qty": _qty_number(p["qty"]), "unit": p["unit"], "prov": p["who"], "qs": p["qty"]},
+             "ord": order, "qty": _qty_number(p["qty"]), "unit": p["unit"], "prov": p["who"], "qs": p["qty"] or None},
         )
     if removing:
         db.execute(

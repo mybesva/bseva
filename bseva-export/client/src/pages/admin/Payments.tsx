@@ -307,7 +307,7 @@ export default function Payments() {
                 <TableCell className="text-green-600">{rupees(b.platform_fee_paise)}</TableCell>
                 <TableCell className="text-blue-600">{rupees(b.pujari_payable_paise)}</TableCell>
                 <TableCell>
-                  {formatDisplayDate(b.booking_date)} {b.start_time || ""}
+                  {formatDisplayDate(b.booking_date)} {String(b.start_time || "").slice(0, 5)}
                 </TableCell>
                 <TableCell>
                   <Badge className={statusColors[pay] || "bg-muted text-foreground"}>

@@ -1,5 +1,5 @@
 """Admin booking queues: every live puja booking belongs to exactly one queue (unpaid ones are in none)."""
-from datetime import date, datetime
+from datetime import date, datetime, time
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import text
@@ -86,6 +86,48 @@ def is_date_passed(status: str | None, pujari_id, needs_reassignment: bool | Non
         or (st == "rejected" and bool(needs_reassignment))
     )
     return bool(unresolved and booking_date is not None and booking_date < today_ist())
+
+
+def is_past_open_booking(status: str | None, pujari_id, needs_reassignment: bool | None, booking_date) -> bool:
+    """Python twin of the "date_passed" and "not_completed" queues together: the puja day is over and the booking
+    was never started, completed or closed. Customers see it as "Date passed" while the team follows it up."""
+    day = as_date(booking_date)
+    st = (status or "").strip().lower()
+    if st == "confirmed" and pujari_id:
+        return puja_day_over(day)
+    return is_date_passed(st, pujari_id, needs_reassignment, day)
+
+
+def puja_day_over(booking_date) -> bool:
+    """The puja's day has ended in India. Bookings store India dates, also for virtual pujas."""
+    day = as_date(booking_date)
+    return day is not None and day < today_ist()
+
+
+def start_has_passed(booking_date, start_time) -> bool:
+    """The scheduled start (India wall clock, as bookings store it) is in the past."""
+    from app.domain import hours_until
+
+    day = as_date(booking_date)
+    if isinstance(start_time, str):
+        try:
+            start_time = time.fromisoformat(start_time[:8])
+        except ValueError:
+            start_time = None
+    if day is None or not isinstance(start_time, time):
+        return False
+    return hours_until(day, start_time) <= 0
+
+
+def as_date(value) -> date | None:
+    if isinstance(value, datetime):
+        return value.date()
+    if value is None or isinstance(value, date):
+        return value
+    try:
+        return date.fromisoformat(str(value)[:10])
+    except ValueError:
+        return None
 
 
 def today_ist() -> date:

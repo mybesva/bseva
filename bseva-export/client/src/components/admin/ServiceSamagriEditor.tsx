@@ -80,6 +80,12 @@ type ImportRow = {
 type ImportResult = {
   ok: boolean;
   errors: string[];
+  /** Rows to check that still save: a row with no item name is left out, an item may have no quantity. */
+  warnings?: string[];
+  /** Rows with no item name: left out, not saved. */
+  skipped_rows?: number[];
+  /** Items saved without a quantity. */
+  no_quantity?: { row: number; item_name: string }[];
   summary: { items: number; new_items: number; added: number; updated: number; unchanged: number; removed: number };
   rows: {
     row: number;
@@ -824,6 +830,11 @@ export function ServiceSamagriEditor({
                   {preview.result.summary.updated} to update
                 </span>
                 <span className="rounded-full bg-muted px-3 py-1">{preview.result.summary.unchanged} no change</span>
+                {(preview.result.skipped_rows?.length ?? 0) > 0 && (
+                  <span className="rounded-full bg-rose-100 px-3 py-1 text-rose-800 dark:bg-rose-950 dark:text-rose-300">
+                    {preview.result.skipped_rows!.length} left out
+                  </span>
+                )}
                 {preview.result.summary.new_items > 0 && (
                   <span className="rounded-full bg-violet-100 px-3 py-1 text-violet-800 dark:bg-violet-950 dark:text-violet-300">
                     {preview.result.summary.new_items} new to the Samagri catalogue
@@ -838,6 +849,32 @@ export function ServiceSamagriEditor({
                       <li key={e}>{e}</li>
                     ))}
                   </ul>
+                </div>
+              )}
+              {(preview.result.skipped_rows?.length ?? 0) > 0 && (
+                <div className="rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-rose-900 dark:bg-rose-950/40 dark:text-rose-200">
+                  <p className="font-semibold">
+                    Not saved: {preview.result.skipped_rows!.length} row{preview.result.skipped_rows!.length === 1 ? "" : "s"} with no item name
+                  </p>
+                  <p className="mt-1">
+                    Row {preview.result.skipped_rows!.join(", ")}. These rows are left out. To include them, add the item
+                    name in the Excel and upload again.
+                  </p>
+                </div>
+              )}
+              {(preview.result.no_quantity?.length ?? 0) > 0 && (
+                <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+                  <p className="font-semibold">
+                    Saved without a quantity: {preview.result.no_quantity!.length} item{preview.result.no_quantity!.length === 1 ? "" : "s"}
+                  </p>
+                  <ul className="mt-1 list-disc pl-5">
+                    {preview.result.no_quantity!.map((r) => (
+                      <li key={r.row}>
+                        Row {r.row}: {r.item_name}
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="mt-1 text-xs">Fine for items like clothes or Dakshina. Add a quantity in the Excel if one is needed.</p>
                 </div>
               )}
               <div className="overflow-hidden rounded-lg border">
@@ -862,7 +899,9 @@ export function ServiceSamagriEditor({
                             <span className="block text-xs text-muted-foreground">matches "{r.matched_name}"</span>
                           )}
                         </td>
-                        <td className="px-2 py-1.5">{qtyWithUnit(r.qty, r.unit)}</td>
+                        <td className="px-2 py-1.5">
+                          {qtyWithUnit(r.qty, r.unit) || <span className="text-amber-700 dark:text-amber-300">No quantity</span>}
+                        </td>
                         <td className="px-2 py-1.5">{r.provided_by === "BSEVA" ? "B-Seva kit" : "Customer arranges"}</td>
                         <td className="px-2 py-1.5">{r.optional ? "Yes" : "No"}</td>
                         <td className="px-2 py-1.5">

@@ -221,6 +221,40 @@ def _parse_priests(s: str) -> tuple[int | None, int | None]:
     return min(nums), max(nums)
 
 
+def _split_samagri_line(line: str) -> list[str]:
+    """Split "A (50g), B (5 varieties, 2 each). C (500g)" into items.
+
+    A comma separates items only outside brackets, so "Fruits (5 varieties, 2 each)" stays one item. A full stop
+    right after a bracketed quantity and before a capitalised word is a typo for a comma in the source document;
+    other full stops ("St. Basil") are part of the name.
+    """
+    chunks: list[str] = []
+    depth = 0
+    start = 0
+    for i, ch in enumerate(line):
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth = max(0, depth - 1)
+        elif depth == 0 and ch == ",":
+            chunks.append(line[start:i])
+            start = i + 1
+        elif (
+            depth == 0
+            and ch == "."
+            and line[start:i].rstrip().endswith(")")
+            and re.match(r"\s+[A-Z]", line[i + 1 :])
+        ):
+            chunks.append(line[start:i])
+            start = i + 1
+    chunks.append(line[start:])
+    return [c.strip() for c in chunks if c.strip()]
+
+
+# "50g", "500 ml", "1 kg", "15 pcs", "1 pack": the unit belongs on the puja's samagri row (otherwise it shows as "pc").
+_QTY_WITH_UNIT = re.compile(r"^\s*\d+(?:\.\d+)?\s*([A-Za-z]+)\s*$")
+
+
 def _parse_samagri_blocks(text: str) -> dict[str, list[dict[str, str]]]:
     out: dict[str, list[dict[str, str]]] = {}
     parts = re.split(r"\n(?=\d+\.\s+)", text)
@@ -236,14 +270,16 @@ def _parse_samagri_blocks(text: str) -> dict[str, list[dict[str, str]]]:
         if qm:
             qty_line = qm.group(1).split("\n")[0].strip()
         items = []
-        for chunk in re.split(r",\s*", qty_line):
+        for chunk in _split_samagri_line(qty_line):
             chunk = chunk.strip().rstrip(".")
             if not chunk or len(chunk) < 3:
                 continue
             # "Turmeric Powder (50g)" or "Matchbox"
             mm = re.match(r"^(.+?)\s*\(([^)]+)\)\s*$", chunk)
             if mm:
-                items.append({"name": mm.group(1).strip(), "quantity": mm.group(2).strip(), "unit": ""})
+                qty = mm.group(2).strip()
+                um = _QTY_WITH_UNIT.match(qty)
+                items.append({"name": mm.group(1).strip(), "quantity": qty, "unit": um.group(1) if um else ""})
             else:
                 items.append({"name": chunk, "quantity": "1", "unit": "pc"})
         if items:

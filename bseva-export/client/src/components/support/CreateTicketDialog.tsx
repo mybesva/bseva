@@ -18,6 +18,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { api } from "@/lib/api";
+import { formatDisplayDate } from "@/lib/formatDate";
 import { CATEGORY_LABELS, PRIORITY_LABELS, SOURCE_LABELS, suggestedPriority } from "@/lib/supportTickets";
 import { toast } from "sonner";
 
@@ -288,7 +289,7 @@ export default function CreateTicketDialog({
               </Select>
               {selectedBooking && (
                 <p className="text-xs text-muted-foreground">
-                  {selectedBooking.booking_date} {selectedBooking.start_time || ""} · {selectedBooking.location_label || "—"}
+                  {formatDisplayDate(selectedBooking.booking_date)} {String(selectedBooking.start_time || "").slice(0, 5)} · {selectedBooking.location_label || "—"}
                   {selectedBooking.pujari_name ? ` · Pujari ${selectedBooking.pujari_name}` : ""}
                 </p>
               )}

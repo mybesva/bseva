@@ -4,6 +4,7 @@ import { router, useFocusEffect, useRouter } from "expo-router";
 import { useCallback, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { BackgroundStatusBar } from "@/components/BackgroundStatusBar";
 import { BrandLockup } from "@/components/BrandLockup";
 import { useAuth } from "@/providers/AuthProvider";
 import { useAppTheme } from "@/theme/ThemeContext";
@@ -87,6 +88,12 @@ function HeaderProfileAvatar({ onPress, label }: { onPress: () => void; label: s
   );
 }
 
+/** "B-Seva Admin" and "BSeva Admin" are the same label: compares letters and digits only, ignoring case. */
+function sameLabel(a?: string, b?: string) {
+  const key = (s?: string) => (s || "").replace(/[^a-z0-9]/gi, "").toLowerCase();
+  return key(a) !== "" && key(a) === key(b);
+}
+
 /** Previous screen, or home when the screen was opened directly (e.g. from a notification). */
 function goBack() {
   if (router.canGoBack()) router.back();
@@ -160,8 +167,11 @@ export function HomeBrandBar({
   const { colors } = useAppTheme();
   const { t } = useI18n();
   const nav = useRouter();
+  // Don't print the same name twice: the seeded admin accounts are called "BSeva Admin", like the "B-Seva Admin" title.
+  const showSubtitle = Boolean(subtitle) && !sameLabel(subtitle, title);
   return (
     <SafeAreaView edges={["top"]} style={{ backgroundColor: colors.background }}>
+      <BackgroundStatusBar />
       <View
         style={{
           paddingHorizontal: 16,
@@ -175,11 +185,11 @@ export function HomeBrandBar({
         <View style={{ flex: 1 }}>
           <BrandLockup variant="compact" height={60} />
           {title ? (
-            <AppText variant="h3" color={colors.navy} numberOfLines={1} style={{ marginTop: 2 }}>
+            <AppText variant="h3" color={colors.foreground} numberOfLines={1} style={{ marginTop: 2 }}>
               {title}
             </AppText>
           ) : null}
-          {subtitle ? (
+          {showSubtitle ? (
             <AppText variant="small" color={colors.mutedForeground} numberOfLines={1} style={{ marginTop: title ? 1 : 0 }}>
               {subtitle}
             </AppText>
@@ -187,7 +197,7 @@ export function HomeBrandBar({
         </View>
         {notificationsHref ? (
           <UnreadBell
-            color={colors.navy}
+            color={colors.foreground}
             label={t("mobile.notifications")}
             onPress={() => nav.push(notificationsHref as never)}
           />

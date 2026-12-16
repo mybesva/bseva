@@ -64,19 +64,22 @@ export function MenuProfileHeader({
   const photoUri =
     photo && typeof photo === "object" && "uri" in photo && typeof photo.uri === "string" ? photo.uri : null;
 
+  const isPujari = isPujariRole(user?.role);
+
   useFocusEffect(
     useCallback(() => {
       if (user?.id && photoKind !== "none") {
         void qc.invalidateQueries({ queryKey: ["customer-photo", photoKind, user.id] });
       }
-    }, [user?.id, photoKind, qc]),
+      // A name changed on the Profile screen shows here when the pujari comes back.
+      if (user?.id && isPujari) void qc.invalidateQueries({ queryKey: ["pujari-profile-badge", user.id] });
+    }, [user?.id, photoKind, isPujari, qc]),
   );
 
   useEffect(() => {
     if (photo) setPhotoOk(true);
   }, [photo]);
 
-  const isPujari = isPujariRole(user?.role);
   const profileQ = useQuery({
     queryKey: ["pujari-profile-badge", user?.id],
     enabled: Boolean(user?.id && isPujari),
@@ -85,6 +88,9 @@ export function MenuProfileHeader({
   });
   const badge = isPujari && profileQ.data ? verificationBadge(profileQ.data, colors) : null;
   const rating = user?.rating;
+  // Same name as the pujari Home greeting: the profile's full name when there is one, else the account name.
+  const profileName = isPujari ? String(profileQ.data?.full_name || "").trim() : "";
+  const displayName = profileName || user?.name || t("mobile.profile");
 
   return (
     <Pressable
@@ -125,7 +131,7 @@ export function MenuProfileHeader({
       <View style={{ flex: 1, justifyContent: "center" }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
           <AppText numberOfLines={1} style={{ fontSize: 17, lineHeight: 22, fontWeight: "700", flexShrink: 1 }}>
-            {user?.name || t("mobile.profile")}
+            {displayName}
           </AppText>
           {badge?.verified ? (
             <Ionicons name="checkmark-circle" size={18} color={colors.success} accessibilityLabel={t("pujari.verified")} />

@@ -1,3 +1,5 @@
+import { isExpiredBooking } from "./bookingSchedule";
+
 export function priestShare(b: {
   pujari_payable_paise?: number | null;
   base_price_paise?: number | null;
@@ -15,14 +17,17 @@ export function settlementAmountPaise(s: {
   return Number(s.settlement_amount_paise || s.amount_paise || s.pujari_amount_paise || 0);
 }
 
-function isSameCalendarMonth(a: Date, b: Date): boolean {
-  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth();
-}
-
+/**
+ * The one Dakshina rule for the pujari's Home card and Earnings (web and app): completed pujas, pujas in
+ * progress, and confirmed pujas not yet expired. A confirmed puja that expired without being started
+ * (`isExpiredBooking`, shown as Expired / Date passed in Bookings) is left out: no Dakshina is paid for it.
+ * "This month" is by the puja's date (YYYY-MM-DD), so it does not depend on the device's time zone.
+ */
 export function pujariEarningsStats(
   bookings: Array<{
     status?: string;
     booking_date?: string | null;
+    start_time?: string | null;
     pujari_payable_paise?: number | null;
     base_price_paise?: number | null;
     platform_fee_paise?: number | null;
@@ -35,22 +40,21 @@ export function pujariEarningsStats(
   }>,
   now = new Date()
 ) {
-  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+  const monthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
   let thisMonth = 0;
   let completed = 0;
   let pending = 0;
   const rows: typeof bookings = [];
   for (const b of bookings) {
     const status = String(b.status || "");
+    if (!["completed", "confirmed", "in_progress"].includes(status)) continue;
+    if (status === "confirmed" && isExpiredBooking(status, b.booking_date, b.start_time, now)) continue;
     const share = priestShare(b);
-    const d = b.booking_date ? new Date(String(b.booking_date).slice(0, 10)) : null;
-    if (["completed", "confirmed", "in_progress"].includes(status)) {
-      if (d && !Number.isNaN(d.getTime()) && isSameCalendarMonth(d, monthStart)) thisMonth += share;
-    }
+    if (String(b.booking_date || "").slice(0, 7) === monthKey) thisMonth += share;
     if (status === "completed") {
       completed += share;
       rows.push(b);
-    } else if (status === "confirmed" || status === "in_progress") {
+    } else {
       pending += share;
     }
   }

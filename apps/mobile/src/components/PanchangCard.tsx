@@ -34,6 +34,23 @@ function cleanLabel(text: string): string {
   return text.replace(/:\s*$/, "").trim();
 }
 
+/**
+ * Card colours: cream card, white tiles and navy text in light mode (unchanged); in dark mode the app's dark
+ * card, tile and text colours, so the card no longer stays light cream.
+ */
+function usePanchangColors() {
+  const { colors, theme } = useAppTheme();
+  const dark = theme === "dark";
+  return {
+    colors,
+    dark,
+    card: dark ? colors.card : colors.cream,
+    tile: dark ? colors.secondary : colors.white,
+    // Navy (#1A2B4A) in light mode, light grey in dark mode.
+    ink: colors.textSecondary,
+  };
+}
+
 function calendarTypeLabel(t: (key: string) => string, key: string, shortKey: string): string {
   const translated = t(key);
   if (translated !== key) return translated;
@@ -49,7 +66,7 @@ function CalendarTypeToggle({
   onChange: (next: PanchangCalendarType) => void;
 }) {
   const { t } = useI18n();
-  const { colors } = useAppTheme();
+  const { colors, tile, ink } = usePanchangColors();
   const options: { id: PanchangCalendarType; label: string }[] = [
     { id: "solar", label: calendarTypeLabel(t, "calendar.solarCalendar", "calendar.solar") },
     { id: "lunar", label: calendarTypeLabel(t, "calendar.lunarCalendar", "calendar.lunar") },
@@ -63,7 +80,7 @@ function CalendarTypeToggle({
         borderWidth: 1,
         borderColor: colors.border,
         overflow: "hidden",
-        backgroundColor: colors.white,
+        backgroundColor: tile,
       }}
     >
       {options.map((opt) => {
@@ -79,7 +96,7 @@ function CalendarTypeToggle({
               minHeight: 44,
               paddingVertical: 8,
               paddingHorizontal: 6,
-              backgroundColor: active ? colors.primary : colors.white,
+              backgroundColor: active ? colors.primary : tile,
               alignItems: "center",
               justifyContent: "center",
             }}
@@ -92,7 +109,7 @@ function CalendarTypeToggle({
                 lineHeight: 16,
                 fontWeight: active ? "700" : "500",
               }}
-              color={active ? colors.navy : colors.navy}
+              color={active ? colors.navy : ink}
             >
               {opt.label}
             </AppText>
@@ -112,7 +129,7 @@ function NavIconButton({
   label: string;
   icon: "chevron-back" | "chevron-forward";
 }) {
-  const { colors } = useAppTheme();
+  const { colors, tile, ink } = usePanchangColors();
   return (
     <Pressable
       accessibilityRole="button"
@@ -126,10 +143,10 @@ function NavIconButton({
         borderColor: colors.border,
         alignItems: "center",
         justifyContent: "center",
-        backgroundColor: colors.white,
+        backgroundColor: tile,
       }}
     >
-      <Ionicons name={icon} size={20} color={colors.navy} />
+      <Ionicons name={icon} size={20} color={ink} />
     </Pressable>
   );
 }
@@ -145,7 +162,7 @@ function PanchangField({
   highlight?: boolean;
   style?: ViewStyle;
 }) {
-  const { colors } = useAppTheme();
+  const { colors, tile, ink } = usePanchangColors();
   return (
     <View
       style={[
@@ -155,7 +172,7 @@ function PanchangField({
           borderRadius: radius.lg,
           borderWidth: 1,
           borderColor: highlight ? colors.primary : `${colors.border}99`,
-          backgroundColor: highlight ? `${colors.primary}14` : colors.white,
+          backgroundColor: highlight ? `${colors.primary}14` : tile,
           padding: OUTER_PAD,
           justifyContent: "center",
           gap: 6,
@@ -172,7 +189,7 @@ function PanchangField({
       </AppText>
       <AppText
         style={{ fontSize: 15, lineHeight: 20, fontWeight: "700" }}
-        color={colors.navy}
+        color={ink}
       >
         {value}
       </AppText>
@@ -182,7 +199,7 @@ function PanchangField({
 
 export function PanchangCard() {
   const { t } = useI18n();
-  const { colors } = useAppTheme();
+  const { colors, dark, card, tile, ink } = usePanchangColors();
   const [selectedDate, setSelectedDate] = useState(() => todayIsoDate());
   const [calendarType, setCalendarType] = useState<PanchangCalendarType>(DEFAULT_PANCHANG_CALENDAR);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -195,7 +212,9 @@ export function PanchangCard() {
 
   const data = panchang.data;
   const dateLabel = formatPanchangSelectedDate(calendarType, selectedDate, data);
-  const dateSubtitle = formatPanchangDateSubtitle(calendarType, selectedDate, data);
+  const dateSubtitle = formatPanchangDateSubtitle(calendarType, selectedDate, data, (day) =>
+    t("calendar.lunarDay", { day }),
+  );
   const onToday = isTodayIsoDate(selectedDate);
 
   const tithiValue = data
@@ -211,7 +230,7 @@ export function PanchangCard() {
         borderRadius: radius.lg,
         borderWidth: 1,
         borderColor: `${colors.border}CC`,
-        backgroundColor: colors.cream,
+        backgroundColor: card,
         padding: OUTER_PAD,
         gap: SECTION_GAP,
       }}
@@ -219,7 +238,7 @@ export function PanchangCard() {
       {/* Header */}
       <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingBottom: 2 }}>
         <Ionicons name="calendar-outline" size={22} color={colors.primary} />
-        <AppText style={{ fontSize: 23, lineHeight: 28, fontWeight: "700" }} color={colors.navy}>
+        <AppText style={{ fontSize: 23, lineHeight: 28, fontWeight: "700" }} color={ink}>
           {t("calendar.panchangam")}
         </AppText>
       </View>
@@ -246,7 +265,7 @@ export function PanchangCard() {
               borderRadius: radius.md,
               paddingVertical: 10,
               paddingHorizontal: 12,
-              backgroundColor: colors.white,
+              backgroundColor: tile,
               justifyContent: "center",
               gap: 4,
             }}
@@ -256,7 +275,7 @@ export function PanchangCard() {
               <View style={{ flex: 1, minWidth: 0 }}>
                 <AppText
                   style={{ fontSize: 14, lineHeight: 18, fontWeight: "600" }}
-                  color={colors.navy}
+                  color={ink}
                   numberOfLines={2}
                 >
                   {dateLabel}
@@ -295,12 +314,12 @@ export function PanchangCard() {
             borderRadius: radius.md,
             borderWidth: onToday ? 3 : 1,
             borderColor: onToday ? TODAY_ORANGE : TODAY_INACTIVE_BORDER,
-            backgroundColor: "#FFFFFF",
+            backgroundColor: tile,
           }}
         >
           <AppText
             style={{ fontSize: 14, fontWeight: onToday ? "700" : "600" }}
-            color={onToday ? TODAY_ACTIVE_TEXT : colors.primary}
+            color={onToday ? (dark ? colors.foreground : TODAY_ACTIVE_TEXT) : colors.primary}
           >
             {t("calendar.today")}
           </AppText>

@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { api, downloadBookingReceiptPdf, downloadInvoicePdf, openBookingReceiptHtml, rupees } from "@/lib/api";
-import { formatDisplayDate, formatDisplaySlot } from "@/lib/formatDate";
+import { formatDisplayDate, formatDisplaySlot, formatDisplayTime, minutesBetweenTimes } from "@/lib/formatDate";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { getLoginUrl } from "@/const";
 import { Calendar, Clock, MapPin, Printer, ArrowLeft, Loader2, Download, Share2 } from "lucide-react";
@@ -15,7 +15,7 @@ import PujariLiveTrackCard from "@/components/PujariLiveTrackCard";
 import BookingContactSupport from "@/components/BookingContactSupport";
 import ReportButton from "@/components/reports/ReportDialog";
 import RescheduleCard from "@/components/RescheduleCard";
-import { translatedTokenLabel } from "@bseva/config";
+import { hasBookingStarted, translatedTokenLabel } from "@bseva/config";
 import { useI18n } from "@/i18n/I18nProvider";
 import PrintableBSevaHeader from "@/components/PrintableBSevaHeader";
 import { shareSafely } from "@/lib/browserActions";
@@ -37,6 +37,8 @@ function statusColor(status: string) {
       return "bg-gray-100 text-gray-800";
     case "cancelled":
       return "bg-red-100 text-red-800";
+    case "date_passed":
+      return "bg-amber-100 text-amber-800";
     default:
       return "bg-gray-100 text-gray-800";
   }
@@ -106,8 +108,25 @@ export default function BookingReceipt() {
   const displayStatusLabel =
     displayStatus === "confirmed" ? t("web.booking.confirmed") : t(`status.${displayStatus}`);
   const slot = formatDisplaySlot(booking.booking_date, booking.start_time);
+  // The booking's own start and end (fixed when it was booked), not the service's current duration, which may
+  // have changed since; that only fills in when the booking has no end time.
+  const durationMinutes =
+    minutesBetweenTimes(booking.start_time, booking.end_time) ?? (Number(booking.duration_minutes) || 0);
+  const paymentStatusKey = `status.${booking.payment_status}`;
+  const paymentStatusLabel = booking.payment_status
+    ? translatedTokenLabel(t(paymentStatusKey), paymentStatusKey, String(booking.payment_status))
+    : "—";
+  const cancelFeePaise = Number(booking.cancel_fee_paise || 0);
+  const refundPaise = Number(booking.refund_paise || 0);
+  // Its day is over without the puja being started: the team follows it up (no cancel or reschedule here).
+  const datePassed = displayStatus === "date_passed";
+  // A cancelled or finished puja has no pujari still to be shared, so the "shared before your puja" hint goes.
+  const bookingClosed = ["cancelled", "completed"].includes(String(booking.status || "")) || datePassed;
+  // The server refuses a customer's cancel or reschedule once the puja's start time has passed.
   const canCancel =
     user?.role === "customer" &&
+    !datePassed &&
+    !hasBookingStarted(booking.booking_date, booking.start_time) &&
     ["pending", "pending_acceptance", "confirmed"].includes(String(booking.status || ""));
 
   async function cancelBooking() {
@@ -197,9 +216,24 @@ export default function BookingReceipt() {
           ) : null}
         </div>
 
+        {user?.role === "customer" && datePassed ? (
+          <Card className="mb-4 border-amber-300 bg-amber-50 print:hidden dark:bg-amber-950/30">
+            <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+              <p className="text-sm font-medium">{t("booking.datePassedNote")}</p>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setLocation(`/customer/support/new?booking=${encodeURIComponent(String(booking.id))}`)}
+              >
+                {t("chat.newChat")}
+              </Button>
+            </CardContent>
+          </Card>
+        ) : null}
+
         {user?.role === "customer" ? <BookingContactSupport bookingNumber={String(booking.booking_number || booking.id)} /> : null}
 
-        {user?.role === "customer" && (canCancel || Number(booking.reschedule_count || 0) > 0) ? (
+        {user?.role === "customer" && !datePassed && (canCancel || Number(booking.reschedule_count || 0) > 0) ? (
           <RescheduleCard
             bookingId={String(booking.id)}
             customerTimezone={booking.customer_timezone}
@@ -256,19 +290,21 @@ export default function BookingReceipt() {
                 <p className="text-muted-foreground flex items-center gap-1">
                   <Clock size="0.875rem" /> {t("web.booking.time")}
                 </p>
-                <p className="font-medium">{booking.start_time ||"—"}</p>
+                <p className="font-medium">{formatDisplayTime(booking.start_time)}</p>
               </div>
-              {booking.duration_minutes ? (
+              {durationMinutes ? (
                 <div>
                   <p className="text-muted-foreground">{t("web.booking.pujaDuration")}</p>
-                  <p className="font-medium">{formatPujaDuration(lang, booking.duration_minutes)}</p>
+                  <p className="font-medium">{formatPujaDuration(lang, durationMinutes)}</p>
                 </div>
               ) : null}
               <div className="sm:col-span-2">
                 <p className="text-muted-foreground">{t("web.booking.slot")}</p>
                 <p className="font-semibold text-base">{slot}</p>
                 {booking.end_time && (
-                  <p className="text-xs text-muted-foreground mt-0.5">{t("web.booking.endsApprox", { time: booking.end_time })}</p>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    {t("web.booking.endsApprox", { time: formatDisplayTime(booking.end_time) })}
+                  </p>
                 )}
               </div>
               <div>
@@ -287,7 +323,7 @@ export default function BookingReceipt() {
               <h3 className="font-semibold">{t("booking.payment")}</h3>
               <div className="flex justify-between">
                 <span className="text-muted-foreground">{t("common.status")}</span>
-                <span className="font-medium">{booking.payment_status ? t(`status.${booking.payment_status}`) : "—"}</span>
+                <span className="font-medium">{paymentStatusLabel}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-muted-foreground">{t("web.booking.base")}</span>
@@ -337,6 +373,18 @@ export default function BookingReceipt() {
                 <span>{t("common.total")}</span>
                 <span>{rupees(booking.total_paise)}</span>
               </div>
+              {cancelFeePaise > 0 && (
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">{t("web.booking.cancellationFee")}</span>
+                  <span>{rupees(cancelFeePaise)}</span>
+                </div>
+              )}
+              {refundPaise > 0 && (
+                <div className="flex justify-between font-semibold">
+                  <span>{t("web.booking.refundAmount")}</span>
+                  <span>{rupees(refundPaise)}</span>
+                </div>
+              )}
             </div>
 
             {booking.special_instructions ? (
@@ -346,22 +394,25 @@ export default function BookingReceipt() {
               </div>
             ) : null}
 
-            <div className="rounded-lg border p-4 space-y-2">
-              <h3 className="font-semibold">{t("booking.pujari")}</h3>
-              {showPujari ? (
-                <div className="space-y-1">
-                  <p className="font-medium">{booking.pujari_name}</p>
-                  {booking.pujari_phone && <p className="text-muted-foreground">{booking.pujari_phone}</p>}
-                </div>
-              ) : (
-                <p className="text-muted-foreground">
-                  {booking.pujari_reveal_note ||
-                    t("web.booking.pujariReveal")}
-                </p>
-              )}
-            </div>
+            {showPujari || !bookingClosed ? (
+              <div className="rounded-lg border p-4 space-y-2">
+                <h3 className="font-semibold">{t("booking.pujari")}</h3>
+                {showPujari ? (
+                  <div className="space-y-1">
+                    <p className="font-medium">{booking.pujari_name}</p>
+                    {booking.pujari_phone && <p className="text-muted-foreground">{booking.pujari_phone}</p>}
+                  </div>
+                ) : (
+                  <p className="text-muted-foreground">
+                    {booking.pujari_reveal_note ||
+                      t("web.booking.pujariReveal")}
+                  </p>
+                )}
+              </div>
+            ) : null}
 
             {user?.role === "customer" &&
+              !datePassed &&
               booking.mode !== "virtual" &&
               Boolean(booking.pujari_id) &&
               ["confirmed", "in_progress"].includes(String(booking.status || "")) && (

@@ -71,6 +71,15 @@ website. Paths: customer app `/my-bookings`, `/booking/<id>`, `/customer/...`, p
 
 Only builds made after this change open links; installed older builds keep opening the website.
 
+## URL schemes
+
+Each app registers its own URL scheme, so a scheme link opens the right app (the website hands back to the app
+after a Cashfree payment with `<scheme>://payment-return?...`): `bseva` (B-Seva), `bsevapujari` (B-Seva Pujari),
+`bsevaqa` (B-Seva QA), `bsevapujariqa` (B-Seva Pujari QA); the Admin apps use `bsevaadmin`. iOS takes it from
+`app.config.ts`; Android from the Gradle flags (`plugins/withBsevaAndroid.js`), so `expo config` shows the iOS value.
+The app tells the website its scheme at runtime (`APP_SCHEME` in `src/config/appVariant.ts`), and the website opens
+only these schemes (`bseva-export/client/src/lib/appReturn.ts`).
+
 ## QA apps (B-Seva QA, B-Seva Pujari QA)
 
 Testers use separate QA copies of the apps, so they can keep the live apps installed next to them. A QA app is the
@@ -84,6 +93,7 @@ same app with its own id, name and icon, always pointed at **qa.b-seva.com** (`I
 | Icon | `assets/icon-qa.png`, `android-variants/customer-qa/` | `assets/icon-pujari-qa.png`, `android-variants/pujari-qa/` |
 | Firebase (project b-seva-61ab7) | `google-services.json`, `GoogleService-Info.qa.plist` | `google-services.json`, `GoogleService-Info.pujari-qa.plist` |
 | App links | qa.b-seva.com only (`deploy/nginx/well-known-qa`) | qa.b-seva.com only |
+| URL scheme | `bsevaqa` | `bsevapujariqa` |
 | Store | Play Console internal testing, TestFlight | Play Console internal testing, TestFlight |
 
 Build them from `develop`:

@@ -29,7 +29,7 @@ export default function PujariReferral() {
       {q.isLoading ? <LoadingBlock /> : null}
       <ScrollView contentContainerStyle={{ padding: 16, gap: 10, paddingBottom: 40 }}>
         <AppText>{t("web.referral.description")}</AppText>
-        <Card>
+        <Card style={{ gap: 8 }}>
           <AppText variant="small">{t("rewards.yourCode")}</AppText>
           <AppText variant="h1">{code || "—"}</AppText>
           <AppText variant="small">{t("web.referral.rewardHint")}</AppText>
