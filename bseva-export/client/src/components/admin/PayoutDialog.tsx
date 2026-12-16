@@ -40,7 +40,13 @@ export default function PayoutDialog({
   onClose,
   onDone,
 }: {
-  settlement: { id: string; settlement_amount_paise: number; pujari_name?: string; pujari_id?: string } | null;
+  settlement: {
+    id: string;
+    settlement_amount_paise: number;
+    samagri_kit_paise?: number | null;
+    pujari_name?: string;
+    pujari_id?: string;
+  } | null;
   onClose: () => void;
   onDone: () => void;
 }) {
@@ -128,6 +134,12 @@ export default function PayoutDialog({
                 Send <strong>{rupees(preview.net_paise)}</strong> to {settlement?.pujari_name || "the pujari"} at{" "}
                 <strong>{preview.destination}</strong> through Cashfree Payouts ({preview.environment}).
               </p>
+              {Number(settlement?.samagri_kit_paise || 0) > 0 ? (
+                <p className="text-xs text-amber-700 dark:text-amber-400">
+                  The samagri kit ({rupees(Number(settlement?.samagri_kit_paise))}) the customer paid for is not part of this
+                  transfer. Repay the pujari for it offline.
+                </p>
+              ) : null}
               <div className="rounded-md border p-2 text-xs">
                 <div className="flex justify-between"><span>Settlement</span><span>{rupees(preview.gross_paise)}</span></div>
                 <div className="flex justify-between">

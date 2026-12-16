@@ -17,6 +17,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.services import apns_push
+from app.services.notification_sounds import sound_for
 
 logger = logging.getLogger(__name__)
 
@@ -165,6 +166,7 @@ def web_click_url(data: Mapping[str, Any] | None) -> str:
 
 def _build_message(token: str, title: str, body: str, data: dict[str, str]) -> Any:
     click = web_click_url(data)
+    sound = sound_for(data)
     return messaging.Message(
         token=token,
         notification=messaging.Notification(title=title, body=body),
@@ -172,10 +174,16 @@ def _build_message(token: str, title: str, body: str, data: dict[str, str]) -> A
         # Saffron tint and our white B-Seva mark as the small icon (Android draws small icons in one colour).
         android=messaging.AndroidConfig(
             priority="high",
-            notification=messaging.AndroidNotification(icon="notification_icon", color="#FF7A00"),
+            # The channel decides the sound on Android 8+; "sound" covers older Android.
+            notification=messaging.AndroidNotification(
+                icon="notification_icon",
+                color="#FF7A00",
+                channel_id=sound.channel_id,
+                sound=sound.android_name,
+            ),
         ),
         apns=messaging.APNSConfig(
-            payload=messaging.APNSPayload(aps=messaging.Aps(sound="default", badge=1)),
+            payload=messaging.APNSPayload(aps=messaging.Aps(sound=sound.file, badge=1)),
         ),
         webpush=messaging.WebpushConfig(
             headers={"Urgency": "high"},
@@ -213,6 +221,7 @@ def send_to_tokens(
         return PushResult(skipped_reason="no_tokens")
 
     payload = stringify_data(data)
+    payload["sound"] = sound_for(payload).key
     invalid: list[str] = []
     success = 0
     failure = 0

@@ -211,6 +211,17 @@ export async function openPujariDocument(docId: string) {
   window.open(URL.createObjectURL(blob), "_blank");
 }
 
+/** Another pujari's profile photo for Admin (`/admin/pujaris`) or a Head Pujari (`/head/pujari-directory`).
+ *  A blob URL to show, or null when the pujari has not uploaded one. */
+export async function staffPujariPhotoUrl(pujariId: string, base = "/admin/pujaris"): Promise<string | null> {
+  const headers = new Headers();
+  const token = getToken();
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  const res = await fetch(`${apiBase()}/api/v1${base}/${pujariId}/photo`, { headers });
+  if (!res.ok) return null;
+  return URL.createObjectURL(await res.blob());
+}
+
 export async function openAdminPujariDocument(pujariId: string, docId: string, base = "/admin/pujaris") {
   const headers = new Headers();
   const token = getToken();
@@ -296,8 +307,27 @@ export type LoginOut = {
   access_token?: string;
   user?: AuthUser;
   otp_required?: boolean;
+  /** "totp": code from the authenticator app. "email": a code was emailed. */
+  method?: "email" | "totp";
+  /** With method "email": the authenticator app is set up right after the emailed code. */
+  totp_setup_required?: boolean;
   challenge_token?: string;
   email_hint?: string;
+};
+
+export type TotpEnrollment = {
+  enroll_token: string;
+  otpauth_uri: string;
+  qr_svg: string;
+  secret: string;
+  expires_in_minutes: number;
+};
+
+export type LoginCompleteOut = {
+  access_token?: string;
+  user?: AuthUser;
+  totp_enrollment?: TotpEnrollment;
+  recovery_codes_left?: number;
 };
 
 export type LoginPortal = "customer" | "pujari" | "admin";
@@ -319,10 +349,22 @@ export async function loginApi(
   return out;
 }
 
-export async function completeLoginOtp(challenge_token: string, code: string) {
-  const out = await api<{ access_token: string; user: AuthUser }>("/auth/login/otp/complete", {
+/** Second step of Super Admin sign-in. With `totpSetup`, a Super Admin who has not set up the authenticator app
+ *  yet gets `totp_enrollment` back instead of a session; finish it with enrollTotp. */
+export async function completeLoginOtp(challenge_token: string, code: string, totpSetup = false) {
+  const out = await api<LoginCompleteOut>("/auth/login/otp/complete", {
     method: "POST",
-    body: JSON.stringify({ challenge_token, code }),
+    body: JSON.stringify({ challenge_token, code, ...(totpSetup ? { totp_setup: true } : {}) }),
+  });
+  if (out.access_token) setToken(out.access_token);
+  return out;
+}
+
+/** The first code from the authenticator app turns it on and signs in. Recovery codes are returned only here. */
+export async function enrollTotp(enroll_token: string, code: string) {
+  const out = await api<{ access_token: string; user: AuthUser; recovery_codes: string[] }>("/auth/login/totp/enroll", {
+    method: "POST",
+    body: JSON.stringify({ enroll_token, code }),
   });
   setToken(out.access_token);
   return out;
@@ -423,7 +465,12 @@ export function dashboardPath(role: string) {
   return "/customer";
 }
 
-export const rupees = (paise: number) => `₹${(Number(paise || 0) / 100).toLocaleString("en-IN")}`;
+/** "₹2,128" for whole rupees, "₹2,128.40" otherwise (never one decimal). */
+export const rupees = (paise: number | null | undefined) => {
+  const n = Math.round(Number(paise || 0)) / 100;
+  const frac = Number.isInteger(n) ? 0 : 2;
+  return `₹${n.toLocaleString("en-IN", { minimumFractionDigits: frac, maximumFractionDigits: frac })}`;
+};
 
 /** Download a signed-in file (PDF etc.) from `/api/v1{path}`; filename from Content-Disposition. */
 export async function downloadAuthorizedPdf(path: string, fallbackName: string) {

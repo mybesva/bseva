@@ -50,6 +50,42 @@ function blockedAmount(s: any) {
 
 const TH = "sticky top-0 z-20 bg-card border-b";
 
+/** Same as the server (lifecycle.offline_reference): no spaces, upper case. */
+function normRef(v: string) {
+  return v.replace(/\s+/g, "").toUpperCase();
+}
+const REF_OK = /^[A-Z0-9][A-Z0-9/_-]{5,39}$/;
+
+const OFFLINE_METHODS = [
+  { value: "neft", label: "NEFT" },
+  { value: "imps", label: "IMPS" },
+  { value: "rtgs", label: "RTGS" },
+  { value: "upi", label: "UPI" },
+  { value: "cheque", label: "Cheque" },
+  { value: "cash", label: "Cash" },
+  { value: "other", label: "Other" },
+];
+
+function methodLabel(m?: string | null) {
+  return OFFLINE_METHODS.find((x) => x.value === m)?.label || m || "";
+}
+
+function todayIso() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+type OfflinePreview = {
+  mode: string;
+  pujari_id: string;
+  pujari_name?: string | null;
+  gross_paise: number;
+  penalty_recovered_paise: number;
+  net_paise: number;
+  destination?: { instrument?: string; masked?: string } | null;
+  verified: boolean;
+};
+
 function settledBy(s: any, name?: string | null) {
   if (name) return name;
   if (s.status === "settled" && s.payment_reference?.startsWith("AUTO_")) return "System (automatic)";
@@ -68,6 +104,11 @@ export default function AdminSettlements() {
   const [challengeId, setChallengeId] = useState<string | null>(null);
   const [mpin, setMpin] = useState("");
   const [otp, setOtp] = useState("");
+  const [payoutMode, setPayoutMode] = useState("wallet");
+  const [method, setMethod] = useState("");
+  const [paidOn, setPaidOn] = useState(todayIso());
+  const [preview, setPreview] = useState<OfflinePreview | null>(null);
+  const bankMode = payoutMode === "bank";
   const [page, setPage] = useState(1);
   const [pages, setPages] = useState(1);
   const [total, setTotal] = useState(0);
@@ -159,6 +200,7 @@ export default function AdminSettlements() {
         setBlocked(Number(res.stats?.blocked || 0));
         if (res.hold_days) setHoldDays(Number(res.hold_days));
       }
+      setPayoutMode(String((cfg as any)?.settlement_payout_mode || "wallet").toLowerCase());
       const days = Number(cfg?.pujari_settlement_days ?? 3);
       if (Number.isFinite(days) && days > 0) setHoldDays(days);
     } catch (e: any) {
@@ -173,10 +215,25 @@ export default function AdminSettlements() {
     void load(urlPage);
   }, [search]);
 
+  useEffect(() => {
+    setPreview(null);
+    if (!active || !bankMode) return;
+    let live = true;
+    api<OfflinePreview>(`/settlements/${active.id}/offline-preview`)
+      .then((pv) => live && setPreview(pv))
+      .catch((e: any) => live && toast.error(e.message));
+    return () => {
+      live = false;
+    };
+  }, [active?.id, bankMode]);
+
   function closeDialog() {
     setActive(null);
     setReason("");
     setRef("");
+    setMethod("");
+    setPaidOn(todayIso());
+    setPreview(null);
     setChallengeId(null);
     setMpin("");
     setOtp("");
@@ -184,8 +241,22 @@ export default function AdminSettlements() {
 
   async function requestOtp() {
     if (!active) return;
+    if (bankMode) {
+      if (!method) {
+        toast.error("Choose how you paid the pujari");
+        return;
+      }
+      if (!REF_OK.test(normRef(ref))) {
+        toast.error("Enter the payment reference (UTR / transaction ID): 6–40 letters or digits");
+        return;
+      }
+      if (!paidOn || paidOn > todayIso()) {
+        toast.error("Choose the date you made the payment");
+        return;
+      }
+    }
     if (reason.trim().length < 3) {
-      toast.error("Reason required");
+      toast.error(bankMode ? "Description required" : "Reason required");
       return;
     }
     setSaving(true);
@@ -195,7 +266,7 @@ export default function AdminSettlements() {
         body: JSON.stringify({
           action: "settlement_override",
           settlement_id: active.id,
-          payment_reference: ref.trim() || null,
+          payment_reference: bankMode ? normRef(ref) : ref.trim() || null,
         }),
       });
       setChallengeId(out.challenge_id);
@@ -218,14 +289,15 @@ export default function AdminSettlements() {
         body: JSON.stringify({
           reason: reason.trim(),
           mark_settled: true,
-          payment_reference: ref.trim() || null,
+          payment_reference: bankMode ? normRef(ref) : ref.trim() || null,
+          ...(bankMode ? { payment_method: method, paid_on: paidOn } : {}),
           challenge_id: challengeId,
           otp,
           mpin,
         }),
       });
-      // Reached only after the server has credited the wallet and committed.
-      toast.success("Settlement paid and recorded");
+      // Reached only after the server has recorded the payment (or credited the wallet) and committed.
+      toast.success(bankMode ? "Payment recorded. The pujari has been notified." : "Settlement paid and recorded");
       closeDialog();
       await load();
     } catch (e: any) {
@@ -244,7 +316,13 @@ export default function AdminSettlements() {
     <AdminLayout>
       <AdminPageHeader
         title="Settlements"
-        description={<>Pujaris are paid automatically every <strong>{holdDays} days</strong>, counted from each pujari's joining date. Use <strong>Settle / override</strong> only for early payout or special cases.</>}
+        description={
+          bankMode ? (
+            <>Every <strong>{holdDays} days</strong> (from each pujari's joining date) settlements become <strong>Eligible</strong>. Pay them with <strong>Pay to bank</strong> (Cashfree), or pay by NEFT / UPI yourself and use <strong>Record payment</strong> with the UTR.</>
+          ) : (
+            <>Pujaris are paid automatically every <strong>{holdDays} days</strong>, counted from each pujari's joining date. Use <strong>Settle / override</strong> only for early payout or special cases.</>
+          )
+        }
         actions={
           <AdminPager
             page={page}
@@ -262,7 +340,7 @@ export default function AdminSettlements() {
       <div className="grid sm:grid-cols-4 gap-3 mb-4">
         <Card>
           <CardContent className="p-4">
-            <p className="text-xs uppercase tracking-wide text-muted-foreground">Auto cycle</p>
+            <p className="text-xs uppercase tracking-wide text-muted-foreground">{bankMode ? "Payment cycle" : "Auto cycle"}</p>
             <p className="text-lg font-semibold text-primary">Every {holdDays} days</p>
           </CardContent>
         </Card>
@@ -393,14 +471,28 @@ export default function AdminSettlements() {
                   <Badge variant={s.status === "settled" ? "default" : s.status === "blocked" ? "destructive" : "secondary"}>
                     {displayTokenLabel(s.status)}
                     {s.status === "settled" && s.payment_reference?.startsWith("AUTO_") ? " · auto" : ""}
-                    {s.status === "settled" && s.override_flag ? " · override" : ""}
+                    {s.status === "settled" && s.override_flag && !s.payment_method ? " · override" : ""}
+                    {s.status === "settled" && s.payment_method ? ` · paid offline` : ""}
                     {s.status === "blocked" && s.blocked_reason === "pujari_no_show" ? " · no-show" : ""}
                   </Badge>
+                  {s.status === "settled" && s.payment_method ? (
+                    <p className="mt-1 text-xs text-muted-foreground" title={s.override_reason || undefined}>
+                      {methodLabel(s.payment_method)} · <span className="font-mono">{s.payment_reference}</span>
+                      {s.paid_offline_on ? ` · ${formatDisplayDate(s.paid_offline_on)}` : ""}
+                    </p>
+                  ) : null}
                 </TableCell>
                 <TableCell>{formatDisplayDate(s.due_date)}</TableCell>
                 <TableCell>{rupees(s.customer_payment_paise)}</TableCell>
                 <TableCell>{rupees(s.platform_fee_paise)}</TableCell>
-                <TableCell>{rupees(s.settlement_amount_paise)}</TableCell>
+                <TableCell>
+                  {rupees(s.settlement_amount_paise)}
+                  {Number(s.samagri_kit_paise || 0) > 0 ? (
+                    <p className="mt-1 text-xs text-amber-700 dark:text-amber-400" title="The customer paid B-Seva for the samagri kit. Repay the pujari for it offline; it is not part of this settlement.">
+                      + Samagri kit {rupees(s.samagri_kit_paise)} (pay offline)
+                    </p>
+                  ) : null}
+                </TableCell>
                 <TableCell>{blockedAmount(s) ? rupees(blockedAmount(s)) : "—"}</TableCell>
                 <TableCell title={s.processed_by_email || undefined}>{settledBy(s, s.processed_by_name)}</TableCell>
                 <TableCell title={s.approved_by_email || undefined}>{settledBy(s, s.approved_by_name)}</TableCell>
@@ -408,7 +500,7 @@ export default function AdminSettlements() {
                   {["pending", "eligible"].includes(s.status) && (
                     <div className="flex gap-2">
                       <Button size="sm" variant="outline" onClick={() => setActive(s)}>
-                        Settle / Override
+                        {bankMode ? "Record payment" : "Settle / Override"}
                       </Button>
                       <Button size="sm" variant="outline" onClick={() => setPayoutFor(s)}>
                         Pay to bank
@@ -433,21 +525,131 @@ export default function AdminSettlements() {
       <Dialog open={!!active} onOpenChange={(o) => !o && closeDialog()}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Override — Settle Early</DialogTitle>
+            <DialogTitle>{bankMode ? "Record Offline Payment" : "Override — Settle Early"}</DialogTitle>
           </DialogHeader>
           <div className="space-y-3">
-            <p className="text-sm text-muted-foreground">
-              Normally this settles automatically on the due date ({formatDisplayDate(active?.due_date)}). Override credits the
-              pujari wallet now with {rupees(active?.settlement_amount_paise)}.
-            </p>
-            <div className="space-y-1">
-              <Label>Reason</Label>
-              <Textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3} disabled={!!challengeId} />
-            </div>
-            <div className="space-y-1">
-              <Label>Payment Reference (Optional)</Label>
-              <Input value={ref} onChange={(e) => setRef(e.target.value)} disabled={!!challengeId} />
-            </div>
+            {bankMode ? (
+              <>
+                <p className="text-sm text-muted-foreground">
+                  Pay the pujari yourself (NEFT, IMPS, UPI …), then record it here with the bank reference. Nothing is
+                  credited to the B-Seva wallet. The pujari gets a notification that the payment is done.
+                </p>
+                <div className="rounded-md border bg-muted/40 p-3 text-sm space-y-1">
+                  <div className="flex justify-between gap-3">
+                    <span className="text-muted-foreground">Pujari</span>
+                    <span className="font-medium">{preview?.pujari_name || active?.pujari_name || "—"}</span>
+                  </div>
+                  <div className="flex justify-between gap-3">
+                    <span className="text-muted-foreground">Amount to pay</span>
+                    <span className="font-semibold text-primary" data-testid="offline-net">
+                      {preview ? rupees(preview.net_paise) : rupees(active?.settlement_amount_paise)}
+                    </span>
+                  </div>
+                  {Number(active?.samagri_kit_paise || 0) > 0 ? (
+                    <p className="text-xs text-amber-700 dark:text-amber-400" data-testid="offline-kit-note">
+                      Also repay the pujari {rupees(active?.samagri_kit_paise)} for the samagri kit the customer paid
+                      for. It is not part of this amount; pay and track it separately.
+                    </p>
+                  ) : null}
+                  {preview && preview.penalty_recovered_paise > 0 ? (
+                    <p className="text-xs text-amber-700 dark:text-amber-400">
+                      Settlement {rupees(preview.gross_paise)} − penalty the pujari owes {rupees(preview.penalty_recovered_paise)}.
+                      Pay only {rupees(preview.net_paise)}; the penalty is cleared when you record this.
+                    </p>
+                  ) : null}
+                  <div className="flex justify-between gap-3">
+                    <span className="text-muted-foreground">Pay to</span>
+                    <span className="text-right">
+                      {preview?.destination?.masked || "No bank / UPI details"}
+                      {preview?.destination ? (
+                        <Badge variant={preview.verified ? "default" : "secondary"} className="ml-2">
+                          {preview.verified ? "Verified" : "Not verified"}
+                        </Badge>
+                      ) : null}
+                    </span>
+                  </div>
+                  {preview?.pujari_id ? (
+                    <a
+                      className="text-xs text-primary underline"
+                      href={adminPath(`/pujaris/${preview.pujari_id}`)}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Open the pujari's full bank details
+                    </a>
+                  ) : null}
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <Label>Paid By</Label>
+                    <Select value={method} onValueChange={setMethod} disabled={!!challengeId}>
+                      <SelectTrigger data-testid="offline-method">
+                        <SelectValue placeholder="Choose method" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {OFFLINE_METHODS.map((m) => (
+                          <SelectItem key={m.value} value={m.value}>
+                            {m.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="offline-date">Payment Date</Label>
+                    <Input
+                      id="offline-date"
+                      type="date"
+                      value={paidOn}
+                      max={todayIso()}
+                      onChange={(e) => setPaidOn(e.target.value)}
+                      disabled={!!challengeId}
+                    />
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="offline-ref">Payment Reference (UTR / Transaction ID) *</Label>
+                  <Input
+                    id="offline-ref"
+                    value={ref}
+                    onChange={(e) => setRef(e.target.value)}
+                    onBlur={() => setRef((v) => normRef(v))}
+                    placeholder="e.g. SBIN526348123456"
+                    className="font-mono"
+                    disabled={!!challengeId}
+                  />
+                  {ref && !REF_OK.test(normRef(ref)) ? (
+                    <p className="text-xs text-destructive">6–40 letters or digits (NEFT UTR is 16–22 characters).</p>
+                  ) : null}
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="offline-desc">Description *</Label>
+                  <Textarea
+                    id="offline-desc"
+                    value={reason}
+                    onChange={(e) => setReason(e.target.value)}
+                    rows={2}
+                    placeholder="e.g. Paid by NEFT from HDFC current account"
+                    disabled={!!challengeId}
+                  />
+                </div>
+              </>
+            ) : (
+              <>
+                <p className="text-sm text-muted-foreground">
+                  Normally this settles automatically on the due date ({formatDisplayDate(active?.due_date)}). Override credits the
+                  pujari wallet now with {rupees(active?.settlement_amount_paise)}.
+                </p>
+                <div className="space-y-1">
+                  <Label>Reason</Label>
+                  <Textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3} disabled={!!challengeId} />
+                </div>
+                <div className="space-y-1">
+                  <Label>Payment Reference (Optional)</Label>
+                  <Input value={ref} onChange={(e) => setRef(e.target.value)} disabled={!!challengeId} />
+                </div>
+              </>
+            )}
             {challengeId ? (
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
@@ -484,7 +686,7 @@ export default function AdminSettlements() {
                   Resend OTP
                 </Button>
                 <Button onClick={() => void settle()} disabled={saving || mpin.length !== 6 || otp.length !== 6}>
-                  {saving ? "Verifying…" : "Confirm Payment"}
+                  {saving ? "Verifying…" : bankMode ? "Record Payment" : "Confirm Payment"}
                 </Button>
               </>
             ) : (

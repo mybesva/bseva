@@ -224,7 +224,7 @@ export default function CustomerSevaEventDetail() {
                   </AppText>
                 ) : event.seats_remaining != null ? (
                   <AppText variant="small" color={colors.mutedForeground}>
-                    {t("seva.seatsRemaining", { count: String(event.seats_remaining) })}
+                    {t("seva.seatsRemaining", { count: Number(event.seats_remaining) })}
                   </AppText>
                 ) : null}
               </View>

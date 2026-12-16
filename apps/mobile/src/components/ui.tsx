@@ -304,6 +304,9 @@ export function StatusBadge({ status }: { status: string }) {
     in_progress: liveBlue,
     cancelled: colors.destructive,
     rejected: colors.destructive,
+    // A booking whose time is over: an expired request (pujari), or "Date passed" for the customer.
+    expired: colors.destructive,
+    date_passed: colors.warning,
   };
   const color = map[normalized] || colors.mutedForeground;
   const key = normalized === "confirmed" ? "web.booking.confirmed" : `status.${normalized}`;

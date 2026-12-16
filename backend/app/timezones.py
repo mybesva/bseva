@@ -69,7 +69,13 @@ def format_in_zone(utc_dt: datetime, tz_name: str) -> str:
     return local.strftime("%d-%m-%Y %H:%M")
 
 
-def display_pair(utc_dt: datetime | None, customer_tz: str | None) -> dict[str, str | None]:
+def display_pair(utc_dt: datetime | str | None, customer_tz: str | None) -> dict[str, str | None]:
+    # Booking rows pass through row_dict, which turns datetimes into ISO strings.
+    if isinstance(utc_dt, str):
+        try:
+            utc_dt = datetime.fromisoformat(utc_dt.strip().replace("Z", "+00:00"))
+        except ValueError:
+            utc_dt = None
     if utc_dt is None:
         return {"customer_local": None, "india_local": None, "utc": None}
     if utc_dt.tzinfo is None:

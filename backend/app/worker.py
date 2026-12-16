@@ -127,6 +127,18 @@ def _payments(db) -> dict:
     return {**run_payment_jobs(db), "payouts": run_payout_jobs(db)}
 
 
+def _refunds(db) -> dict:
+    from app.payments.service import submit_open_refunds
+
+    return {"refunds": submit_open_refunds(db)}
+
+
+def _app_versions(db) -> dict:
+    from app.app_versions import refresh_live_versions
+
+    return refresh_live_versions(db)
+
+
 # name -> (interval seconds, job). Matches the documented cron cadence.
 JOBS: dict[str, tuple[int, Callable[[], dict]]] = {
     "puja_lifecycle": (int(os.environ.get("WORKER_LIFECYCLE_SECONDS", 60)), _with_session(_puja_lifecycle)),
@@ -135,8 +147,14 @@ JOBS: dict[str, tuple[int, Callable[[], dict]]] = {
     "settlements": (int(os.environ.get("WORKER_SETTLEMENT_SECONDS", 3600)), _with_session(_settlements)),
     # Expire unpaid bookings, re-verify open gateway payments, submit refunds, recover payout status.
     "payments": (int(os.environ.get("WORKER_PAYMENTS_SECONDS", 60)), _with_session(_payments)),
+    # Its own job (and lock), so a failing payment step never stops open refunds settling: each one is sent or
+    # re-checked at its gateway with back-off (payments.service.REFUND_RECHECK_SECONDS_SQL) until it is
+    # successful or failed, without anyone pressing Re-check.
+    "refunds": (int(os.environ.get("WORKER_REFUNDS_SECONDS", 120)), _with_session(_refunds)),
     "prune": (86400, _with_session(_prune)),
     "privacy": (int(os.environ.get("WORKER_PRIVACY_SECONDS", 3600)), _with_session(_privacy)),
+    # Which app version is live in each store, for the in-app "update available" prompt.
+    "app_versions": (int(os.environ.get("WORKER_APP_VERSION_SECONDS", 3600)), _with_session(_app_versions)),
 }
 
 

@@ -3,8 +3,6 @@ import {
   PUJARI_SPECIALIZATIONS,
   displayTokenLabel,
   formatIndianPhone,
-  personLocation,
-  pujariDisplayStatus,
 } from "@bseva/config";
 import { useLocalSearchParams } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -12,6 +10,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Alert, Pressable, ScrollView, Switch, View } from "react-native";
 import * as DocumentPicker from "expo-document-picker";
 import { AdminFormModal } from "@/components/admin/AdminFormModal";
+import { InfoRow, InfoSection, PujariInfoSections, PujariSummaryCard } from "@/components/PujariProfileDetails";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import {
   AppText,
@@ -22,10 +21,10 @@ import {
   LoadingBlock,
   PrimaryButton,
   Screen,
-  StatusBadge,
   SuccessBanner,
 } from "@/components/ui";
 import { useAdmin } from "@/providers/AdminProvider";
+import { useAuth } from "@/providers/AuthProvider";
 import { useI18n } from "@/providers/I18nProvider";
 import { apiClient } from "@/services/api";
 import { downloadAuthorizedFile } from "@/utils/files";
@@ -35,6 +34,26 @@ type OfferSvc = { id: string; name: string; verified?: boolean };
 type Doc = { id: string; document_type?: string; status?: string; uploaded_at?: string; uploaded_by_name?: string };
 type HistoryRow = { action?: string; actor_name?: string; created_at?: string; notes?: string };
 type Draft = Record<string, any>;
+type PayoutCheck = {
+  has_details: boolean;
+  instrument?: "bank" | "upi";
+  destination?: string;
+  current: {
+    status: "verified" | "name_mismatch" | "invalid" | "failed";
+    name_at_bank: string | null;
+    failure_reason: string | null;
+    approved_at: string | null;
+    created_at: string;
+  } | null;
+};
+const PAYOUT_STATUS: Record<string, string> = {
+  verified: "Verified with the bank: the name matches.",
+  name_mismatch: "The account is valid, but the bank's name does not match the pujari.",
+  invalid: "The bank / UPI details are invalid. Ask the pujari to update them.",
+  failed: "The check did not complete (bank or network). Try again.",
+};
+type Person = { id: string; public_id?: string | null; name?: string | null };
+type Referrals = { referred_by: Person | null; referred: (Person & { referral_status?: string | null; verification_status?: string | null })[] };
 
 // Same option lists as web PujariDetail.tsx.
 const QUAL_OPTS = [
@@ -81,10 +100,6 @@ function fmtDate(v: unknown) {
   const d = new Date(String(v));
   if (Number.isNaN(d.getTime())) return String(v);
   return d.toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
-}
-
-function listDisplay(v: unknown) {
-  return Array.isArray(v) && v.length ? v.join(", ") : "—";
 }
 
 /** Light safeguards for the number/date inputs (web uses type=number/date with the same bounds). */
@@ -167,6 +182,13 @@ export default function AdminPujariDetail() {
       }>(`/admin/pujaris/${id}/service-offers`),
     enabled: !!id,
   });
+  const { user } = useAuth();
+  const isSuper = user?.role === "super_admin";
+  const payout = useQuery({
+    queryKey: ["admin-pujari-payout-check", id],
+    queryFn: () => apiClient.api<PayoutCheck>(`/admin/pujaris/${id}/payout-verification`),
+    enabled: !!id && isSuper,
+  });
   const [level, setLevel] = useState("");
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -187,11 +209,17 @@ export default function AdminPujariDetail() {
   const documents = (p?.documents || []) as Doc[];
   const history = ((q.data as { verification_history?: HistoryRow[] } | undefined)?.verification_history || []) as HistoryRow[];
   const profileRaw = (q.data as { profile?: Draft } | undefined)?.profile;
+  const referralCode = (q.data as { referral_code?: string | null } | undefined)?.referral_code ?? null;
+  const referrals = (q.data as { referrals?: Referrals } | undefined)?.referrals ?? null;
   const offerServices = offers.data?.services || [];
   const verifiedIds = useMemo(() => {
     if (verified) return verified;
     return offers.data?.verified_service_ids || offerServices.filter((s) => s.verified).map((s) => s.id);
   }, [verified, offers.data, offerServices]);
+
+  useEffect(() => {
+    setReason(String(p?.rejection_reason || ""));
+  }, [p?.rejection_reason]);
 
   useEffect(() => {
     if (p?.approved_level != null) setLevel(String(p.approved_level));
@@ -289,91 +317,29 @@ export default function AdminPujariDetail() {
         <ErrorBanner message={error} />
         <SuccessBanner message={success} />
         {canEdit ? <PrimaryButton title="Edit Profile" onPress={openEdit} /> : null}
-        <Card compact>
-          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start" }}>
-            <AppText variant="h3" style={{ flex: 1 }} numberOfLines={1}>
-              {String(p.name || "Pujari")}
-            </AppText>
-            <StatusBadge status={pujariDisplayStatus({ blocked: Boolean(p.blocked), verification_status: String(p.verification_status || "pending") })} />
-          </View>
-          {p.public_id ? (
-            <AppText variant="small" color={colors.mutedForeground} style={{ fontFamily: "monospace", marginTop: 4 }}>
-              {String(p.public_id)}
-            </AppText>
-          ) : null}
-          {p.is_head_pujari || p.role === "head_pujari" ? (
-            <AppText variant="small" color={colors.primary} style={{ marginTop: 4 }}>
-              Head Pujari
-            </AppText>
-          ) : null}
-          <AppText variant="small" color={colors.mutedForeground} style={{ marginTop: 4 }}>
-            {String(p.email || "—")}
-          </AppText>
-          <AppText variant="small" color={colors.mutedForeground}>
-            {formatIndianPhone(String(p.phone || ""))}
-          </AppText>
-          <AppText variant="small" color={colors.mutedForeground} style={{ marginTop: 4 }}>
-            {personLocation({
-              location: String(p.location || ""),
-              location_label: String(p.location_label || ""),
-              city: String(p.city || ""),
-              district: String(p.district || ""),
-              state: String(p.state || ""),
-            })}
-          </AppText>
-          <AppText variant="small" style={{ marginTop: 6 }}>
-            Approved level {String(p.approved_level ?? "—")} · Requested {String(p.requested_level ?? "—")}
-          </AppText>
-          {p.experience_years != null ? (
-            <AppText variant="small" color={colors.mutedForeground}>
-              {String(p.experience_years)} years experience
-            </AppText>
-          ) : null}
-          {p.profile_completion_percentage != null ? (
-            <AppText variant="small" color={colors.mutedForeground}>
-              Profile {String(p.profile_completion_percentage)}% complete
-            </AppText>
-          ) : null}
-        </Card>
-        <Card compact style={{ gap: 4 }}>
-          <AppText variant="h3">Profile Details</AppText>
-          <AppText variant="small" color={colors.mutedForeground}>
-            Available: {p.available ? "Yes" : "No"} · Radius: {p.service_radius_km != null ? `${p.service_radius_km} km` : "—"}
-          </AppText>
-          <AppText variant="small" color={colors.mutedForeground}>
-            Languages: {listDisplay(p.languages)}
-          </AppText>
-          <AppText variant="small" color={colors.mutedForeground}>
-            Specializations: {listDisplay(p.specializations)}
-          </AppText>
-          <AppText variant="small" color={colors.mutedForeground}>
-            Qualifications: {listDisplay(p.qualifications)}
-            {p.qualification_year ? ` (${p.qualification_year})` : ""}
-          </AppText>
-          {p.gotra || p.sampradaya ? (
-            <AppText variant="small" color={colors.mutedForeground}>
-              Gotra: {String(p.gotra || "—")} · Sampradaya: {p.sampradaya ? displayTokenLabel(String(p.sampradaya)) : "—"}
-            </AppText>
-          ) : null}
-          {p.upi_id || p.bank_holder_name || p.bank_ifsc || p.bank_account_last4 ? (
-            <>
-              {p.upi_id ? (
-                <AppText variant="small" color={colors.mutedForeground}>
-                  UPI: {String(p.upi_id)}
-                </AppText>
-              ) : null}
-              <AppText variant="small" color={colors.mutedForeground}>
-                Bank: {String(p.bank_holder_name || "—")} · {String(p.bank_name || "—")} · IFSC {String(p.bank_ifsc || "—")} · A/c{" "}
-                {p.bank_account_number ? String(p.bank_account_number) : p.bank_account_last4 ? `****${p.bank_account_last4}` : "—"}
-              </AppText>
-            </>
-          ) : null}
-        </Card>
+        <PujariSummaryCard p={p} publicId={p.public_id} photoPath={`/admin/pujaris/${id}/photo`} />
+        {referrals && (referrals.referred_by || referrals.referred?.length) ? (
+          <InfoSection title="Referrals">
+            <InfoRow
+              label="Referred by"
+              value={referrals.referred_by ? `${referrals.referred_by.name || "Unnamed"}${referrals.referred_by.public_id ? ` (${referrals.referred_by.public_id})` : ""}` : null}
+            />
+            <InfoRow label="Pujaris referred" value={String(referrals.referred?.length || 0)} />
+            {(referrals.referred || []).map((r) => (
+              <InfoRow
+                key={r.id}
+                label={`${r.name || "Unnamed"}${r.public_id ? ` · ${r.public_id}` : ""}`}
+                value={displayTokenLabel(r.verification_status || r.referral_status, "—")}
+              />
+            ))}
+          </InfoSection>
+        ) : null}
         {offerServices.length ? (
           <Card compact>
             <AppText variant="h3">Verified Services</AppText>
             <AppText variant="small" color={colors.mutedForeground}>
               {verifiedIds.length} verified · {offerServices.length} applied
+              {(offers.data?.pending_review_services || []).length ? ` · ${(offers.data?.pending_review_services || []).length} pending review` : ""}
             </AppText>
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 8 }}>
               {offerServices.map((s) => {
@@ -418,6 +384,36 @@ export default function AdminPujariDetail() {
               }
             />
           </Card>
+        ) : null}
+        <PujariInfoSections p={p} referralCode={referralCode} />
+        {isSuper && payout.data ? (
+          <InfoSection title="Payout Details Verification">
+            {!payout.data.has_details ? (
+              <InfoRow label="Status" value="No bank or UPI details yet" />
+            ) : (
+              <>
+                <InfoRow label="Checked" value={payout.data.destination || payout.data.instrument?.toUpperCase()} />
+                <InfoRow
+                  label="Status"
+                  value={
+                    payout.data.current
+                      ? payout.data.current.status === "name_mismatch" && payout.data.current.approved_at
+                        ? "Name mismatch approved by Super Admin"
+                        : PAYOUT_STATUS[payout.data.current.status]
+                      : "Not checked yet"
+                  }
+                />
+                {payout.data.current?.name_at_bank ? <InfoRow label="Name at bank" value={payout.data.current.name_at_bank} /> : null}
+                {payout.data.current?.failure_reason && payout.data.current.status !== "verified" ? (
+                  <InfoRow label="Reason" value={payout.data.current.failure_reason} />
+                ) : null}
+                {payout.data.current ? <InfoRow label="Checked on" value={fmtDate(payout.data.current.created_at)} /> : null}
+                <AppText variant="small" color={colors.mutedForeground} style={{ marginTop: 6 }}>
+                  To run a bank check or approve a name mismatch, use the admin website (each check is billed by Cashfree).
+                </AppText>
+              </>
+            )}
+          </InfoSection>
         ) : null}
         <Card compact>
           <AppText variant="h3">Documents</AppText>

@@ -49,6 +49,7 @@ import {
   parsePageSize,
 } from "@/components/AdminPager";
 import { PersonCell } from "@/components/admin/PersonCell";
+import { BookingOverrideAction } from "@/components/admin/BookingOverrideAction";
 
 type AvailablePujari = {
   id: string;
@@ -485,7 +486,7 @@ export default function Bookings() {
                   </div>
                 </TableCell>
                 <TableCell className="px-3 py-2.5">
-                  <div className="flex gap-2 justify-end">
+                  <div className="flex flex-wrap gap-2 justify-end">
                     {canManage && canAssign && (
                     <Button
                       size="sm"
@@ -505,6 +506,7 @@ export default function Bookings() {
                         {b.no_show_marked_at ? "No-show marked" : "No-show"}
                       </Button>
                     )}
+                    {canManage && <BookingOverrideAction booking={b} onDone={() => load()} />}
                   </div>
                 </TableCell>
               </TableRow>

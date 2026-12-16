@@ -223,12 +223,13 @@ export const PUJARI_SUPPORT_CATS = [
   "other",
 ] as const;
 
+/** My Bookings filters. `labelKey` is the translated label; `label` is the English text. */
 export const BOOKING_TYPE_FILTERS = [
-  { id: "all", label: "All" },
-  { id: "bookings", label: "Puja Bookings" },
-  { id: "seva_puja", label: "Group Puja" },
-  { id: "chadhava", label: "Chadhava" },
-  { id: "pravachan", label: "Pravachan" },
+  { id: "all", label: "All", labelKey: "seva.filter.all" },
+  { id: "bookings", label: "Puja Bookings", labelKey: "seva.filter.pujaBookings" },
+  { id: "seva_puja", label: "Group Puja", labelKey: "seva.filter.groupPuja" },
+  { id: "chadhava", label: "Chadhava", labelKey: "seva.filter.chadhava" },
+  { id: "pravachan", label: "Pravachan", labelKey: "seva.filter.pravachan" },
 ] as const;
 
 /** My Bookings filter that shows one seva type. */
@@ -241,8 +242,17 @@ export function sevaTypeLabel(serviceType?: string | null): string {
   return BOOKING_TYPE_FILTERS.find((f) => f.id === id)?.label || "Group Puja";
 }
 
+/** Translation key for a seva's type ("Group Puja", "Chadhava", "Pravachan"). */
+export function sevaTypeLabelKey(serviceType?: string | null): string {
+  const id = sevaTypeFilter(serviceType);
+  return BOOKING_TYPE_FILTERS.find((f) => f.id === id)?.labelKey || "seva.filter.groupPuja";
+}
+
+/** "₹2,128" for whole rupees, "₹2,128.40" otherwise (never one decimal). */
 export function rupees(paise: number | null | undefined): string {
-  return `₹${(Number(paise || 0) / 100).toLocaleString("en-IN")}`;
+  const n = Math.round(Number(paise || 0)) / 100;
+  const frac = Number.isInteger(n) ? 0 : 2;
+  return `₹${n.toLocaleString("en-IN", { minimumFractionDigits: frac, maximumFractionDigits: frac })}`;
 }
 
 /** Pujari dakshina for a puja: "₹X Standard · ₹Y Premium", or just "₹X" when there is no Premium price. */
@@ -312,6 +322,16 @@ export function mapNotificationLinkToMobile(
   const book = pathname.match(/^\/book\/([^/]+)$/);
   if (book) return `/customer/book/${book[1]}${qs}`;
   if (pathname === "/astrology") return `/customer/astrology${qs}`;
+  // Support chats: `/customer/support/{id}` and `/pujari/support/{id}` open the chat; an older
+  // `/customer/support?ticket={id}` link opens the same chat.
+  const supportChat = pathname.match(/^\/(customer|pujari)\/support\/([^/]+)$/);
+  if (supportChat) return `/${supportChat[1]}/support/${supportChat[2]}${qs}`;
+  const supportList = pathname.match(/^\/(customer|pujari)\/support$/);
+  if (supportList) {
+    // No URLSearchParams.get: React Native's URL polyfill does not implement it.
+    const ticket = search.match(/(?:^|&)ticket=([^&]+)/)?.[1];
+    return ticket ? `/${supportList[1]}/support/${ticket}` : `/${supportList[1]}/support${qs}`;
+  }
   if (pathname === "/customer" || pathname.startsWith("/customer/")) return `${pathname}${qs}`;
   if (pathname === "/pujari" || pathname.startsWith("/pujari/")) return `${pathname}${qs}`;
   return `${pathname}${qs}`;
@@ -341,6 +361,8 @@ export {
   MUHURTA_TIME_SLOTS,
   bookingLeadHint,
   bookingLeadHintKey,
+  bookingLeadNotice,
+  defaultBookingSlot,
   earliestBookingInstant,
   isBookingDateTimeBeforeLead,
   isCalendarDayBeforeLead,
@@ -371,6 +393,7 @@ export {
   buildCreateBookingPayload,
   composePhysicalServiceAddress,
   customerBookablePackages,
+  formatDisplayAddress,
   savedAddressLines,
   toE164,
   virtualPujaCity,
@@ -393,12 +416,19 @@ export {
   type AssignSort,
 } from "./pujariAssign";
 export {
+  DEFAULT_START_CODE_MINUTES,
   PUJARI_JOB_SEGMENTS,
   bookingStartAt,
+  hasBookingStarted,
+  indiaIsoDate,
   isExpiredBooking,
+  isPujaDayOver,
+  isStartCodeOpen,
   isTerminalBookingStatus,
   isUpcomingBooking,
   matchesPujariJobSegment,
+  pujariBookingDisplayStatus,
+  startCodeOpensAt,
   type PujariJobSegment,
 } from "./bookingSchedule";
 export { priestShare, pujariEarningsStats, settlementAmountPaise } from "./pujariEarnings";

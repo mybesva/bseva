@@ -30,6 +30,26 @@ export function composePhysicalServiceAddress(input: {
     .join(", ");
 }
 
+/**
+ * An address for display, each comma-separated part once (compared without case), in the order it first
+ * appears. A booking saved as "Plot 1, Hyderabad, Hyderabad, Telangana, India, Hyderabad" (city, district and
+ * then the booking's city again) shows "Plot 1, Hyderabad, Telangana, India".
+ */
+export function formatDisplayAddress(...values: (string | null | undefined)[]): string {
+  const seen = new Set<string>();
+  const parts: string[] = [];
+  for (const value of values) {
+    for (const raw of String(value || "").split(",")) {
+      const part = raw.trim().replace(/\s+/g, " ");
+      const key = part.toLowerCase();
+      if (!part || seen.has(key)) continue;
+      seen.add(key);
+      parts.push(part);
+    }
+  }
+  return parts.join(", ");
+}
+
 /** Server requires address line 1 to be at least this long. */
 const ADDRESS_LINE1_MIN = 3;
 

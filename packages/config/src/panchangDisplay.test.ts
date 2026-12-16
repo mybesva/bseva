@@ -44,4 +44,10 @@ describe("panchangDisplay", () => {
     expect(formatSolarMonthLabel({ solarMonth: "Aippasi", solarDay: 1 })).toBe("Aippasi · Day 1");
     expect(formatSolarMonthLabel(null)).toBeNull();
   });
+
+  it("uses the app's translated day label when given", () => {
+    const teDay = (day: number) => `రోజు ${day}`;
+    expect(formatPanchangDateSubtitle("lunar", "2026-09-27", sample, teDay)).toBe("Chaitra · Dwitiya (Shukla Paksha) · రోజు 2");
+    expect(formatPanchangDateSubtitle("solar", "2026-10-09", { solarMonth: "Aippasi", solarDay: 1 }, teDay)).toBe("Aippasi · రోజు 1");
+  });
 });

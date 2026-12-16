@@ -907,15 +907,27 @@ def submit_refund(db: Session, refund_id: str) -> dict:
     return {"refund_id": refund_id, "status": state.status}
 
 
+# How long after its last check an open refund is due again: a minute per attempt so far, capped at an hour in the
+# refund's first week, 6 hours until it is 30 days old, then a day. Nothing stops checking: a refund settles to
+# successful or failed from the gateway's own answer (Cashfree may hold one for weeks, e.g. on low balance).
+REFUND_RECHECK_SECONDS_SQL = """LEAST(
+  CASE WHEN created_at > NOW() - INTERVAL '7 days' THEN 3600
+       WHEN created_at > NOW() - INTERVAL '30 days' THEN 21600
+       ELSE 86400 END,
+  60 * GREATEST(1, attempts))"""
+
+
 def submit_open_refunds(db: Session, *, payment_id: str | None = None, limit: int = 50) -> dict[str, int]:
+    """Submit refunds not yet sent and re-check the ones still open at the gateway (same refund id every time).
+    Run by the worker's "refunds" job and right after a payment changes. Commits per refund."""
     rows = db.execute(
         text(
             f"""
             SELECT refund_id FROM refunds
             WHERE status IN ('pending', 'processing') {"AND payment_id = CAST(:p AS uuid)" if payment_id else ""}
               AND (last_attempt_at IS NULL
-                   OR last_attempt_at < NOW() - make_interval(secs => LEAST(3600, 60 * GREATEST(1, attempts))))
-            ORDER BY created_at LIMIT :lim
+                   OR last_attempt_at < NOW() - make_interval(secs => {REFUND_RECHECK_SECONDS_SQL}))
+            ORDER BY last_attempt_at NULLS FIRST, created_at LIMIT :lim
             """
         ),
         {"p": payment_id, "lim": limit},
@@ -928,9 +940,29 @@ def submit_open_refunds(db: Session, *, payment_id: str | None = None, limit: in
         except Exception:
             db.rollback()
             logger.exception("refund_submit_failed refund=%s", rid)
+            _record_refund_attempt(db, rid)
             status = "error"
         counts[status] = counts.get(status, 0) + 1
     return counts
+
+
+def _record_refund_attempt(db: Session, refund_id: str) -> None:
+    """Count a check that failed on our side too, so a refund that keeps failing backs off instead of being
+    retried on every run."""
+    try:
+        db.execute(
+            text(
+                """
+                UPDATE refunds SET attempts = attempts + 1, last_attempt_at = NOW()
+                WHERE refund_id = :r AND status IN ('pending', 'processing')
+                """
+            ),
+            {"r": refund_id},
+        )
+        db.commit()
+    except Exception:
+        db.rollback()
+        logger.exception("refund_attempt_record_failed refund=%s", refund_id)
 
 
 def apply_refund_webhook(db: Session, provider: str, order_id: str, refund_id: str) -> str:

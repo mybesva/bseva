@@ -31,6 +31,40 @@ function errText(e: unknown) {
   return e instanceof Error ? e.message : "Failed";
 }
 
+type Notice = { tone: "success" | "warning" | "error"; message: string };
+type RefundRetryResult = { refund_id?: string; status?: string } | null;
+
+const REFUND_OUTCOME: Record<string, string> = {
+  successful: "successful",
+  processing: "processing",
+  failed: "failed",
+  cancelled: "cancelled",
+  manual_review: "refused by the gateway, needs review",
+};
+
+/** Refund action button: a pending refund is sent to the gateway, a processing one re-checked there, and a failed
+ * or manual-review one issued again (POST /admin/payments/refunds/{id}/retry does all three). Same as the web panel. */
+function refundActionLabel(status: string) {
+  return status === "pending" ? "Send Now" : status === "processing" ? "Re-check" : "Retry";
+}
+
+/** What the refund action actually did, from its answer: `{refund_id, status}`; a new refund_id means it was re-issued. */
+function refundRetryNotice(refund: { refund_id: string; status: string }, out: RefundRetryResult): Notice {
+  const status = String(out?.status || "");
+  const newId = out?.refund_id && out.refund_id !== refund.refund_id ? out.refund_id : null;
+  if (status === "retry_later" || status === "busy") {
+    const later = status === "busy" ? "it is being updated right now, check again in a minute" : "the gateway did not answer, it will be tried again automatically";
+    return { tone: "warning", message: newId ? `Refund re-issued as ${newId}; ${later}` : `Refund not updated: ${later}` };
+  }
+  const what = newId ? `Refund re-issued as ${newId}` : refund.status === "pending" ? "Refund sent to the gateway" : "Refund status checked";
+  const outcome =
+    status === "processing" && !newId && refund.status === "processing" ? "still processing" : REFUND_OUTCOME[status] || status || "no status returned";
+  return { tone: status === "successful" || status === "processing" ? "success" : "error", message: `${what}: ${outcome}` };
+}
+
+/** Success text, or a builder that describes the outcome from the response. */
+type DoneLabel = string | ((out: any) => Notice);
+
 /** Gateway (Cashfree) payments, refunds, payouts and webhook log — mirrors web GatewayPaymentsPanel. */
 export function GatewayPaymentsPanel() {
   const { user } = useAuth();
@@ -81,23 +115,25 @@ export function GatewayPaymentsPanel() {
   // One action at a time; never retried automatically.
   const action = useMutation({
     retry: false,
-    mutationFn: async ({ fn }: { label: string; fn: () => Promise<unknown> }) => fn(),
+    mutationFn: async ({ fn }: { label: DoneLabel; fn: () => Promise<unknown> }) => fn(),
     onMutate: () => {
       setError(null);
       setSuccess(null);
     },
-    onSuccess: async (_d, vars) => {
-      setSuccess(vars.label);
+    onSuccess: async (data, vars) => {
+      const notice: Notice = typeof vars.label === "string" ? { tone: "success", message: vars.label } : vars.label(data);
+      if (notice.tone === "success") setSuccess(notice.message);
+      else setError(notice.message);
       await reloadAll();
     },
     onError: (e) => setError(errText(e)),
   });
   const busy = action.isPending;
-  const run = (label: string, fn: () => Promise<unknown>) => {
+  const run = (label: DoneLabel, fn: () => Promise<unknown>) => {
     if (busy) return;
     action.mutate({ label, fn });
   };
-  const confirmRun = (title: string, message: string, label: string, fn: () => Promise<unknown>) =>
+  const confirmRun = (title: string, message: string, label: DoneLabel, fn: () => Promise<unknown>) =>
     Alert.alert(title, message, [
       { text: "Cancel", style: "cancel" },
       { text: "Confirm", onPress: () => run(label, fn) },
@@ -270,20 +306,21 @@ export function GatewayPaymentsPanel() {
                 {isSuper && ["pending", "processing", "failed", "manual_review"].includes(r.status) ? (
                   <View style={{ marginTop: 8 }}>
                     <PrimaryButton
-                      title={isRetry ? "Retry" : "Re-check"}
+                      title={refundActionLabel(String(r.status))}
                       variant="outline"
                       disabled={busy}
                       onPress={() => {
-                        const fn = () => apiClient.api(`/admin/payments/refunds/${r.refund_id}/retry`, { method: "POST" });
+                        const fn = () => apiClient.api<RefundRetryResult>(`/admin/payments/refunds/${r.refund_id}/retry`, { method: "POST" });
+                        const notice = (out: RefundRetryResult) => refundRetryNotice(r, out);
                         if (isRetry) {
                           confirmRun(
                             "Retry refund?",
-                            `Re-submit refund of ${rupees(r.amount_paise)} for ${r.booking_number || "this booking"} to ${r.provider}.`,
-                            "Refund re-submitted",
+                            `Refund ${r.refund_id} is cancelled and ${rupees(r.amount_paise)} for ${r.booking_number || "this booking"} is issued again with ${r.provider} under a new refund id.`,
+                            notice,
                             fn
                           );
                         } else {
-                          run("Refund re-submitted", fn);
+                          run(notice, fn);
                         }
                       }}
                     />

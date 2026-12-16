@@ -28,7 +28,7 @@ def test_platform_defaults_match_product_windows():
     assert _DEFAULTS["pujari_location_tracking_before_minutes"] == 15
     assert _DEFAULTS["pujari_gps_update_interval_seconds"] == 60
     assert _DEFAULTS["customer_tracking_refresh_seconds"] == 60
-    assert _DEFAULTS["pujari_arrival_radius_meters"] == 100
+    assert _DEFAULTS["pujari_arrival_radius_meters"] == 50
     assert _DEFAULTS["puja_complete_otp_before_minutes"] == 15
 
 

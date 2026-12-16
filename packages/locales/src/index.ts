@@ -25,6 +25,10 @@ import { mlCustomer } from "./resources/mlCustomer";
 import { mlCatalog } from "./resources/mlCatalog";
 import { sevaLocales } from "./resources/seva";
 import { paymentLocales } from "./resources/payments";
+import { bookingWizardLocales } from "./resources/bookingWizard";
+import { headRatingLocales } from "./resources/headRatings";
+import { bookingLifecycleLocales } from "./resources/bookingLifecycle";
+import { mobileScreenLocales } from "./resources/mobileScreens";
 
 export {
   DEFAULT_LANG,
@@ -84,6 +88,10 @@ const base: Record<string, string> = {
   ...mobileWelcome.en,
   ...sevaLocales.en,
   ...paymentLocales.en,
+  ...bookingWizardLocales.en,
+  ...headRatingLocales.en,
+  ...bookingLifecycleLocales.en,
+  ...mobileScreenLocales.en,
 };
 
 function localeDict(lang: Exclude<Lang, "en">, locale: Record<string, string>): Record<string, string> {
@@ -104,6 +112,10 @@ function localeDict(lang: Exclude<Lang, "en">, locale: Record<string, string>): 
     ...servicesPageRedesign[lang],
     ...mobileWelcome[lang],
     ...gapTranslations[lang],
+    ...bookingWizardLocales[lang],
+    ...headRatingLocales[lang],
+    ...bookingLifecycleLocales[lang],
+    ...mobileScreenLocales[lang],
   };
 }
 
@@ -139,9 +151,11 @@ export function formatPujaDuration(lang: Lang | string, minutes: number | null |
   if (!total) return "";
   const hours = Math.floor(total / 60);
   const mins = total % 60;
-  if (hours && mins) return translate(lang, "web.booking.durationHoursMinutes", { hours, minutes: mins });
-  if (hours) return translate(lang, "web.booking.durationHours", { count: hours });
-  return translate(lang, "service.minutes", { count: mins });
+  // Each part takes its own singular/plural form: "1 Hour 30 Minutes", "2 Hours", "1 Minute".
+  const parts: string[] = [];
+  if (hours) parts.push(translate(lang, "web.booking.durationHours", { count: hours }));
+  if (mins) parts.push(translate(lang, "web.booking.durationMinutes", { count: mins }));
+  return parts.join(" ");
 }
 
 export { LANG_LABELS as labels };

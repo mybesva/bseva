@@ -3,12 +3,14 @@ import type { Booking } from "@bseva/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { KeyboardAvoidingView, Modal, Platform, Pressable, TextInput, View } from "react-native";
-import { AppText, ErrorBanner, PrimaryButton } from "@/components/ui";
+import { AppText, Card, ErrorBanner, PrimaryButton } from "@/components/ui";
+import { useStartCodeOpen } from "@/hooks/useStartCodeOpen";
 import { useI18n } from "@/providers/I18nProvider";
 import { apiClient } from "@/services/api";
 import { useAppTheme } from "@/theme/ThemeContext";
 import { showSuccessAlert } from "@/utils/actionFeedback";
-import { clockLabel, startCodeAt } from "@/utils/otpTiming";
+import { refreshBookingQueries } from "@/utils/bookingQueries";
+import { clockLabel, dayLabel, startCodeAt } from "@/utils/otpTiming";
 
 /**
  * Start a puja in one step: the pujari types the customer's start code here, from the booking card or the
@@ -25,6 +27,80 @@ export function StartOtpTimeHint({ booking }: { booking: Pick<Booking, "id" | "b
     <AppText variant="small" color={colors.mutedForeground}>
       {t("otp.startAtPujari", { time: clockLabel(at, lang), minutes: q.data?.window_minutes ?? 15 })}
     </AppText>
+  );
+}
+
+/**
+ * Before the customer has the start code: when the pujari can start, in place of a Start button the server would
+ * refuse. A card on the booking screen, one line on the booking cards.
+ */
+export function StartOpensNote({
+  opensAt,
+  minutes,
+  variant = "line",
+}: {
+  opensAt: Date | null;
+  minutes: number;
+  variant?: "line" | "card";
+}) {
+  const { t, lang } = useI18n();
+  const { colors } = useAppTheme();
+  if (!opensAt) return null;
+  const when = t("otp.startOpensAt", { time: clockLabel(opensAt, lang), date: dayLabel(opensAt) });
+  if (variant === "line") {
+    return (
+      <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 6 }}>
+        <Ionicons name="time-outline" size={14} color={colors.mutedForeground} style={{ marginTop: 1 }} />
+        <AppText variant="small" color={colors.mutedForeground} style={{ flex: 1 }}>
+          {when}
+        </AppText>
+      </View>
+    );
+  }
+  return (
+    <Card style={{ gap: 6 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+        <Ionicons name="key-outline" size={18} color={colors.primary} />
+        <AppText variant="h3">{t("otp.startTitle")}</AppText>
+      </View>
+      <AppText>{when}</AppText>
+      <AppText variant="small" color={colors.mutedForeground}>
+        {t("otp.startOpensWhy", { minutes })}
+      </AppText>
+    </Card>
+  );
+}
+
+/**
+ * The booking screen's start: the Start button and its sheet once the customer has the start code; before that,
+ * when the pujari can start (the server refuses earlier).
+ */
+export function PujariStartAction({
+  booking,
+  onStarted,
+}: {
+  booking: Pick<Booking, "id" | "booking_date" | "start_time" | "service_name">;
+  onStarted?: () => void;
+}) {
+  const { t } = useI18n();
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const startCode = useStartCodeOpen(booking);
+  if (!startCode.open) {
+    return <StartOpensNote opensAt={startCode.opensAt} minutes={startCode.minutes} variant="card" />;
+  }
+  return (
+    <>
+      <PrimaryButton icon="key-outline" title={t("mobile.startWithOtp")} onPress={() => setSheetOpen(true)} />
+      <StartOtpTimeHint booking={booking} />
+      <StartOtpSheet
+        booking={booking}
+        bookingId={String(booking.id)}
+        pujaName={booking.service_name}
+        visible={sheetOpen}
+        onClose={() => setSheetOpen(false)}
+        onStarted={onStarted}
+      />
+    </>
   );
 }
 
@@ -46,17 +122,25 @@ export function StartOtpSheet({
   const { t } = useI18n();
   const { colors } = useAppTheme();
   const qc = useQueryClient();
+  // What the pujari typed or pasted, as typed. The box is not controlled: re-sending a filtered value on every key
+  // made fast typing lose digits on iOS. The code is the digits in it (a pasted "Code: 123456" works too).
   const [code, setCode] = useState("");
+  const digits = code.replace(/\D/g, "");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<"verify" | "resend" | null>(null);
   const [resendWait, setResendWait] = useState(0);
 
-  useEffect(() => {
+  // Each time the sheet opens: a new, empty box (its key) and no old error.
+  const [openCount, setOpenCount] = useState(0);
+  const [wasVisible, setWasVisible] = useState(visible);
+  if (visible !== wasVisible) {
+    setWasVisible(visible);
     if (visible) {
+      setOpenCount((n) => n + 1);
       setCode("");
       setError(null);
     }
-  }, [visible]);
+  }
 
   useEffect(() => {
     if (resendWait <= 0) return;
@@ -68,9 +152,8 @@ export function StartOtpSheet({
     setBusy("verify");
     setError(null);
     try {
-      await apiClient.verifyStartOtp(bookingId, code.trim());
-      void qc.invalidateQueries({ queryKey: ["bookings"] });
-      void qc.invalidateQueries({ queryKey: ["booking", bookingId] });
+      await apiClient.verifyStartOtp(bookingId, digits);
+      void refreshBookingQueries(qc, bookingId);
       onClose();
       showSuccessAlert(t("mobile.pujaStartedSuccess"));
       onStarted?.();
@@ -98,7 +181,7 @@ export function StartOtpSheet({
     }
   }
 
-  const ready = code.trim().length >= 4;
+  const ready = digits.length >= 4;
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
@@ -142,13 +225,14 @@ export function StartOtpSheet({
           <AppText color={colors.mutedForeground}>{t("mobile.startOtpAskCustomer")}</AppText>
           {booking ? <StartOtpTimeHint booking={booking} /> : null}
           <ErrorBanner message={error} />
+          {/* No `value` and no letterSpacing: iOS reuses this native box for other inputs, and its letter spacing
+              went with it (the Bookings search placeholder was drawn spaced out). */}
           <TextInput
-            value={code}
-            onChangeText={(v) => setCode(v.replace(/\D/g, "").slice(0, 8))}
+            key={openCount}
+            onChangeText={setCode}
             keyboardType="number-pad"
             textContentType="oneTimeCode"
             autoFocus
-            maxLength={8}
             placeholder="••••••"
             placeholderTextColor={colors.mutedForeground}
             accessibilityLabel={t("mobile.customerOtp")}
@@ -161,7 +245,6 @@ export function StartOtpSheet({
               color: colors.foreground,
               fontSize: 30,
               fontWeight: "700",
-              letterSpacing: 10,
               textAlign: "center",
               paddingVertical: 14,
             }}

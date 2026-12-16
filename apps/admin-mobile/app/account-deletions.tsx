@@ -432,7 +432,7 @@ function DeletionDetailView({ id, onChanged }: { id: string; onChanged: () => vo
                 {b.booking_number || b.id.slice(0, 8)} · {b.service_name}
               </AppText>
               <AppText variant="small" color={colors.mutedForeground}>
-                {formatDisplayDate(b.booking_date)} {b.start_time} · {displayTokenLabel(b.status)}
+                {formatDisplayDate(b.booking_date)} {String(b.start_time || "").slice(0, 5)} · {displayTokenLabel(b.status)}
               </AppText>
               <AppText variant="small">
                 Action needed:{" "}

@@ -40,6 +40,34 @@ export function formatDisplayDateTime(
   return d ? format(d, "dd-MM-yyyy HH:mm") : fallback;
 }
 
+const CLOCK_TIME = /^(\d{1,2}):(\d{2})(?::\d{2}(?:\.\d+)?)?$/;
+
+/** Minutes after midnight for "HH:MM" / "HH:MM:SS"; null when not a clock time. */
+function clockMinutes(value: string | null | undefined): number | null {
+  const m = String(value ?? "").trim().match(CLOCK_TIME);
+  if (!m) return null;
+  const h = Number(m[1]);
+  const min = Number(m[2]);
+  return h < 24 && min < 60 ? h * 60 + min : null;
+}
+
+/** A booking time without seconds: "10:00:00" → "10:00". Other text is shown as it is. */
+export function formatDisplayTime(value: string | null | undefined, fallback = "—"): string {
+  const s = String(value ?? "").trim();
+  if (!s) return fallback;
+  const m = s.match(CLOCK_TIME);
+  return m ? `${m[1].padStart(2, "0")}:${m[2]}` : s;
+}
+
+/** Length of a booking from its own start and end times, in minutes ("10:00:00" → "12:00:00" = 120). An end
+ *  earlier than the start ends after midnight. Null when either time is missing. */
+export function minutesBetweenTimes(start: string | null | undefined, end: string | null | undefined): number | null {
+  const a = clockMinutes(start);
+  const b = clockMinutes(end);
+  if (a == null || b == null || a === b) return null;
+  return b > a ? b - a : b + 24 * 60 - a;
+}
+
 /** Date + optional time for booking slots */
 export function formatDisplaySlot(
   date: string | Date | null | undefined,
@@ -48,7 +76,7 @@ export function formatDisplaySlot(
 ): string {
   const d = formatDisplayDate(date, "");
   if (!d) return fallback;
-  const t = (time || "").toString().trim().slice(0, 8);
+  const t = formatDisplayTime(time, "");
   return t ? `${d} · ${t}` : d;
 }
 

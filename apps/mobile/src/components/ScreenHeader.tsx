@@ -248,7 +248,8 @@ export function HomeBrandBar({
         </View>
         {notificationsHref ? (
           <UnreadBell
-            color={colors.navy}
+            // Navy in light mode; light grey in dark mode, where navy vanished against the dark header.
+            color={colors.textSecondary}
             label={t("mobile.notifications")}
             onPress={() => router.push(notificationsHref as never)}
           />

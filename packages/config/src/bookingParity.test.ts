@@ -3,6 +3,7 @@ import {
   buildCreateBookingPayload,
   composePhysicalServiceAddress,
   customerBookablePackages,
+  formatDisplayAddress,
   toE164,
   virtualPujaCity,
   virtualPujaLocationLabel,
@@ -72,5 +73,14 @@ describe("bookingParity", () => {
 
   it("formats E.164 India numbers", () => {
     expect(toE164("+91", "9876543210")).toBe("+919876543210");
+  });
+
+  it("shows each address part once, in order, ignoring case and spacing", () => {
+    expect(
+      formatDisplayAddress("Plot 1, Test Street, Hyderabad, Hyderabad, Telangana, 500081, India, Hyderabad"),
+    ).toBe("Plot 1, Test Street, Hyderabad, Telangana, 500081, India");
+    expect(formatDisplayAddress("12,  MG  Road ,hyderabad", "Hyderabad", null, "")).toBe("12, MG Road, hyderabad");
+    expect(formatDisplayAddress("Flat 1, Block 1, Kukatpally, Hyderabad")).toBe("Flat 1, Block 1, Kukatpally, Hyderabad");
+    expect(formatDisplayAddress(undefined)).toBe("");
   });
 });

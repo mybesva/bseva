@@ -3,7 +3,7 @@ import { useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { CustomerContactPanel } from "@/components/customer/CustomerContactPanel";
-import { CustomerSupportPanel } from "@/components/customer/CustomerSupportPanel";
+import { SupportChatList } from "@/components/support/SupportChatList";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { MyReportsPanel } from "@/components/MyReportsPanel";
 import { text as ctext } from "@/content/compliance";
@@ -95,12 +95,8 @@ export default function SupportContactScreen() {
       </View>
       <View style={{ flex: 1 }}>
         <View style={{ flex: 1, display: tab === "support" ? "flex" : "none" }}>
-          <ScrollView
-            contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 40 }}
-            keyboardShouldPersistTaps="handled"
-          >
-            <CustomerSupportPanel />
-          </ScrollView>
+          {/* Support chats (same list as /customer/support and /pujari/support). */}
+          <SupportChatList active={tab === "support"} />
         </View>
         <View style={{ flex: 1, display: tab === "contact" ? "flex" : "none" }}>
           <ScrollView

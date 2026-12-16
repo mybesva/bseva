@@ -3,7 +3,7 @@
     "name": "B-Seva Admin",
     "slug": "bseva-admin",
     "scheme": "bsevaadmin",
-    "version": "1.0.2",
+    "version": "1.0.3",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "icon": "./assets/icon.png",
@@ -17,7 +17,7 @@
       "bundleIdentifier": "com.bseva.admin",
       "appleTeamId": "67ZN9U655H",
       "googleServicesFile": "./GoogleService-Info.admin.plist",
-      "buildNumber": "5",
+      "buildNumber": "8",
       "infoPlist": {
         "NSPhotoLibraryUsageDescription": "B-Seva Admin needs photo library access to attach verification documents and promo images.",
         "UIBackgroundModes": [
@@ -30,7 +30,7 @@
     "android": {
       "package": "com.bseva.admin",
       "googleServicesFile": "./google-services.json",
-      "versionCode": 5,
+      "versionCode": 8,
       "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
@@ -121,7 +121,13 @@
         "expo-notifications",
         {
           "icon": "./assets/notification-icon.png",
-          "color": "#FF7A00"
+          "color": "#FF7A00",
+          "defaultChannel": "bseva_general",
+          "sounds": [
+            "./assets/sounds/bseva_bell.wav",
+            "./assets/sounds/bseva_new_booking.wav",
+            "./assets/sounds/bseva_arrived.wav"
+          ]
         }
       ],
       [

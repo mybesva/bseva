@@ -1,3 +1,4 @@
+import { PUJARI_DOC_TYPES, displayTokenLabel } from "@bseva/config";
 import { TOKEN_KEY } from "@bseva/tokens";
 import { useQuery } from "@tanstack/react-query";
 import * as FileSystem from "expo-file-system";
@@ -6,38 +7,27 @@ import * as SecureStore from "expo-secure-store";
 import * as Sharing from "expo-sharing";
 import { useState } from "react";
 import { ScrollView, View } from "react-native";
+import { InfoRow, InfoSection, PujariInfoSections, PujariSummaryCard } from "@/components/PujariProfileDetails";
 import { ScreenHeader } from "@/components/ScreenHeader";
-import { AppText, Card, ErrorBanner, LoadingBlock, PrimaryButton, Screen, StatusBadge } from "@/components/ui";
+import { AppText, ErrorBanner, LoadingBlock, PrimaryButton, Screen } from "@/components/ui";
 import { apiClient, resolveApiBase } from "@/services/api";
 import { useAppTheme } from "@/theme/ThemeContext";
 
 type Details = {
   public_id?: string | null;
+  referral_code?: string | null;
   profile: Record<string, unknown>;
-  documents: { id: string; document_type: string; status?: string | null }[];
+  documents: { id: string; document_type: string; status?: string | null; uploaded_at?: string | null }[];
   verification_history: { action: string; created_at: string; actor_name?: string | null }[];
 };
-type Offers = { verified_services?: { name?: string }[]; pending_review_services?: { name?: string }[] };
+type Svc = { name?: string };
+type Offers = { verified_services?: Svc[]; pending_review_services?: Svc[] };
 
-const words = (value: unknown) =>
-  Array.isArray(value) ? value.join(", ") : value == null || value === "" ? null : String(value);
-const label = (value: string) => value.replace(/_/g, " ");
+const docLabel = (type: string) => PUJARI_DOC_TYPES.find((d) => d.id === type)?.label || displayTokenLabel(type, "Document");
+const when = (v?: string | null) =>
+  v ? new Date(v).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "—";
 
-function Row({ name, value }: { name: string; value: unknown }) {
-  const { colors } = useAppTheme();
-  const text = words(value);
-  if (!text) return null;
-  return (
-    <View style={{ gap: 2 }}>
-      <AppText variant="small" color={colors.mutedForeground}>
-        {name}
-      </AppText>
-      <AppText>{text}</AppText>
-    </View>
-  );
-}
-
-/** Read-only details. There are deliberately no approve, reject or edit actions here. */
+/** Read-only details: the same sections as the web page. There are deliberately no approve, reject or edit actions. */
 export default function HeadPujariDetails() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { colors } = useAppTheme();
@@ -71,8 +61,10 @@ export default function HeadPujariDetails() {
   }
 
   const data = details.data;
-  const p = data?.profile || {};
-  const services = (list?: { name?: string }[]) => (list || []).map((s) => s.name).filter(Boolean);
+  const p = (data?.profile || {}) as Record<string, any>;
+  const names = (list?: Svc[]) => (list || []).map((s) => s.name).filter(Boolean) as string[];
+  const verified = names(offers.data?.verified_services);
+  const pending = names(offers.data?.pending_review_services);
   return (
     <Screen>
       <ScreenHeader title="Pujari Details" back />
@@ -81,57 +73,49 @@ export default function HeadPujariDetails() {
         {details.isLoading ? <LoadingBlock /> : null}
         {data ? (
           <>
-            <Card style={{ gap: 8 }}>
-              <AppText variant="h3">{String(p.full_name || p.name || "")}</AppText>
-              <StatusBadge status={String(p.verification_status || "pending")} />
-              <Row name="Pujari ID" value={data.public_id} />
+            <PujariSummaryCard
+              p={p}
+              publicId={data.public_id}
+              photoPath={`/head/pujari-directory/${id}/photo`}
+              note="Read-only view. Only Admin can verify or change a pujari. Contact Admin for any action."
+            />
+            <InfoSection title="Services">
               <AppText variant="small" color={colors.mutedForeground}>
-                Read-only view. Only Admin can verify or change a pujari. Contact Admin for any action.
+                {verified.length} verified · {pending.length} pending review
               </AppText>
-            </Card>
-            <Card style={{ gap: 8 }}>
-              <AppText variant="h3">Contact and Location</AppText>
-              <Row name="Phone" value={p.phone || p.mobile_number} />
-              <Row name="Email" value={p.email} />
-              <Row name="Address" value={p.address || p.location_label} />
-              <Row name="City" value={p.city} />
-              <Row name="District" value={p.district} />
-              <Row name="State" value={p.state} />
-              <Row name="Service Radius (Km)" value={p.service_radius_km} />
-            </Card>
-            <Card style={{ gap: 8 }}>
-              <AppText variant="h3">Profile</AppText>
-              <Row name="Experience (Years)" value={p.experience_years} />
-              <Row name="Languages" value={p.languages} />
-              <Row name="Specializations" value={p.specializations} />
-              <Row name="Requested Level" value={p.requested_level} />
-              <Row name="Approved Level" value={p.approved_level} />
-              <Row name="Profile Completion" value={`${p.profile_completion_percentage ?? 0}%`} />
-            </Card>
-            <Card style={{ gap: 8 }}>
-              <AppText variant="h3">Services</AppText>
-              <Row name="Verified" value={services(offers.data?.verified_services)} />
-              <Row name="Waiting for Review" value={services(offers.data?.pending_review_services)} />
-            </Card>
-            <Card style={{ gap: 8 }}>
-              <AppText variant="h3">Documents</AppText>
-              {data.documents.length === 0 ? <AppText color={colors.mutedForeground}>No documents yet.</AppText> : null}
+              <InfoRow label="Verified (used for bookings)" value={verified.length ? verified : "None verified yet"} />
+              <InfoRow label="Pending Review" value={pending.length ? pending : "No new applications"} />
+            </InfoSection>
+            <PujariInfoSections p={p} referralCode={data.referral_code} />
+            <InfoSection title="Documents">
+              {data.documents.length === 0 ? <AppText color={colors.mutedForeground}>No documents uploaded yet.</AppText> : null}
               {data.documents.map((doc) => (
-                <PrimaryButton
-                  key={doc.id}
-                  variant="outline"
-                  title={`View ${label(doc.document_type)}`}
-                  onPress={() => void openDocument(doc.id, doc.document_type)}
-                />
+                <View key={doc.id} style={{ gap: 6, paddingTop: 8 }}>
+                  <AppText variant="small" color={colors.mutedForeground}>
+                    {docLabel(doc.document_type)}
+                    {doc.status ? ` · ${displayTokenLabel(doc.status)}` : ""}
+                    {doc.uploaded_at ? ` · ${when(doc.uploaded_at)}` : ""}
+                  </AppText>
+                  <PrimaryButton
+                    variant="outline"
+                    title={`View ${docLabel(doc.document_type)}`}
+                    onPress={() => void openDocument(doc.id, doc.document_type)}
+                  />
+                </View>
               ))}
-            </Card>
-            <Card style={{ gap: 8 }}>
-              <AppText variant="h3">Verification History</AppText>
+            </InfoSection>
+            <InfoSection title="Final Verification">
+              <InfoRow label="Status" value={p.verification_status ? displayTokenLabel(String(p.verification_status)) : null} />
+              <InfoRow label="Approved Level" value={p.approved_level} />
+              <InfoRow label="Rejection / Correction Reason" value={p.rejection_reason} />
+              <AppText variant="h3" style={{ marginTop: 12, fontSize: 15 }}>
+                Verification History
+              </AppText>
               {data.verification_history.length === 0 ? <AppText color={colors.mutedForeground}>No history yet.</AppText> : null}
               {data.verification_history.map((row, i) => (
-                <Row key={`${row.created_at}-${i}`} name={new Date(row.created_at).toLocaleString("en-IN")} value={`${label(row.action)} by ${row.actor_name || "System"}`} />
+                <InfoRow key={`${row.created_at}-${i}`} label={when(row.created_at)} value={`${displayTokenLabel(row.action)} by ${row.actor_name || "System"}`} />
               ))}
-            </Card>
+            </InfoSection>
           </>
         ) : null}
       </ScrollView>

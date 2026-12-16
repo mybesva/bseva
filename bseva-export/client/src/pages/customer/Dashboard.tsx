@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { api, apiBookings } from "@/lib/api";
+import { api, apiBookings, rupees } from "@/lib/api";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { useServiceAvailability } from "@/lib/ServiceAvailabilityContext";
 import {
@@ -21,7 +21,7 @@ import { PujaTitle } from "@/components/PujaTitle";
 import { useStartBooking } from "@/hooks/useStartBooking";
 import { Calendar, MapPin, Clock, Sparkles, ArrowRight, PlayCircle, Video, Flower2, Wallet } from "lucide-react";
 import PujariLiveTrackCard from "@/components/PujariLiveTrackCard";
-import { formatDisplayDate } from "@/lib/formatDate";
+import { formatDisplayDate, formatDisplayTime } from "@/lib/formatDate";
 import { Link, useLocation } from "wouter";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "sonner";
@@ -29,13 +29,9 @@ import { useEffect, useMemo, useState } from "react";
 import PanchangCard from "@/components/PanchangCard";
 import { displayTokenLabel, pujaServicesOnly, translatedTokenLabel } from "@bseva/config";
 import { useI18n } from "@/i18n/I18nProvider";
+import { clockLabel, customerStartCodeHint } from "@/lib/startCode";
 import { bookingStartAt } from "@bseva/config";
-import { formatTime } from "@bseva/locales";
 
-/** "2:15 AM" in the page language. */
-function clockLabel(d: Date, lang: string) {
-  return formatTime(`${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`, lang);
-}
 
 /** When the start code is issued: the admin's minutes before the scheduled start. */
 function startCodeAt(date?: string | null, time?: string | null, windowMinutes?: number) {
@@ -98,7 +94,8 @@ function CustomerDashboardContent() {
     const now = Date.now();
     return (bookings || []).filter((b) => {
       if (b.status === "in_progress") return true;
-      if (b.status !== "confirmed") return false;
+      // "Date passed": its day is over without the puja being started, same rule as the app.
+      if (b.status !== "confirmed" || b.customer_display_status === "date_passed") return false;
       if (!b.booking_date) return true;
       const start = new Date(`${String(b.booking_date).slice(0, 10)}T${String(b.start_time || "00:00").slice(0, 5)}:00`);
       const ms = start.getTime() - now;
@@ -120,7 +117,7 @@ function CustomerDashboardContent() {
     const now = Date.now();
     const targets = (bookings || []).filter((b) => {
       if (b.status === "in_progress") return true;
-      if (b.status !== "confirmed" || !b.booking_date) return false;
+      if (b.status !== "confirmed" || !b.booking_date || b.customer_display_status === "date_passed") return false;
       const start = new Date(
         `${String(b.booking_date).slice(0, 10)}T${String(b.start_time || "00:00").slice(0, 5)}:00`,
       );
@@ -266,7 +263,7 @@ function CustomerDashboardContent() {
                           : (() => {
                               const at = startCodeAt(booking.booking_date, booking.start_time, otp?.window_minutes);
                               return at
-                                ? t("otp.startAtCustomer", { time: clockLabel(at, lang), minutes: otp?.window_minutes ?? 15 })
+                                ? customerStartCodeHint(t, at, otp?.window_minutes ?? 15, lang)
                                 : otp?.message || t("track.notAvailable");
                             })()}
                       </p>
@@ -467,7 +464,7 @@ function CustomerDashboardContent() {
                         </td>
                         <td className="whitespace-nowrap px-3 py-3.5 text-foreground">
                           {formatDisplayDate(booking.booking_date)}
-                          <span className="block text-xs text-muted-foreground">{booking.start_time || "—"}</span>
+                          <span className="block text-xs text-muted-foreground">{formatDisplayTime(booking.start_time)}</span>
                         </td>
                         <td className="max-w-[22rem] px-3 py-3.5 text-foreground">
                           <span className="line-clamp-2" title={booking.location_label || undefined}>{booking.location_label || displayTokenLabel(booking.mode, "")}</span>
@@ -491,7 +488,7 @@ function CustomerDashboardContent() {
                     <div className="min-w-0 flex-1">
                       <PujaTitle name={booking.service_name} className="block font-bold text-foreground" />
                       <p className="mt-1 text-xs font-semibold text-muted-foreground">
-                        {formatDisplayDate(booking.booking_date)} · {booking.start_time || "—"} · ₹{((booking.total_paise || 0) / 100).toLocaleString("en-IN")}
+                        {formatDisplayDate(booking.booking_date)} · {formatDisplayTime(booking.start_time)} · {rupees(booking.total_paise || 0)}
                       </p>
                     </div>
                     <StatusPill status={customerStatus(booking)} label={customerStatusLabel(booking)} />
@@ -576,26 +573,31 @@ function WalletRewardsSummary() {
       .catch(() => setRewardCount(null));
   }, []);
 
+  // Wallet off and nothing left in it: show only rewards (the wallet has nothing to show).
+  const hideWallet = walletOff && (balance ?? 0) <= 0;
+
   return (
-    <SectionCard icon={<Wallet size="1.125rem" />} title={t("customer.walletPayments")}>
-      <div className="grid grid-cols-2 gap-3">
+    <SectionCard icon={<Wallet size="1.125rem" />} title={t(hideWallet ? "nav.rewards" : "customer.walletPayments")}>
+      <div className={hideWallet ? "grid grid-cols-1 gap-3" : "grid grid-cols-2 gap-3"}>
+        {hideWallet ? null : (
         <Link href="/customer/wallet" className="@container min-w-0 rounded-2xl bg-[#FFF6EA] p-4 dark:bg-[#FF7A00]/10">
           <span className="block text-[0.6875rem] font-extrabold uppercase tracking-[0.12em] text-muted-foreground">{t("wallet.balance")}</span>
           <span className="mt-1 block whitespace-nowrap tabular-nums tracking-tight text-[clamp(1rem,12cqi,1.5rem)] font-extrabold text-foreground">
-            {balance == null ? "—" : `₹${(balance / 100).toLocaleString("en-IN")}`}
+            {balance == null ? "—" : rupees(balance)}
           </span>
         </Link>
+        )}
         <Link href="/customer/rewards" className="rounded-2xl bg-[#F2EDFA] p-4 dark:bg-[#6B4BA8]/20">
           <span className="block text-[0.6875rem] font-extrabold uppercase tracking-[0.12em] text-muted-foreground">{t("nav.rewards")}</span>
           <span className="mt-1 block text-2xl font-extrabold text-foreground">{rewardCount == null ? "—" : rewardCount}</span>
         </Link>
       </div>
-      {walletOff && (
+      {walletOff && !hideWallet && (
         <div className="mt-3 space-y-1 text-sm">
           <p className="font-medium text-foreground">{t("wallet.off.title")}</p>
           <p className="text-muted-foreground">
             {balance != null && balance > 0
-              ? t("wallet.off.balance", { amount: `₹${(balance / 100).toLocaleString("en-IN")}` })
+              ? t("wallet.off.balance", { amount: rupees(balance) })
               : t("wallet.off.body")}
           </p>
         </div>

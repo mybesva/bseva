@@ -3,6 +3,7 @@ import { router } from "expo-router";
 import type { ReactNode } from "react";
 import { Pressable, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { BackgroundStatusBar } from "@/components/BackgroundStatusBar";
 import { AppText } from "@/components/ui";
 import { useAppTheme } from "@/theme/ThemeContext";
 import { useI18n } from "@/providers/I18nProvider";
@@ -26,6 +27,7 @@ export function AdminListHeader({
   const { t } = useI18n();
   return (
     <SafeAreaView edges={["top"]} style={{ backgroundColor: colors.background }}>
+      <BackgroundStatusBar />
       <View
         style={{
           paddingHorizontal: 16,
@@ -45,7 +47,7 @@ export function AdminListHeader({
             accessibilityLabel={t("mobile.back")}
             style={{ minWidth: 36, minHeight: 36, justifyContent: "center" }}
           >
-            <Ionicons name="chevron-back" size={24} color={colors.navy} />
+            <Ionicons name="chevron-back" size={24} color={colors.foreground} />
           </Pressable>
         ) : null}
         <AppText variant="h2" style={{ flex: 1 }} numberOfLines={1}>

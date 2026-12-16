@@ -34,8 +34,9 @@ export function pujarisIncludedLabel(count: number, t: TranslateFn) {
   return t("booking.pujariCount", { count: n });
 }
 
+/** "1 pujari included in this package" / "2 pujaris …" (was "1 pujari(s) included for this package"); same as the app. */
 export function pujarisIncludedShort(count: number, t: TranslateFn) {
-  return t("web.booking.pujarisIncluded", { count: clamp(count) });
+  return t("booking.pujarisIncluded", { count: clamp(count) });
 }
 
 export function pujariTeamAcceptNotice(total: number, t: TranslateFn) {

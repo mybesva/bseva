@@ -39,7 +39,7 @@ export function CustomerWelcomeHero({
   customerName: string;
   publicId?: string | null;
 }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const { colors, theme } = useAppTheme();
   const isDark = theme === "dark";
   const g = greetingParts(t("customer.hero.namaste", { name: customerName }), customerName);
@@ -47,7 +47,8 @@ export function CustomerWelcomeHero({
 
   return (
     <View style={styles.shell}>
-      <ImageBackground source={HERO_ART} style={styles.hero} imageStyle={styles.heroImage} resizeMode="cover">
+      {/* A fresh image per theme: on iOS the home banner image went blank right after switching the theme. */}
+      <ImageBackground key={theme} source={HERO_ART} style={styles.hero} imageStyle={styles.heroImage} resizeMode="cover">
         <View style={styles.shade} />
         {/* Left-to-right navy fade (no gradient lib needed): solid at the text, clear over the temple. */}
         {FADE.map((alpha, i) => (
@@ -67,7 +68,8 @@ export function CustomerWelcomeHero({
         <View style={styles.body}>
           <View style={styles.taglineRow}>
             <Ionicons name="flower-outline" size={13} color={SAFFRON} />
-            <Text style={styles.tagline} numberOfLines={2}>
+            {/* Letter spacing suits the English capitals only: it pulls Indic letters apart. */}
+            <Text style={[styles.tagline, lang !== "en" && { letterSpacing: 0 }]} numberOfLines={2}>
               {t("customer.hero.tagline").toUpperCase()}
             </Text>
           </View>

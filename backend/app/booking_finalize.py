@@ -42,6 +42,10 @@ class Deferred(Exception):
     """A dependency is not done yet: retry later without counting an attempt."""
 
 
+class PermanentFailure(Exception):
+    """Retrying cannot help (e.g. the mail server refused the message): mark the task failed now."""
+
+
 def claim_finalize(db: Session, booking_id: str) -> bool:
     return (
         db.execute(
@@ -243,7 +247,8 @@ def _do_confirmation_email(db: Session, b: dict) -> dict:
         return {"status": "no_email_address"}
     result = send_booking_preparation_email(**payload) or {}
     if result.get("ok") is False:
-        raise RuntimeError(f"email {result.get('status')}: {result.get('error') or 'send failed'}")
+        error = PermanentFailure if result.get("permanent") else RuntimeError
+        raise error(f"email {result.get('status')}: {result.get('error') or 'send failed'}")
     return {"status": result.get("status") or "sent"}
 
 
@@ -276,7 +281,7 @@ def _backoff_minutes(attempts: int) -> int:
     return min(240, 2 ** max(0, attempts - 1))
 
 
-def _notify_failed(db: Session, booking_id: str, effect: str, error: str) -> None:
+def _notify_failed(db: Session, booking_id: str, effect: str, error: str, attempts: int = MAX_ATTEMPTS) -> None:
     try:
         from app.routers.notifications import notify_ops_staff
 
@@ -284,7 +289,7 @@ def _notify_failed(db: Session, booking_id: str, effect: str, error: str) -> Non
         notify_ops_staff(
             db,
             title="Booking follow-up failed",
-            body=f"{number}: '{effect}' failed {MAX_ATTEMPTS} times ({error[:120]}). Retry it from Payments.",
+            body=f"{number}: '{effect}' failed {attempts} time{'s' if attempts != 1 else ''} ({error[:120]}). Retry it from Payments.",
             category="booking",
             link="/admin/payments",
         )
@@ -347,7 +352,7 @@ def run_effect(db: Session, booking_id: str, effect: str) -> dict | None:
         return None
     except Exception as e:
         attempts = int(row["attempts"]) + 1
-        failed = attempts >= MAX_ATTEMPTS
+        failed = attempts >= MAX_ATTEMPTS or isinstance(e, PermanentFailure)
         logger.exception("booking_side_effect_failed booking=%s effect=%s attempt=%s", booking_id, effect, attempts)
         db.execute(
             text(
@@ -362,7 +367,7 @@ def run_effect(db: Session, booking_id: str, effect: str) -> dict | None:
              "mins": _backoff_minutes(attempts), "id": row["id"]},
         )
         if failed:
-            _notify_failed(db, booking_id, effect, str(e))
+            _notify_failed(db, booking_id, effect, str(e), attempts)
         return None
 
 

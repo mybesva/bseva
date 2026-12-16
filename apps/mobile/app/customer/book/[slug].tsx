@@ -1,8 +1,10 @@
 import {
+  bookingLeadNotice,
   buildCreateBookingPayload,
   composePhysicalServiceAddress,
   savedAddressLines,
   customerBookablePackages,
+  defaultBookingSlot,
   isBookingDateTimeBeforeLead,
   isCalendarDayDisabled,
   isDeathRelatedService,
@@ -11,13 +13,14 @@ import {
   VIRTUAL_COUNTRIES,
   type CustomerBookablePackage,
 } from "@bseva/config";
+import { formatPujaDuration } from "@bseva/locales";
 import type { CustomerAddress, LegalPolicy, Quote } from "@bseva/types";
 import { formatAddressLines } from "@bseva/validation";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Ionicons } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Pressable, ScrollView, Switch, View } from "react-native";
+import { Alert, Pressable, ScrollView, Switch, View, type LayoutChangeEvent } from "react-native";
 import { useQuery } from "@tanstack/react-query";
 import { BookingMapLocation } from "@/components/BookingMapLocation";
 import { DatePickerField } from "@/components/DatePickerField";
@@ -34,6 +37,7 @@ import { openHostedCheckout } from "@/services/onlinePayment";
 import { useAppTheme } from "@/theme/ThemeContext";
 import { useAuth } from "@/providers/AuthProvider";
 import { useI18n } from "@/providers/I18nProvider";
+import { formatDisplayDate } from "@/utils/formatDate";
 
 type BookingDraft = {
   idempotencyKey: string;
@@ -62,6 +66,19 @@ type BookingDraft = {
   newAddressLabel: string;
 };
 
+type StoredDraft = Partial<BookingDraft> & { addressMode?: "saved" | "new" };
+
+/** Step-2 inputs that can show a validation message. */
+type Step2Field = "date" | "time" | "address" | "map" | "door" | "street" | "pin" | "city";
+
+/** The saved address's map pin, or null for older addresses saved without one. */
+function savedLocationPin(addr: CustomerAddress): { lat: number; lng: number } | null {
+  if (addr.latitude == null || addr.longitude == null) return null;
+  const lat = Number(addr.latitude);
+  const lng = Number(addr.longitude);
+  return Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null;
+}
+
 function savedLocationLabel(addr: CustomerAddress) {
   return (
     String(addr.label || "").trim() ||
@@ -69,6 +86,18 @@ function savedLocationLabel(addr: CustomerAddress) {
     String(addr.address || "").trim() ||
     formatAddressLines(addr)
   );
+}
+
+/** The second line of a saved address's card: street and PIN (its name is shown above it and the city below). */
+function savedAddressDetail(addr: CustomerAddress): string | null {
+  const name = String(addr.label || "").trim();
+  const street = [addr.address_line1, addr.address_line2, addr.pincode]
+    .map((x) => String(x || "").trim())
+    .filter(Boolean)
+    .join(", ");
+  const detail = street || String(addr.address || "").trim() || String(addr.location_label || "").trim();
+  if (detail && detail !== name) return detail;
+  return name ? null : savedLocationLabel(addr);
 }
 
 function newIdempotencyKey(slug: string) {
@@ -91,13 +120,10 @@ export default function BookService() {
   const { user } = useAuth();
   const { colors } = useAppTheme();
   const { lang, t } = useI18n();
+  // The exact notice period ("1 hour", "36 hours", "3 days"); the old buckets turned 1 hour into "2 hours".
   const leadText = (hours: number) => {
-    const h = Math.max(1, hours || 48);
-    if (h <= 2) return t("booking.lead2h");
-    if (h <= 24) return t("booking.lead24h");
-    if (h <= 48) return t("booking.lead2d");
-    if (h <= 72) return t("booking.lead3d");
-    return t("booking.leadDays", { days: Math.ceil(h / 24) });
+    const notice = bookingLeadNotice(hours);
+    return notice.key === "booking.leadDays" ? t(notice.key, { days: notice.days }) : t(notice.key, { count: notice.count });
   };
   const serviceQ = useQuery({ queryKey: ["service", slug, lang], queryFn: () => apiClient.getService(slug), enabled: !!slug });
   const profileQ = useQuery({ queryKey: ["customer-profile"], queryFn: () => apiClient.getCustomerProfile() as Promise<Record<string, string | number | null>> });
@@ -155,16 +181,23 @@ export default function BookService() {
   const [bookingPincode, setBookingPincode] = useState("");
   const [locationSelection, setLocationSelection] = useState("new");
   const restoredAddressFromDraft = useRef(false);
+  const defaultLocationApplied = useRef(false);
   const [muhurtaReceipt, setMuhurtaReceipt] = useState<MuhurtaReceipt | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [dateError, setDateError] = useState<string | null>(null);
+  // Step-2 validation is shown under the field it is about (the top-of-screen banner was out of sight at "Next").
+  const [fieldError, setFieldError] = useState<{ field: Step2Field; message: string } | null>(null);
   const scrollRef = useRef<ScrollView>(null);
-  const dateOffset = useRef(0);
+  // Field positions for scrolling a message into view. Location fields are measured inside the location block.
+  const fieldY = useRef<Partial<Record<Step2Field | "location", number>>>({});
+  const pendingFocus = useRef<Step2Field | null>(null);
   const [pending, setPending] = useState(false);
   const [hydrated, setHydrated] = useState(false);
   const [idempotencyKey, setIdempotencyKey] = useState(() => newIdempotencyKey(slug || "service"));
   const [serviceAvailable, setServiceAvailable] = useState<boolean | null>(null);
   const [unavailableMessage, setUnavailableMessage] = useState<string | null>(null);
+  const draftKey = `bseva.booking-draft.${slug}`;
+  const [storedDraft, setStoredDraft] = useState<StoredDraft | null>(null);
+  const restoredDraft = useRef(false);
   const panchang = useQuery({
     queryKey: ["panchang", date, calendar],
     queryFn: () => apiClient.panchang(date, calendar) as Promise<Record<string, unknown>>,
@@ -172,6 +205,9 @@ export default function BookService() {
   });
   useEffect(() => {
     if (!hydrated) return;
+    // Only a new address starts from the profile's map position: a saved address keeps its own pin, and one saved
+    // without a pin must not silently take the profile's coordinates.
+    if (locationSelection !== "new") return;
     if (lat != null && lng != null) return;
     const rawLat = profileQ.data?.latitude;
     const rawLng = profileQ.data?.longitude;
@@ -181,50 +217,28 @@ export default function BookService() {
     if (!Number.isFinite(plat) || !Number.isFinite(plng) || (plat === 0 && plng === 0)) return;
     setLat(plat);
     setLng(plng);
-  }, [hydrated, profileQ.data, lat, lng]);
+  }, [hydrated, profileQ.data, lat, lng, locationSelection]);
 
+  // A booking left unfinished on this puja is never restored silently (it used to reopen on "Step 4 of 4" with an
+  // old date). It is offered once the puja, and so its notice period, has loaded; see the effect after leadHours.
   useEffect(() => {
     if (!slug) return;
-    void AsyncStorage.getItem(`bseva.booking-draft.${slug}`)
+    void AsyncStorage.getItem(draftKey)
       .then((raw) => {
-        if (!raw) return;
-        const d = JSON.parse(raw) as Partial<BookingDraft> & { addressMode?: "saved" | "new" };
-        if (d.idempotencyKey) setIdempotencyKey(d.idempotencyKey);
-        if (d.step) setStep(Math.min(4, Math.max(1, d.step)));
-        if (d.pkg === "standard" || d.pkg === "premium") setPkg(d.pkg);
-        if (initialMode === "virtual") setMode("virtual");
-        else if (d.mode) setMode(d.mode);
-        if (d.date) setDate(d.date);
-        if (d.time) setTime(d.time);
-        if (d.address != null) setAddress(d.address);
-        if (d.city != null) setCity(d.city);
-        if (d.lat != null) setLat(d.lat);
-        if (d.lng != null) setLng(d.lng);
-        setIncludeSamagri(Boolean(d.includeSamagri));
-        setIncludeAlankaram(Boolean(d.includeAlankaram));
-        setIncludeFood(Boolean(d.includeFood));
-        if (d.customerCountry) setCustomerCountry(d.customerCountry);
-        if (d.customerTimezone) setCustomerTimezone(d.customerTimezone);
-        if (d.instructions != null) setInstructions(d.instructions);
-        if (d.recurring) setRecurring(d.recurring);
-        if (d.recurringCount) setRecurringCount(d.recurringCount);
-        if (d.selectedDates) setSelectedDates(d.selectedDates);
-        if (d.doorNumber != null) setDoorNumber(d.doorNumber);
-        if (d.landmark != null) setLandmark(d.landmark);
-        if (d.locationSelection) setLocationSelection(d.locationSelection);
-        else if (d.addressMode === "saved" && d.locationSelection && d.locationSelection !== "new") {
-          setLocationSelection(d.locationSelection);
-        } else if (d.addressMode === "saved") setLocationSelection("saved-legacy");
-        else if (d.addressMode === "new") setLocationSelection("new");
-        if (typeof d.newAddressLabel === "string") setNewAddressLabel(d.newAddressLabel);
-        restoredAddressFromDraft.current = Boolean(d.address || d.city || d.doorNumber || d.landmark);
+        const d = raw ? (JSON.parse(raw) as StoredDraft) : null;
+        if (d && Number(d.step) >= 2) {
+          setStoredDraft(d);
+          return;
+        }
+        if (raw) void AsyncStorage.removeItem(draftKey);
+        setHydrated(true);
       })
-      .catch(() => undefined)
-      .finally(() => setHydrated(true));
-  }, [slug, initialMode]);
+      .catch(() => setHydrated(true));
+  }, [slug]);
 
   useEffect(() => {
-    if (!slug || !hydrated) return;
+    // Saved from step 2 on, so opening "Book Now" and leaving does not leave a draft to offer next time.
+    if (!slug || !hydrated || step < 2) return;
     const draft: BookingDraft = {
       idempotencyKey, step, pkg, mode, calendar, date, time, address, city, lat, lng,
       includeSamagri, includeAlankaram, includeFood, customerCountry, customerTimezone,
@@ -241,20 +255,57 @@ export default function BookService() {
   );
 
   const isNewLocation = locationSelection === "new";
+  // The City box is only needed when the address does not supply one (a saved address with a city shows it in its card).
+  const showCityField =
+    isNewLocation || Boolean(selectedSavedLocation && !String(selectedSavedLocation.city || "").trim());
+
+  const errorFor = (field: Step2Field) => (fieldError?.field === field ? fieldError.message : null);
+
+  function clearFieldError(...fields: Step2Field[]) {
+    setFieldError((current) => (current && fields.includes(current.field) ? null : current));
+  }
+
+  const trackY = (key: Step2Field | "location") => (e: LayoutChangeEvent) => {
+    fieldY.current[key] = e.nativeEvent.layout.y;
+  };
+
+  function scrollToField(field: Step2Field) {
+    const nested = field !== "date" && field !== "time";
+    const y = (nested ? fieldY.current.location ?? 0 : 0) + (fieldY.current[field] ?? 0);
+    scrollRef.current?.scrollTo({ y: Math.max(0, y - 12), animated: true });
+  }
+
+  /** Shows a step-2 message under its field and scrolls to it, going back to step 2 when it fails at Pay. */
+  function focusField(field: Step2Field, message: string) {
+    setFieldError({ field, message });
+    setError(null);
+    if (step !== 2) {
+      pendingFocus.current = field;
+      setStep(2);
+      setTimeout(() => {
+        pendingFocus.current = null;
+        scrollToField(field);
+      }, 150);
+      return;
+    }
+    requestAnimationFrame(() => scrollToField(field));
+  }
 
   function applySavedLocation(id: string) {
     const loc = savedLocations.find((s) => s.id === id);
     if (!loc) return;
+    const pin = savedLocationPin(loc);
     setLocationSelection(id);
     setAddress(savedLocationLabel(loc));
     setDoorNumber("");
     setLandmark("");
-    setCity(String(loc.city || ""));
+    // Older addresses were saved without a city: start from the district (the City box stays editable then).
+    setCity(String(loc.city || "").trim() || String(loc.district || "").trim());
     setBookingDistrict(String(loc.district || ""));
     setBookingState(String(loc.state || ""));
     setBookingPincode(String(loc.pincode || ""));
-    setLat(loc.latitude != null ? Number(loc.latitude) : null);
-    setLng(loc.longitude != null ? Number(loc.longitude) : null);
+    setLat(pin ? pin.lat : null);
+    setLng(pin ? pin.lng : null);
   }
 
   function startNewLocation() {
@@ -272,15 +323,40 @@ export default function BookService() {
   }
 
   function onLocationSelectionChange(id: string) {
+    defaultLocationApplied.current = true;
+    // A message about the previous address (e.g. "Address must include map location") must not stay on the new one.
+    clearFieldError("address", "map", "door", "street", "pin", "city");
+    setError(null);
     if (id === "new") startNewLocation();
     else applySavedLocation(id);
   }
 
+  // Pick the starting saved address once, when the list arrives. This ran on every switch to "new", so choosing
+  // "Add New Location" snapped back to the first saved address.
   useEffect(() => {
-    if (!hydrated || restoredAddressFromDraft.current || savedLocations.length === 0) return;
-    if (locationSelection !== "new") return;
-    applySavedLocation(savedLocations[0].id);
-  }, [hydrated, savedLocations.length, locationSelection]);
+    if (!hydrated || defaultLocationApplied.current || !addressesQ.data) return;
+    defaultLocationApplied.current = true;
+    if (restoredAddressFromDraft.current || savedLocations.length === 0 || locationSelection !== "new") return;
+    // An older address saved without a map pin cannot be booked, so start on one that has a pin (the primary
+    // first, then the newest), as the web wizard does; fall back to the first address.
+    const ordered = savedLocations.length > 1 ? [savedLocations[0], ...savedLocations.slice(1).reverse()] : savedLocations;
+    applySavedLocation((ordered.find((a) => savedLocationPin(a)) ?? savedLocations[0]).id);
+  }, [hydrated, addressesQ.data, savedLocations.length, locationSelection]);
+
+  // The chosen saved address is the source of truth for the booking's pin (and city, when it has one). It is read
+  // again when the address list refreshes, e.g. after the customer adds the missing pin in Profile → Address.
+  useEffect(() => {
+    if (!selectedSavedLocation) return;
+    const pin = savedLocationPin(selectedSavedLocation);
+    if ((pin?.lat ?? null) !== lat || (pin?.lng ?? null) !== lng) {
+      setLat(pin ? pin.lat : null);
+      setLng(pin ? pin.lng : null);
+      setServiceAvailable(null);
+    }
+    if (pin) clearFieldError("map");
+    const savedCity = String(selectedSavedLocation.city || "").trim();
+    if (savedCity) setCity(savedCity);
+  }, [selectedSavedLocation]);
 
   const muhurtaNeeded = Boolean(svc?.muhurta_consultation_enabled || svc?.requires_muhurta);
   const leadHours = Number(svc?.booking_lead_hours ?? 48) || 48;
@@ -291,6 +367,9 @@ export default function BookService() {
   const showAlankaramComingSoon = !deathRelated && !alankaramOffered;
   const showFood = Boolean(svc?.food_available);
   const samagriListPaise = Number(svc?.samagri_price_paise || quote?.samagriListPrice || 0);
+  // Premium home pujas include the samagri kit at no extra cost where the puja offers a kit (same rule as the server).
+  const premiumIncludesSamagri = mode !== "virtual" && showSamagri && samagriListPaise > 0;
+  const samagriInPremium = pkg === "premium" && premiumIncludesSamagri;
   const foodPrice = Number(svc?.food_price_paise || (quote as Quote | null)?.foodListPrice || 0);
   const pujariCount =
     pkg === "premium"
@@ -298,6 +377,92 @@ export default function BookService() {
       : Number(svc?.standard_pujaris_required || svc?.pujaris_required || 1);
   const durationMinutes = Number(svc?.duration_minutes || 0);
   const cancellationPolicy = (Array.isArray(legalQ.data) ? legalQ.data : []).find((p) => p.slug === "cancellation_policy");
+
+  function restoreDraft(d: StoredDraft) {
+    restoredDraft.current = true;
+    if (d.idempotencyKey) setIdempotencyKey(d.idempotencyKey);
+    // Back where the customer left off, but at most on Review, so the total and the address check are seen again
+    // before paying.
+    if (d.step) setStep(Math.min(3, Math.max(1, d.step)));
+    if (d.pkg === "standard" || d.pkg === "premium") setPkg(d.pkg);
+    if (initialMode === "virtual") setMode("virtual");
+    else if (d.mode) setMode(d.mode);
+    if (d.date) setDate(d.date);
+    if (d.time) setTime(d.time);
+    if (d.address != null) setAddress(d.address);
+    if (d.city != null) setCity(d.city);
+    if (d.lat != null) setLat(d.lat);
+    if (d.lng != null) setLng(d.lng);
+    setIncludeSamagri(Boolean(d.includeSamagri));
+    setIncludeAlankaram(Boolean(d.includeAlankaram));
+    setIncludeFood(Boolean(d.includeFood));
+    if (d.customerCountry) setCustomerCountry(d.customerCountry);
+    if (d.customerTimezone) setCustomerTimezone(d.customerTimezone);
+    if (d.instructions != null) setInstructions(d.instructions);
+    if (d.recurring) setRecurring(d.recurring);
+    if (d.recurringCount) setRecurringCount(d.recurringCount);
+    if (d.selectedDates) {
+      setSelectedDates(d.selectedDates.filter((x) => !isCalendarDayDisabled(new Date(`${x}T12:00:00`), leadHours)));
+    }
+    if (d.doorNumber != null) setDoorNumber(d.doorNumber);
+    if (d.landmark != null) setLandmark(d.landmark);
+    if (d.locationSelection) setLocationSelection(d.locationSelection);
+    else if (d.addressMode === "saved") setLocationSelection("saved-legacy");
+    else if (d.addressMode === "new") setLocationSelection("new");
+    if (typeof d.newAddressLabel === "string") setNewAddressLabel(d.newAddressLabel);
+    restoredAddressFromDraft.current = Boolean(d.address || d.city || d.doorNumber || d.landmark);
+  }
+
+  // Offer the unfinished booking only while its date and time can still be booked; otherwise drop it and start
+  // fresh on step 1.
+  useEffect(() => {
+    if (!storedDraft || !svc) return;
+    const d = storedDraft;
+    setStoredDraft(null);
+    const draftDate = String(d.date || "");
+    const draftTime = String(d.time || "").slice(0, 5);
+    const stillBookable =
+      svc.bookable !== false &&
+      /^\d{4}-\d{2}-\d{2}$/.test(draftDate) &&
+      /^\d{2}:\d{2}$/.test(draftTime) &&
+      !isCalendarDayDisabled(new Date(`${draftDate}T12:00:00`), leadHours) &&
+      !isBookingDateTimeBeforeLead(draftDate, draftTime, leadHours);
+    const startOver = () => {
+      void AsyncStorage.removeItem(draftKey);
+      setHydrated(true);
+    };
+    if (!stillBookable) {
+      startOver();
+      return;
+    }
+    Alert.alert(
+      t("booking.draftTitle"),
+      t("booking.draftBody", { date: formatDisplayDate(draftDate), time: draftTime }),
+      [
+        { text: t("booking.draftStartOver"), onPress: startOver },
+        {
+          text: t("common.continue"),
+          onPress: () => {
+            restoreDraft(d);
+            setHydrated(true);
+          },
+        },
+      ],
+      { cancelable: false },
+    );
+  }, [storedDraft, svc?.id]);
+
+  // A new booking starts on the first date and time the puja's notice period allows. It was always "tomorrow
+  // 10:00", which a 48-hour puja does not allow: the calendar greyed the day out while it stayed selected.
+  const defaultSlotApplied = useRef(false);
+  useEffect(() => {
+    if (!hydrated || !svc || defaultSlotApplied.current) return;
+    defaultSlotApplied.current = true;
+    if (restoredDraft.current) return;
+    const slot = defaultBookingSlot(leadHours);
+    setDate(slot.date);
+    setTime(slot.time);
+  }, [hydrated, svc?.id, leadHours]);
 
   function formatPlusPrice(paise: number) {
     if (paise <= 0) return "—";
@@ -312,10 +477,17 @@ export default function BookService() {
       return;
     }
     const amount = kind === "food" ? foodPrice : kind === "alankaram" ? alankaramPrice : samagriListPaise;
-    const title = kind === "food" ? t("booking.addFoodQ") : t("booking.addSamagriQ");
-    const arranged = kind === "food" ? t("booking.foodArranged") : t("booking.samagriArranged");
+    const title =
+      kind === "food" ? t("booking.addFoodQ") : kind === "alankaram" ? t("booking.addAlankaramQ") : t("booking.addSamagriQ");
+    const arranged =
+      kind === "food"
+        ? t("booking.foodArranged")
+        : kind === "alankaram"
+          ? t("web.booking.alankaramDescription")
+          : t("booking.samagriArranged");
+    // A paid add-on is added to the total ("Included · + ₹1,000" read as both free and extra).
     const priceLine =
-      amount > 0 ? t("web.booking.addonIncluded", { amount: formatPlusPrice(amount) }) : t("booking.includedInTotal");
+      amount > 0 ? t("booking.addonAddsToTotal", { amount: rupees(amount) }) : t("booking.includedInTotal");
     Alert.alert(title, `${priceLine}\n\n${arranged}`, [
       { text: t("common.cancel"), style: "cancel" },
       {
@@ -373,66 +545,65 @@ export default function BookService() {
     return composePhysicalServiceAddress({ doorNumber, street: address, landmark });
   }
 
-  function focusDateError(message: string) {
-    setDateError(message);
-    setError(null);
-    requestAnimationFrame(() => {
-      scrollRef.current?.scrollTo({ y: Math.max(0, dateOffset.current - 12), animated: true });
-    });
-  }
-
+  // Checked top to bottom, so the message lands on the first field to fix.
   function validateStep2(): boolean {
     if (!date) {
-      focusDateError(t("booking.needDate"));
+      focusField("date", t("booking.needDate"));
       return false;
     }
     const dateObj = new Date(`${date}T12:00:00`);
     if (isCalendarDayDisabled(dateObj, leadHours)) {
-      focusDateError(leadText(leadHours));
+      focusField("date", leadText(leadHours));
       return false;
     }
     if (!time || !/^\d{2}:\d{2}/.test(time)) {
-      setDateError(null);
-      setError(t("web.muhurta.needTime"));
+      focusField("time", t("web.muhurta.needTime"));
       return false;
     }
     if (leadBlocked) {
-      focusDateError(leadText(leadHours));
+      focusField("date", leadText(leadHours));
       return false;
     }
     if (mode === "in_person") {
-      if (!city.trim()) {
-        setError(t("booking.needCity"));
-        return false;
-      }
       if (isNewLocation) {
         if (!doorNumber.trim()) {
-          setError(t("booking.needDoor"));
+          focusField("door", t("booking.needDoor"));
           return false;
         }
         if (!address.trim()) {
-          setError(t("booking.needStreet"));
+          focusField("street", t("booking.needStreet"));
           return false;
         }
         if (lat == null || lng == null) {
-          setError(t("booking.needPin"));
+          focusField("pin", t("booking.needPin"));
           return false;
         }
       } else {
         if (!selectedSavedLocation || !composedAddress().trim()) {
-          setError(t("booking.needAddress"));
+          focusField("address", t("booking.needAddress"));
           return false;
         }
         if (lat == null || lng == null) {
-          setError(t("booking.needMap"));
+          focusField("map", t("booking.savedAddressNoPin"));
           return false;
         }
       }
+      if (!city.trim()) {
+        focusField("city", t("booking.needCity"));
+        return false;
+      }
     }
-    setDateError(null);
+    setFieldError(null);
     setError(null);
     return true;
   }
+
+  // Each step opens at its top: the steps share one ScrollView, which kept the previous step's position (Review
+  // opened half-way down). Going back to fix a field scrolls to that field instead.
+  useEffect(() => {
+    if (pendingFocus.current) return;
+    scrollRef.current?.scrollTo({ y: 0, animated: false });
+  }, [step]);
 
   // Only the latest request may set the quote: a slower reply to an earlier one (e.g. before the date was
   // picked) must not replace it, or the screen shows a different total from the one charged.
@@ -502,10 +673,8 @@ export default function BookService() {
     if (!svc) return;
     // Re-check right before paying when the earlier check could not finish (same as web, which checks at submit).
     const areaOk = mode === "in_person" && serviceAvailable === null ? await checkPhysicalAvailability() : serviceAvailable !== false;
-    if (mode === "in_person" && !areaOk) {
-      setError(t("web.availability.bookingUnavailable"));
-      return;
-    }
+    // The "not available at this address" banner above Pay explains it (a second copy here repeated it).
+    if (mode === "in_person" && !areaOk) return;
     if (svc && Boolean(svc.requires_muhurta) && !muhurtaReceipt) {
       setError(t("web.muhurta.needDate"));
       return;
@@ -516,8 +685,9 @@ export default function BookService() {
       return;
     }
     const dateObj = new Date(`${date}T${time.length === 5 ? `${time}:00` : time}`);
+    // The date field is on step 2: a start that is now too soon sends the customer back there, to the message.
     if (isCalendarDayDisabled(dateObj, leadHours)) {
-      focusDateError(leadText(leadHours));
+      focusField("date", leadText(leadHours));
       return;
     }
     try {
@@ -529,11 +699,11 @@ export default function BookService() {
         timezone: mode === "virtual" ? customerTimezone : undefined,
       });
       if (!leadCheck.valid) {
-        focusDateError(leadText(leadHours));
+        focusField("date", leadText(leadHours));
         return;
       }
     } catch (e: unknown) {
-      focusDateError(e instanceof Error ? e.message : leadText(leadHours));
+      setError(e instanceof Error ? e.message : t("mobile.bookingFailed"));
       return;
     }
     if (!terms) {
@@ -654,7 +824,8 @@ export default function BookService() {
       <ScreenHeader title={<PujaTitle name={svc.name} onDark numberOfLines={1} />} back />
       <ScrollView ref={scrollRef} contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 48 }} keyboardShouldPersistTaps="always">
         <AppText variant="small">{t("mobile.stepOf", { step, total: 4 })}</AppText>
-        <ErrorBanner message={error} />
+        {/* On Payment the message sits next to the Pay button instead, where the customer is when it appears. */}
+        {step !== 4 ? <ErrorBanner message={error} /> : null}
         {step === 1 ? (
           <>
             <AppText variant="h3">{t("mobile.packageMode")}</AppText>
@@ -664,7 +835,7 @@ export default function BookService() {
                 selected={pkg === "standard"}
                 onPress={() => setPkg("standard")}
                 title={t("booking.standard")}
-                subtitle={t("web.booking.pujarisIncluded", { count: Number(svc.standard_pujaris_required || svc.pujaris_required || 1) })}
+                subtitle={t("booking.pujarisIncluded", { count: Number(svc.standard_pujaris_required || svc.pujaris_required || 1) })}
                 right={svc.standard_price_paise ? rupees(svc.standard_price_paise) : undefined}
               />
             ) : null}
@@ -673,7 +844,10 @@ export default function BookService() {
                 selected={pkg === "premium"}
                 onPress={() => setPkg("premium")}
                 title={t("booking.premium")}
-                subtitle={t("web.booking.pujarisIncluded", { count: Number(svc.premium_pujaris_required || svc.pujaris_required || 2) })}
+                subtitle={
+                  t("booking.pujarisIncluded", { count: Number(svc.premium_pujaris_required || svc.pujaris_required || 2) }) +
+                  (premiumIncludesSamagri ? `\n${t("booking.premiumDescWithSamagri")}` : "")
+                }
                 right={rupees(svc.premium_price_paise)}
               />
             ) : null}
@@ -706,24 +880,29 @@ export default function BookService() {
                 {t("calendar.tithi")} {String(panchang.data.tithi || "—")} · {t("calendar.nakshatra")} {String(panchang.data.nakshatra || "—")} · {t("calendar.rahuKalam")} {String(panchang.data.rahukaalam || "—")}
               </AppText>
             ) : null}
-            <View
-              onLayout={(e) => {
-                dateOffset.current = e.nativeEvent.layout.y;
-              }}
-            >
+            <View onLayout={trackY("date")}>
               <DatePickerField
                 value={date}
                 onChange={(iso) => {
                   setDate(iso);
-                  setDateError(null);
+                  clearFieldError("date", "time");
                 }}
                 leadHours={leadHours}
                 label={t("booking.selectDate")}
                 hint={leadText(leadHours)}
-                error={dateError}
+                error={errorFor("date")}
               />
             </View>
-            <TimePicker value={time.slice(0, 5) || "10:00"} onChange={setTime} />
+            <View onLayout={trackY("time")} style={{ gap: 6 }}>
+              <TimePicker
+                value={time.slice(0, 5)}
+                onChange={(hm) => {
+                  setTime(hm);
+                  clearFieldError("date", "time");
+                }}
+              />
+              {errorFor("time") ? <AppText variant="small" color={colors.destructive}>{errorFor("time")}</AppText> : null}
+            </View>
             {mode === "virtual" ? (
               <>
                 <AppText variant="small">{t("booking.yourCountry")}</AppText>
@@ -739,46 +918,72 @@ export default function BookService() {
                 </AppText>
               </>
             ) : (
-              <>
-                {addressesQ.isLoading ? (
-                  <AppText variant="small" color={colors.mutedForeground}>{t("booking.loadingSavedAddress")}</AppText>
-                ) : (
-                  <SelectField
-                    label={t("booking.selectLocation")}
-                    placeholder={t("booking.selectLocation")}
-                    value={locationSelection}
-                    options={[
-                      { id: "new", label: t("booking.addNewLocation") },
-                      ...savedLocations.map((loc) => {
-                        const text = savedLocationLabel(loc);
-                        return {
-                          id: loc.id,
-                          label: text.length > 80 ? `${text.slice(0, 80)}…` : text,
-                          subtitle: loc.city || undefined,
-                        };
-                      }),
-                    ]}
-                    onChange={onLocationSelectionChange}
-                  />
-                )}
+              <View style={{ gap: 12 }} onLayout={trackY("location")}>
+                <View style={{ gap: 6 }} onLayout={trackY("address")}>
+                  {addressesQ.isLoading ? (
+                    <AppText variant="small" color={colors.mutedForeground}>{t("booking.loadingSavedAddress")}</AppText>
+                  ) : (
+                    <SelectField
+                      label={t("booking.selectLocation")}
+                      placeholder={t("booking.selectLocation")}
+                      value={locationSelection}
+                      options={[
+                        { id: "new", label: t("booking.addNewLocation") },
+                        ...savedLocations.map((loc) => {
+                          const text = savedLocationLabel(loc);
+                          return {
+                            id: loc.id,
+                            label: text.length > 80 ? `${text.slice(0, 80)}…` : text,
+                            subtitle: loc.city || undefined,
+                          };
+                        }),
+                      ]}
+                      onChange={onLocationSelectionChange}
+                    />
+                  )}
+                  {errorFor("address") ? <AppText variant="small" color={colors.destructive}>{errorFor("address")}</AppText> : null}
+                </View>
                 {!isNewLocation && selectedSavedLocation ? (
-                  <Card style={{ gap: 4 }}>
-                    {selectedSavedLocation.label ? (
-                      <AppText style={{ fontWeight: "700" }}>{selectedSavedLocation.label}</AppText>
-                    ) : null}
-                    <AppText>{savedLocationLabel(selectedSavedLocation)}</AppText>
-                    {selectedSavedLocation.city ? (
-                      <AppText variant="small" color={colors.mutedForeground}>
-                        {t("web.booking.cityValue", { city: selectedSavedLocation.city })}
-                      </AppText>
-                    ) : null}
-                    {lat != null && lng != null ? (
-                      <AppText variant="small" color={colors.mutedForeground}>
-                        {t("web.booking.assignedPujariLocation")} · GPS {lat.toFixed(4)}, {lng.toFixed(4)}
-                      </AppText>
-                    ) : null}
-                  </Card>
-                ) : (
+                  <View onLayout={trackY("map")}>
+                    <Card style={{ gap: 4, borderColor: errorFor("map") ? colors.destructive : colors.border }}>
+                      {selectedSavedLocation.label ? (
+                        <AppText style={{ fontWeight: "700" }}>{selectedSavedLocation.label}</AppText>
+                      ) : null}
+                      {savedAddressDetail(selectedSavedLocation) ? (
+                        <AppText>{savedAddressDetail(selectedSavedLocation)}</AppText>
+                      ) : null}
+                      {selectedSavedLocation.city ? (
+                        <AppText variant="small" color={colors.mutedForeground}>
+                          {t("web.booking.cityValue", { city: selectedSavedLocation.city })}
+                        </AppText>
+                      ) : null}
+                      {lat != null && lng != null ? (
+                        <AppText variant="small" color={colors.mutedForeground}>
+                          {t("web.booking.assignedPujariLocation")} · GPS {lat.toFixed(4)}, {lng.toFixed(4)}
+                        </AppText>
+                      ) : (
+                        // Older addresses were saved without a map pin, which booking needs. Say how to fix it here:
+                        // add the pin in Profile → Address (picked up on return), or use another address.
+                        <View style={{ gap: 8, marginTop: 6 }}>
+                          <AppText variant="small" color={errorFor("map") ? colors.destructive : colors.foreground}>
+                            {t("booking.savedAddressNoPin")}
+                          </AppText>
+                          <PrimaryButton
+                            title={t("address.editAddress")}
+                            variant="outline"
+                            icon="location-outline"
+                            onPress={() => router.push("/customer/profile?tab=address")}
+                          />
+                          <PrimaryButton
+                            title={t("booking.addNewLocation")}
+                            variant="ghost"
+                            onPress={() => onLocationSelectionChange("new")}
+                          />
+                        </View>
+                      )}
+                    </Card>
+                  </View>
+                ) : isNewLocation ? (
                   <>
                     <AppText variant="small" color={colors.mutedForeground}>{t("web.booking.newAddress")}</AppText>
                     <Field
@@ -787,35 +992,77 @@ export default function BookService() {
                       onChangeText={setNewAddressLabel}
                       placeholder={t("address.labelPlaceholder")}
                     />
-                    <Field label={t("booking.doorNumber")} value={doorNumber} onChangeText={setDoorNumber} />
-                    <Field
-                      label={t("booking.streetPh")}
-                      value={address}
-                      onChangeText={setAddress}
-                      placeholder={t("booking.streetPh")}
-                    />
+                    <View onLayout={trackY("door")}>
+                      <Field
+                        label={t("booking.doorNumber")}
+                        value={doorNumber}
+                        onChangeText={(v) => {
+                          setDoorNumber(v);
+                          clearFieldError("door");
+                        }}
+                        error={errorFor("door")}
+                      />
+                    </View>
+                    <View onLayout={trackY("street")}>
+                      <Field
+                        label={t("booking.streetPh")}
+                        value={address}
+                        onChangeText={(v) => {
+                          setAddress(v);
+                          clearFieldError("street");
+                        }}
+                        placeholder={t("booking.streetPh")}
+                        error={errorFor("street")}
+                      />
+                    </View>
                     <Field label={t("web.booking.landmarkOptional")} value={landmark} onChangeText={setLandmark} placeholder={t("booking.landmarkPh")} />
-                    <BookingMapLocation
-                      latitude={lat}
-                      longitude={lng}
-                      onCoordinatesChange={(la, ln) => {
-                        setLat(la);
-                        setLng(ln);
-                      }}
-                      onReverseGeocoded={(parts) => {
-                        if (parts.door && !doorNumber.trim()) setDoorNumber(parts.door);
-                        if (parts.street && !address.trim()) setAddress(parts.street);
-                        if (parts.city && !city.trim()) setCity(parts.city);
-                        const geo = parts as { district?: string; state?: string; pincode?: string };
-                        if (geo.district && !bookingDistrict.trim()) setBookingDistrict(geo.district);
-                        if (geo.state && !bookingState.trim()) setBookingState(geo.state);
-                        if (geo.pincode && !bookingPincode.trim()) setBookingPincode(geo.pincode);
-                      }}
-                    />
+                    <View onLayout={trackY("pin")} style={{ gap: 6 }}>
+                      <BookingMapLocation
+                        latitude={lat}
+                        longitude={lng}
+                        onCoordinatesChange={(la, ln) => {
+                          setLat(la);
+                          setLng(ln);
+                          clearFieldError("pin");
+                        }}
+                        onReverseGeocoded={(parts) => {
+                          if (parts.door && !doorNumber.trim()) {
+                            setDoorNumber(parts.door);
+                            clearFieldError("door");
+                          }
+                          if (parts.street && !address.trim()) {
+                            setAddress(parts.street);
+                            clearFieldError("street");
+                          }
+                          if (parts.city && !city.trim()) {
+                            setCity(parts.city);
+                            clearFieldError("city");
+                          }
+                          const geo = parts as { district?: string; state?: string; pincode?: string };
+                          if (geo.district && !bookingDistrict.trim()) setBookingDistrict(geo.district);
+                          if (geo.state && !bookingState.trim()) setBookingState(geo.state);
+                          if (geo.pincode && !bookingPincode.trim()) setBookingPincode(geo.pincode);
+                        }}
+                      />
+                      {errorFor("pin") ? <AppText variant="small" color={colors.destructive}>{errorFor("pin")}</AppText> : null}
+                    </View>
                   </>
-                )}
-                <Field label={t("address.city")} value={city} onChangeText={setCity} placeholder={t("address.city")} />
-              </>
+                ) : null}
+                {showCityField ? (
+                  <View onLayout={trackY("city")}>
+                    <Field
+                      label={t("address.city")}
+                      value={city}
+                      onChangeText={(v) => {
+                        setCity(v);
+                        clearFieldError("city");
+                      }}
+                      placeholder={t("address.city")}
+                      error={errorFor("city")}
+                    />
+                  </View>
+                ) : null}
+              </View>
             )}
             <AppText variant="small">{t("mobile.recurring")}</AppText>
             <ChoiceChips
@@ -908,7 +1155,7 @@ export default function BookService() {
                 <PrimaryButton
                   title={t("web.booking.connectAdmin")}
                   variant="outline"
-                  onPress={() => router.push("/customer/support")}
+                  onPress={() => router.push("/customer/support/new" as never)}
                 />
               </Card>
             ) : null}
@@ -920,15 +1167,15 @@ export default function BookService() {
                 {mode === "virtual" ? t("booking.virtual") : t("booking.physical")}
               </AppText>
               <AppText variant="small" color={colors.mutedForeground}>
-                {t("web.booking.pujarisIncluded", { count: pujariCount })}
+                {t("booking.pujarisIncluded", { count: pujariCount })}
               </AppText>
               <AppText variant="small">
-                {t("booking.reviewDate")} {date} {time}
+                {t("booking.reviewDate")} {formatDisplayDate(date)} {time}
                 {mode === "virtual" ? ` (${customerTimezone})` : ""}
               </AppText>
               {durationMinutes > 0 ? (
                 <AppText variant="small">
-                  {t("services.duration")} {t("service.minutes", { count: durationMinutes })}
+                  {t("services.duration")} {formatPujaDuration(lang, durationMinutes)}
                 </AppText>
               ) : null}
               {mode === "virtual" ? (
@@ -975,7 +1222,32 @@ export default function BookService() {
                   : t("booking.samagriOptional")}
               </AppText>
               <AppText variant="small" color={colors.mutedForeground}>{t("web.booking.addonsDescription")}</AppText>
-              {showSamagri ? (
+              {samagriInPremium ? (
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "flex-start",
+                    justifyContent: "space-between",
+                    gap: 12,
+                    padding: 12,
+                    borderRadius: 10,
+                    borderWidth: 2,
+                    borderColor: colors.primary,
+                    backgroundColor: colors.primary + "18",
+                  }}
+                >
+                  <View style={{ flex: 1, gap: 4 }}>
+                    <AppText>{t("booking.samagri")}</AppText>
+                    <AppText variant="small" color={colors.mutedForeground}>
+                      {t("booking.samagriIncludedInPremiumNote")}
+                    </AppText>
+                  </View>
+                  <AppText color={colors.primary} style={{ fontWeight: "700" }}>
+                    {t("booking.samagriIncludedInPremium")}
+                  </AppText>
+                </View>
+              ) : null}
+              {showSamagri && !samagriInPremium ? (
                 <View
                   style={{
                     flexDirection: "row",
@@ -1089,10 +1361,16 @@ export default function BookService() {
             {quote ? (
               <Card style={{ gap: 6 }}>
                 <AppText variant="small" color={colors.mutedForeground}>
-                  {t("web.booking.pujarisIncluded", { count: pujariCount })}
+                  {t("booking.pujarisIncluded", { count: pujariCount })}
                 </AppText>
                 <AppText>{t("booking.service")} ({pkg === "premium" ? t("booking.premium") : t("booking.standard")}) {rupees(Number(quote.basePrice))}</AppText>
-                {includeSamagri && Number(quote.samagri) ? <AppText>{t("booking.samagri")} {rupees(Number(quote.samagri))}</AppText> : null}
+                {samagriInPremium ? (
+                  <AppText>
+                    {t("booking.samagri")} · {t("booking.samagriIncludedInPremium")}
+                  </AppText>
+                ) : includeSamagri && Number(quote.samagri) ? (
+                  <AppText>{t("booking.samagri")} {rupees(Number(quote.samagri))}</AppText>
+                ) : null}
                 {includeAlankaram && Number(quote.alankaram) ? <AppText>{t("booking.alankaram")} {rupees(Number(quote.alankaram))}</AppText> : null}
                 {includeFood && Number(quote.foodPrasadam) ? <AppText>{t("booking.food")} {rupees(Number(quote.foodPrasadam))}</AppText> : null}
                 {Number(quote.peakFee) ? <AppText>{t("booking.peakFee")} {rupees(Number(quote.peakFee))}</AppText> : null}
@@ -1106,6 +1384,22 @@ export default function BookService() {
                 </AppText>
                 <AppText variant="h3" color={colors.primary}>{t("booking.total")} {rupees(Number(quote.totalAmount))}</AppText>
               </Card>
+            ) : null}
+            {serviceAvailable === false && mode === "in_person" ? (
+              // Payment is off for this address: say why right here, where the customer taps it (the banner with the
+              // options is at the top of the page, out of sight).
+              <View style={{ gap: 8, padding: 12, borderRadius: 10, backgroundColor: colors.destructive + "18" }}>
+                <AppText variant="small" color={colors.destructive}>{t("booking.paymentBlockedArea")}</AppText>
+                <Pressable
+                  accessibilityRole="button"
+                  hitSlop={8}
+                  onPress={() => scrollRef.current?.scrollTo({ y: 0, animated: true })}
+                  style={{ flexDirection: "row", alignItems: "center", gap: 4 }}
+                >
+                  <Ionicons name="arrow-up-circle-outline" size={18} color={colors.primary} />
+                  <AppText variant="small" color={colors.primary} style={{ fontWeight: "700" }}>{t("booking.seeOptions")}</AppText>
+                </Pressable>
+              </View>
             ) : null}
             <PrimaryButton title={t("mobile.back")} variant="outline" onPress={() => setStep(2)} />
             <PrimaryButton title={t("booking.payment")} disabled={serviceAvailable === false && mode === "in_person"} onPress={() => setStep(4)} />
@@ -1139,7 +1433,13 @@ export default function BookService() {
             {quote ? (
               <Card style={{ gap: 6 }}>
                 <AppText>{t("booking.service")} ({pkg === "premium" ? t("booking.premium") : t("booking.standard")}) {rupees(Number(quote.basePrice))}</AppText>
-                {includeSamagri && Number(quote.samagri) ? <AppText>{t("booking.samagri")} {rupees(Number(quote.samagri))}</AppText> : null}
+                {samagriInPremium ? (
+                  <AppText>
+                    {t("booking.samagri")} · {t("booking.samagriIncludedInPremium")}
+                  </AppText>
+                ) : includeSamagri && Number(quote.samagri) ? (
+                  <AppText>{t("booking.samagri")} {rupees(Number(quote.samagri))}</AppText>
+                ) : null}
                 {includeAlankaram && Number(quote.alankaram) ? <AppText>{t("booking.alankaram")} {rupees(Number(quote.alankaram))}</AppText> : null}
                 {includeFood && Number(quote.foodPrasadam) ? <AppText>{t("booking.food")} {rupees(Number(quote.foodPrasadam))}</AppText> : null}
                 {Number(quote.peakFee) ? <AppText>{t("booking.peakFee")} {rupees(Number(quote.peakFee))}</AppText> : null}
@@ -1162,6 +1462,7 @@ export default function BookService() {
             {serviceAvailable === false && mode === "in_person" ? (
               <ErrorBanner message={unavailableMessage || t("web.availability.bookingUnavailable")} />
             ) : null}
+            <ErrorBanner message={error} />
             <PrimaryButton title={t("mobile.back")} variant="outline" onPress={() => setStep(3)} />
             <PrimaryButton
               title={pending ? t("mobile.booking") : method === "cashfree" ? t("pay.payNow") : t("mobile.payBook")}

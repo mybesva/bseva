@@ -372,7 +372,7 @@ _DEFAULT_LEGAL_POLICIES = [
         "points": [
             {"title": "More than 48 hours before booking", "body": "10% cancellation charge, 90% refund to your Customer Wallet."},
             {"title": "Between 24 and 48 hours before booking", "body": "50% cancellation charge, 50% refund to your Customer Wallet."},
-            {"title": "Less than 24 hours before booking", "body": "100% cancellation charge, no refund. If the pujari cancels in this window, the pujari is charged 100% of that puja’s cost (same as a no-show) and your booking stays active while we arrange another pujari."},
+            {"title": "Less than 24 hours before booking", "body": "100% cancellation charge, no refund. If the pujari cancels in this window, your booking stays active and we arrange another pujari."},
             {"title": "How timing is calculated", "body": "Cancellation is calculated from the scheduled booking date and time versus the current date and time."},
         ],
     },
@@ -1207,7 +1207,7 @@ def _seed_platform_settings(conn) -> None:
         "pujari_full_booking_details_before_hours": 20,
         "pujari_gps_update_interval_seconds": 60,
         "customer_tracking_refresh_seconds": 60,
-        "pujari_arrival_radius_meters": 100,
+        "pujari_arrival_radius_meters": 50,
         "pujari_arrival_confirm_pings": 2,
         "puja_complete_otp_before_minutes": 15,
         "puja_otp_expiry_minutes": 240,
@@ -1308,6 +1308,24 @@ def _seed_platform_settings(conn) -> None:
             """
         ),
         {"v": json.dumps("BSeva")},
+    )
+
+
+def _arrival_radius_50m(conn) -> None:
+    """Pujari Arrived alert: the old 100 m default becomes 50 m; a radius an admin chose is kept.
+    Runs once on every database (existing ones too), so an admin may set 100 m again later."""
+    import json
+
+    conn.execute(
+        text(
+            """
+            UPDATE platform_settings
+            SET value = CAST(:v AS jsonb)
+            WHERE key = 'pujari_arrival_radius_meters'
+              AND btrim(COALESCE(value #>> '{}', '')) = '100'
+            """
+        ),
+        {"v": json.dumps(50)},
     )
 
 
@@ -1524,6 +1542,8 @@ def ensure_schema(*, quiet: bool = False, strict: bool = False) -> list[tuple[st
             _run_seed(conn, "platform_settings", "platform settings seed", _seed_platform_settings, failed)
             _run_seed(conn, "reward_campaigns", "reward campaigns seed", _seed_reward_campaigns, failed)
             _run_seed(conn, "pujari_booking_terms", "pujari terms seed", _seed_pujari_booking_terms, failed)
+        # One-time data changes for existing databases (recorded in schema_seed_state, never repeated).
+        _run_seed(conn, "arrival_radius_50m", "arrival radius 50 m", _arrival_radius_50m, failed)
 
         # Verify columns we care about for recent features
         log("  → verifying recent columns")

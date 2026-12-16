@@ -147,6 +147,8 @@ export function CustomerAddressPanel() {
       toast.success(t("common.save"));
       if (editId === id) cancelForm();
       await loadAll();
+      // Booking availability follows the saved addresses, so re-check without the deleted one.
+      void refresh();
     } catch (e: unknown) {
       toast.error(e instanceof Error ? e.message : t("errors.generic"));
     }

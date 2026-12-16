@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { isPujariRole, rupees } from "@bseva/config";
+import { formatDisplayAddress, hasBookingStarted, isExpiredBooking, isPujariRole, pujariBookingDisplayStatus, rupees } from "@bseva/config";
 import { formatPujaTitleText } from "@bseva/locales";
 import type { ChargeCheckout } from "@bseva/api-client";
 import type { Booking, BookingPreparation, PreparationItem } from "@bseva/types";
@@ -8,8 +8,8 @@ import { formatPujaDuration } from "@bseva/locales";
 import * as Location from "expo-location";
 import * as FileSystem from "expo-file-system";
 import * as Sharing from "expo-sharing";
-import { useLocalSearchParams, useRouter } from "expo-router";
-import { useEffect, useState } from "react";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import { useCallback, useEffect, useState } from "react";
 import { Alert, Linking, Pressable, ScrollView, Share, StyleSheet, View } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { LegalAcceptRow } from "@/components/LegalAcceptRow";
@@ -19,10 +19,11 @@ import { BookingContactSupport } from "@/components/customer/BookingContactSuppo
 import { RescheduleSection } from "@/components/customer/RescheduleSection";
 import { LiveTrackCard } from "@/components/LiveTrackCard";
 import { TrackingMap } from "@/components/TrackingMap";
-import { StartOtpSheet, StartOtpTimeHint } from "@/components/StartOtpSheet";
+import { PujariStartAction } from "@/components/StartOtpSheet";
 import { CompleteOtpCard } from "@/components/CompleteOtpPanel";
-import { clockLabel, completeCodeAt, startCodeAt } from "@/utils/otpTiming";
-import { AppText, Card, ChoiceChips, ErrorBanner, Field, LoadingBlock, PrimaryButton, Screen, StatusBadge } from "@/components/ui";
+import { StarRatingInput } from "@/components/StarRatingInput";
+import { clockLabel, completeCodeAt, customerStartCodeHint, startCodeAt } from "@/utils/otpTiming";
+import { AppText, Card, ErrorBanner, Field, LoadingBlock, PrimaryButton, Screen, StatusBadge } from "@/components/ui";
 import { useAuth } from "@/providers/AuthProvider";
 import { apiClient } from "@/services/api";
 import { openChargeCheckout } from "@/services/onlinePayment";
@@ -33,6 +34,7 @@ import { formatDisplaySlot } from "@/utils/formatDate";
 import { openMapsDirections } from "@/utils/maps";
 import { useI18n } from "@/providers/I18nProvider";
 import { navigateBackToBookingList } from "@/utils/bookingNavigation";
+import { liveBookingPollInterval, refreshBookingQueries } from "@/utils/bookingQueries";
 import { text as ctext } from "@/content/compliance";
 
 type BusyAction =
@@ -76,7 +78,7 @@ function CustomerStartOtp({ booking }: { booking: Booking }) {
           {(() => {
             const at = startCodeAt(booking, otpQ.data.window_minutes);
             return at
-              ? t("otp.startAtCustomer", { time: clockLabel(at, lang), minutes: otpQ.data.window_minutes ?? 15 })
+              ? customerStartCodeHint(t, at, otpQ.data.window_minutes ?? 15, lang)
               : otpQ.data.message || t("track.notAvailable");
           })()}
         </AppText>
@@ -131,11 +133,23 @@ export default function BookingDetail() {
       returnTo ?? (pujariRole ? "/pujari/(tabs)/jobs" : undefined),
     );
   }
-  const q = useQuery({ queryKey: ["booking", id], queryFn: () => apiClient.getBooking(id), enabled: !!id });
+  const q = useQuery({
+    queryKey: ["booking", id],
+    queryFn: () => apiClient.getBooking(id),
+    enabled: !!id,
+    // Live puja (about to start or in progress): re-check so the other side's start/completion shows up here.
+    refetchInterval: (query) => liveBookingPollInterval(query.state.data),
+  });
+  // Each time this screen is shown (opened, or back from payment, a notification, another screen): this booking's
+  // status, codes and reschedule count as they are now, not as cached.
+  useFocusEffect(
+    useCallback(() => {
+      if (id) void refreshBookingQueries(qc, id, { lists: false });
+    }, [id, qc]),
+  );
   const prep = useQuery({ queryKey: ["prep", id], queryFn: () => apiClient.bookingPreparation(id), enabled: !!id });
   const paymentConfigQ = useQuery({ queryKey: ["payment-config"], queryFn: () => apiClient.paymentConfig() });
   const walletEnabled = paymentConfigQ.data?.wallet_enabled !== false;
-  const [startOtpOpen, setStartOtpOpen] = useState(false);
   const [completeCode, setCompleteCode] = useState("");
   const [stars, setStars] = useState("5");
   const [comment, setComment] = useState("");
@@ -349,7 +363,15 @@ export default function BookingDetail() {
   const destLat = b.latitude != null ? Number(b.latitude) : null;
   const destLng = b.longitude != null ? Number(b.longitude) : null;
   const destReady = destLat != null && destLng != null && Number.isFinite(destLat) && Number.isFinite(destLng);
-  const displayStatus = !pujari ? String(b.customer_display_status || b.status) : b.status;
+  // Past bookings take no live actions (the server refuses them too). Pujari: a request expires at its start time,
+  // an accepted booking once its day is over ("Expired", as on the pujari website). Customer: the server marks an
+  // open booking whose day is over "date_passed"; cancel and reschedule close at the start time.
+  const expired = pujari && isExpiredBooking(b.status, b.booking_date, b.start_time);
+  const datePassed = !pujari && b.customer_display_status === "date_passed";
+  const customerStarted = !pujari && hasBookingStarted(b.booking_date, b.start_time);
+  const displayStatus = !pujari
+    ? String(b.customer_display_status || b.status)
+    : pujariBookingDisplayStatus(b.status, b.booking_date, b.start_time);
   const preparation = prep.data as BookingPreparation | undefined;
   const prepSections = normalizePreparationSections(preparation);
   const selections = preparation?.selections || preparation?.selected_addons || [];
@@ -367,7 +389,7 @@ export default function BookingDetail() {
           </View>
           <AppText>{formatDisplaySlot(b.booking_date, b.start_time)}</AppText>
           {b.duration_minutes ? <AppText>{t("web.booking.pujaDuration")}: {formatPujaDuration(lang, b.duration_minutes)}</AppText> : null}
-          <AppText color={colors.mutedForeground}>{b.location_label || b.address}</AppText>
+          <AppText color={colors.mutedForeground}>{formatDisplayAddress(b.location_label || b.address)}</AppText>
           {pujari && b.customer_name ? <AppText>{t("mobile.customer", { name: b.customer_name })}</AppText> : null}
           {!pujari && b.pujari_details_visible && b.pujari_name ? (
             <AppText>{t("mobile.pujari", { name: b.pujari_name })}</AppText>
@@ -392,7 +414,7 @@ export default function BookingDetail() {
                 })}</AppText>
             </>
           ) : null}
-          {pujari && destReady && (b.status === "confirmed" || b.status === "in_progress") ? (
+          {pujari && !expired && destReady && (b.status === "confirmed" || b.status === "in_progress") ? (
             <View style={{ gap: 8, marginTop: 4 }}>
               {/* Where the puja happens, with a map pin; Directions to Puja opens the route in Maps. */}
               <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
@@ -412,7 +434,7 @@ export default function BookingDetail() {
                   <AppText variant="h3">{t("detail.pujaLocation")}</AppText>
                   {b.location_label || b.address ? (
                     <AppText variant="small" color={colors.mutedForeground} numberOfLines={2}>
-                      {b.location_label || b.address}
+                      {formatDisplayAddress(b.location_label || b.address)}
                     </AppText>
                   ) : null}
                 </View>
@@ -450,7 +472,25 @@ export default function BookingDetail() {
           {!pujari ? <PrimaryButton title={t("mobile.share")} variant="ghost" onPress={() => void shareBooking()} /> : null}
         </Card>
 
-        {!pujari && b.awaiting_pujari_assignment && !b.pujari_details_visible ? (
+        {/* The puja's day is over without it being started: the team follows it up (customer and pujari). */}
+        {datePassed || (expired && b.status === "confirmed") ? (
+          <Card style={{ gap: 8 }}>
+            <AppText variant="h3">{t(datePassed ? "status.date_passed" : "status.expired")}</AppText>
+            <AppText variant="small" color={colors.mutedForeground}>
+              {t("booking.datePassedNote")}
+            </AppText>
+            {datePassed ? (
+              <PrimaryButton
+                icon="chatbubbles-outline"
+                title={t("chat.newChat")}
+                variant="outline"
+                onPress={() => router.push(`/customer/support/new?booking=${encodeURIComponent(String(b.id))}` as never)}
+              />
+            ) : null}
+          </Card>
+        ) : null}
+
+        {!pujari && !datePassed && b.awaiting_pujari_assignment && !b.pujari_details_visible ? (
           <Card style={{ gap: 8 }}>
             <AppText variant="h3">{t("web.booking.confirmedAssignmentPending")}</AppText>
             <AppText variant="small" color={colors.mutedForeground}>
@@ -461,31 +501,25 @@ export default function BookingDetail() {
             ) : b.admin_assignment_required ? (
               <AppText variant="small" color={colors.mutedForeground}>{t("booking.confirmedAssign")}</AppText>
             ) : null}
-            <PrimaryButton title={t("web.booking.connectAdmin")} variant="outline" onPress={() => router.push("/customer/support")} />
+            <PrimaryButton
+              title={t("web.booking.connectAdmin")}
+              variant="outline"
+              onPress={() => router.push(`/customer/support/new?booking=${encodeURIComponent(String(b.id))}` as never)}
+            />
           </Card>
         ) : null}
 
-        {!pujari && b.pujari_details_visible && b.status === "confirmed" ? <CustomerStartOtp booking={b} /> : null}
+        {!pujari && !datePassed && b.pujari_details_visible && b.status === "confirmed" ? <CustomerStartOtp booking={b} /> : null}
         {pujari && b.status === "in_progress" ? <CompleteOtpCard bookingId={String(b.id)} /> : null}
 
-        {/* Start the puja from the top of the screen: the start-code sheet (also used on the booking cards). */}
-        {pujari && b.status === "confirmed" ? (
-          <>
-            <PrimaryButton icon="key-outline" title={t("mobile.startWithOtp")} onPress={() => setStartOtpOpen(true)} />
-            <StartOtpTimeHint booking={b} />
-            <StartOtpSheet
-              booking={b}
-              bookingId={String(b.id)}
-              pujaName={b.service_name}
-              visible={startOtpOpen}
-              onClose={() => setStartOtpOpen(false)}
-              onStarted={() => void q.refetch()}
-            />
-          </>
+        {/* Start the puja from the top of the screen (the start-code sheet is also on the booking cards), once the
+            customer has the start code; until then, when that is. */}
+        {pujari && !expired && b.status === "confirmed" ? (
+          <PujariStartAction booking={b} onStarted={() => void q.refetch()} />
         ) : null}
 
         {/* Track Pujari Live is for the customer; the pujari has Navigate to Puja above. */}
-        {!pujari && b.mode !== "virtual" && b.pujari_details_visible === true && (b.status === "confirmed" || b.status === "in_progress") ? (
+        {!pujari && !datePassed && b.mode !== "virtual" && b.pujari_details_visible === true && (b.status === "confirmed" || b.status === "in_progress") ? (
           <LiveTrackCard bookingId={b.id} role="customer" />
         ) : null}
 
@@ -565,7 +599,7 @@ export default function BookingDetail() {
           />
         ) : null}
 
-        {!pujari && b.payment_status === "pending" ? (
+        {!pujari && !datePassed && b.payment_status === "pending" ? (
           <PrimaryButton
             title={
               busyAction === "pay"
@@ -598,16 +632,17 @@ export default function BookingDetail() {
           />
         ) : null}
 
-        {!pujari ? <BookingContactSupport bookingNumber={String(b.booking_number || b.id)} /> : null}
+        <BookingContactSupport bookingNumber={String(b.booking_number || b.id)} bookingId={String(b.id)} />
 
-        {!pujari ? (
+        {/* No reschedule or cancel once the puja's start time has passed: the server refuses both (support helps). */}
+        {!pujari && !datePassed && !customerStarted ? (
           <RescheduleSection
             bookingId={b.id}
-            onChanged={() => void qc.invalidateQueries({ queryKey: ["booking", id] })}
+            onChanged={() => void refreshBookingQueries(qc, id)}
           />
         ) : null}
 
-        {!pujari && ["pending", "pending_acceptance", "confirmed"].includes(b.status) ? (
+        {!pujari && !datePassed && !customerStarted && ["pending", "pending_acceptance", "confirmed"].includes(b.status) ? (
           <>
             <Field
               label={t("mobile.cancelReasonOptional")}
@@ -709,7 +744,7 @@ export default function BookingDetail() {
         {!pujari && b.status === "completed" && !b.my_rating ? (
           <>
             <AppText variant="small">{t("mobile.rating")}</AppText>
-            <ChoiceChips options={["1", "2", "3", "4", "5"].map((n) => ({ id: n, label: n }))} value={stars} onChange={(v) => setStars(String(v))} />
+            <StarRatingInput value={Number(stars)} onChange={(n) => setStars(String(n))} />
             <Field label={t("mobile.comment")} value={comment} onChangeText={setComment} />
             <PrimaryButton
               title={t("mobile.submitRating")}
@@ -731,7 +766,7 @@ export default function BookingDetail() {
           </>
         ) : null}
 
-        {pujari && (b.status === "pending_acceptance" || b.pujari_offer_invited || b.pujari_accept_required) && !["confirmed", "in_progress", "completed", "cancelled", "rejected"].includes(b.status) ? (
+        {pujari && !expired && (b.status === "pending_acceptance" || b.pujari_offer_invited || b.pujari_accept_required) && !["confirmed", "in_progress", "completed", "cancelled", "rejected"].includes(b.status) ? (
           <>
             <LegalAcceptRow accepted={acceptTerms} onAcceptedChange={setAcceptTerms} />
             <PrimaryButton
@@ -751,7 +786,7 @@ export default function BookingDetail() {
           </>
         ) : null}
 
-        {pujari && b.status === "confirmed" ? (
+        {pujari && !expired && b.status === "confirmed" ? (
           <>
             <Field
               label={t("mobile.cancelReasonOptional")}
@@ -805,7 +840,7 @@ export default function BookingDetail() {
 
         {pujari && b.status === "completed" && !b.my_rating ? (
           <>
-            <ChoiceChips options={["1", "2", "3", "4", "5"].map((n) => ({ id: n, label: n }))} value={stars} onChange={(v) => setStars(String(v))} />
+            <StarRatingInput value={Number(stars)} onChange={(n) => setStars(String(n))} />
             <Field label={t("mobile.comment")} value={comment} onChangeText={setComment} />
             <PrimaryButton
               title={t("mobile.rateCustomer")}

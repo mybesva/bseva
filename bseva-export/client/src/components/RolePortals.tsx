@@ -311,36 +311,59 @@ function PortalShell({
 }
 
 function CustomerShell({ children }: { children: ReactNode }) {
-  const { user } = useAuth();
+  const { user, refresh } = useAuth();
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
+  const [photoVersion, setPhotoVersion] = useState(0);
+  // The signed-in profile says whether there is a photo. Most customers have none, and asking for a missing
+  // photo answers 404, which the browser logs as an error on every page.
+  const photoPath =
+    user?.role === "customer"
+      ? String((user.profile as { profile_photo_path?: string | null } | null | undefined)?.profile_photo_path || "")
+      : "";
+
+  // Photo added, replaced or removed on the Profile page: reload the profile, then the image.
+  useEffect(() => {
+    const onPhotoChanged = () => void refresh().then(() => setPhotoVersion((v) => v + 1));
+    window.addEventListener("bseva:customer-photo", onPhotoChanged);
+    return () => window.removeEventListener("bseva:customer-photo", onPhotoChanged);
+  }, [refresh]);
 
   useEffect(() => {
     const token = getToken();
-    if (!token || user?.role !== "customer") {
+    if (!token || !photoPath) {
       setPhotoUrl(null);
       return;
     }
     let objectUrl: string | null = null;
-    const load = () => {
-      fetch(`${apiBase()}/api/v1/customer/profile/photo`, { headers: { Authorization: `Bearer ${token}` } })
-        .then((r) => (r.ok ? r.blob() : null))
-        .then((blob) => {
-          if (objectUrl) URL.revokeObjectURL(objectUrl);
-          objectUrl = blob ? URL.createObjectURL(blob) : null;
-          setPhotoUrl(objectUrl);
-        })
-        .catch(() => setPhotoUrl(null));
-    };
-    load();
-    window.addEventListener("bseva:customer-photo", load);
+    let cancelled = false;
+    fetch(`${apiBase()}/api/v1/customer/profile/photo`, { headers: { Authorization: `Bearer ${token}` } })
+      .then((r) => (r.ok ? r.blob() : null))
+      .then((blob) => {
+        if (cancelled) return;
+        objectUrl = blob ? URL.createObjectURL(blob) : null;
+        setPhotoUrl(objectUrl);
+      })
+      .catch(() => {
+        if (!cancelled) setPhotoUrl(null);
+      });
     return () => {
-      window.removeEventListener("bseva:customer-photo", load);
+      cancelled = true;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
+  }, [user?.id, photoPath, photoVersion]);
+
+  // Wallet link only while the customer wallet is on, or while the customer still has money in it.
+  const [showWallet, setShowWallet] = useState(false);
+  useEffect(() => {
+    if (!user?.id || user.role !== "customer") return;
+    api<{ wallet?: { balance_paise?: number }; customer_wallet_enabled?: boolean }>("/wallet")
+      .then((r) => setShowWallet(r.customer_wallet_enabled !== false || Number(r.wallet?.balance_paise || 0) > 0))
+      .catch(() => setShowWallet(false));
   }, [user?.id, user?.role]);
+  const nav = showWallet ? customerNav : customerNav.filter((item) => item.href !== "/customer/wallet");
 
   return (
-    <PortalShell role="customer" nav={customerNav} photoUrl={photoUrl}>
+    <PortalShell role="customer" nav={nav} photoUrl={photoUrl}>
       {children}
     </PortalShell>
   );

@@ -2,6 +2,7 @@ import { useRouter } from "expo-router";
 import { ScrollView } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { AppVersionLine } from "@/components/AppVersionLine";
+import { BackgroundStatusBar } from "@/components/BackgroundStatusBar";
 import { BiometricRow } from "@/components/BiometricRow";
 import { MenuProfileHeader } from "@/components/MenuProfileHeader";
 import { MoreAppearanceRow, MoreMenuRow } from "@/components/MoreMenuRow";
@@ -77,6 +78,7 @@ export default function AdminMore() {
   return (
     <Screen>
       <SafeAreaView edges={["top"]} style={{ paddingHorizontal: spacing.lg, paddingTop: spacing.xs }}>
+        <BackgroundStatusBar />
         <MenuProfileHeader />
       </SafeAreaView>
       <ScrollView contentContainerStyle={{ paddingBottom: spacing.xxl + spacing.lg }}>

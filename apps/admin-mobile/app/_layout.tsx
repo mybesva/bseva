@@ -2,6 +2,7 @@ import { Stack } from "expo-router";
 import * as Notifications from "expo-notifications";
 import { StatusBar } from "expo-status-bar";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
+import { AppUpdatePrompt } from "@/components/AppUpdatePrompt";
 import { BrandSplash } from "@/components/BrandSplash";
 import { AppProviders } from "@/providers/AppProviders";
 import { SessionEffects } from "@/providers/SessionEffects";
@@ -18,11 +19,14 @@ Notifications.setNotificationHandler({
 });
 
 function ThemedStack() {
-  const { theme, colors } = useAppTheme();
+  const { colors } = useAppTheme();
   return (
     <>
-      <StatusBar style={theme === "dark" ? "light" : "light"} />
+      {/* Light icons for the navy headers (both themes). Screens whose top is the page background
+          render <BackgroundStatusBar /> while focused. */}
+      <StatusBar style="light" />
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background } }} />
+      <AppUpdatePrompt />
     </>
   );
 }

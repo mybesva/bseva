@@ -66,6 +66,16 @@ def pujari_dakshina_paise(service: Any | None, base_paise: int, package_type: st
     return int(round(base * dakshina_share_percent(service, package_type) / 100))
 
 
+def premium_includes_samagri(service: Any, package_type: str | None, mode: str | None = None) -> bool:
+    """Premium home pujas include the samagri kit at no extra cost, where the puja offers a kit
+    (Offer on Booking = Yes). B-Seva pays the pujari for the kit out of its own share."""
+    return (
+        str(package_type or "").lower() == "premium"
+        and str(mode or "") != "virtual"
+        and bool(service.get("samagri_available"))
+    )
+
+
 def _weekend_days(db: Session) -> set[int]:
     """ISO weekday: Mon=1 … Sun=7. Default Sat+Sun."""
     raw = get_setting(db, "weekend_days", [6, 7])
@@ -325,10 +335,12 @@ def compute_quote(
         alankaram_charge = alankaram_list if include_alankaram and alankaram_list > 0 else 0
         food_charge = food if include_food and food_on and food > 0 else 0
         reimbursement = 0
+        samagri_reimbursed = 0
         if include_samagri:
             samagri_prov = "reimbursable"
             if samagri_charge:
                 reimbursement += samagri_charge
+                samagri_reimbursed = samagri_charge
         if include_alankaram:
             alankaram_prov = "reimbursable"
             if alankaram_charge:
@@ -343,12 +355,22 @@ def compute_quote(
         alankaram_charge = alankaram if alankaram_prov in chargeable_providers else 0
         food_charge = food if food_prov in chargeable_providers else 0
         reimbursement = 0
+        samagri_reimbursed = 0
         if samagri_prov == "reimbursable":
             reimbursement += samagri_list
+            samagri_reimbursed = samagri_list
         if alankaram_prov == "reimbursable":
             reimbursement += alankaram
         if food_prov == "reimbursable":
             reimbursement += food
+
+    # Premium includes the kit: the customer is not charged for it and the pujari brings it as part of the
+    # Premium puja, so nobody repays him for it (his Premium share covers it).
+    samagri_in_premium = premium_includes_samagri(service, package_type, mode) and samagri_list > 0
+    if samagri_in_premium:
+        reimbursement = reimbursement - samagri_reimbursed
+        samagri_charge = 0
+        samagri_prov = "premium_included"
 
     components_total = samagri_charge + alankaram_charge + food_charge
 
@@ -417,7 +439,8 @@ def compute_quote(
         "samagriProvider": samagri_prov,
         "alankaramProvider": alankaram_prov,
         "foodProvider": food_prov,
-        "includeSamagri": bool(include_samagri) if include_samagri is not None else None,
+        "includeSamagri": True if samagri_in_premium else (bool(include_samagri) if include_samagri is not None else None),
+        "samagriIncludedInPremium": samagri_in_premium,
         "includeAlankaram": bool(include_alankaram) if include_alankaram is not None else None,
         "includeFood": bool(include_food) if include_food is not None else None,
         "locationAdjustment": loc_adj,

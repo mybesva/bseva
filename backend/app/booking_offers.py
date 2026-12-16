@@ -120,11 +120,13 @@ def refresh_offers_for_open_bookings(
     Inserts new rows only (ON CONFLICT DO NOTHING). Returns newly notified pujari ids.
     """
     ensure_offers_table(db)
+    # Past days are skipped here; create_offers_for_booking also skips a booking whose start time has passed.
     q = """
         SELECT id FROM bookings
         WHERE pujari_id IS NULL
           AND payment_status = 'paid'
           AND status IN ('pending', 'pending_acceptance')
+          AND booking_date >= (NOW() AT TIME ZONE 'Asia/Kolkata')::date
     """
     params: dict = {}
     if booking_date is not None:
@@ -184,6 +186,11 @@ def create_offers_for_booking(db: Session, booking_id: str, *, reinvite: bool = 
     if b.get("pujari_id"):
         return []
     if b.get("payment_status") != "paid":
+        return []
+    from app.booking_attention import start_has_passed
+
+    if start_has_passed(b.get("booking_date"), b.get("start_time")):
+        # Nobody can accept a request once the puja's start time has passed (the accept endpoint refuses it).
         return []
     lat, lng = b.get("latitude"), b.get("longitude")
     if lat is None or lng is None:
@@ -349,6 +356,7 @@ def notify_pujaris_new_offer(
                 body=body,
                 category="booking",
                 link=link,
+                extra_data={"sound": "new_booking"},
                 message_key="newRequest",
                 message_vars={
                     "service": service_name or "Puja",

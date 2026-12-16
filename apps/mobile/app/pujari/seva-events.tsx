@@ -2,7 +2,7 @@ import type { SevaEvent } from "@bseva/types";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import { ScrollView, TouchableOpacity, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { ScreenHeader } from "@/components/ScreenHeader";
 import { AppText, EmptyState, LoadingBlock, Screen } from "@/components/ui";
 import { apiClient } from "@/services/api";
 import { useAppTheme } from "@/theme/ThemeContext";
@@ -25,16 +25,13 @@ export default function PujariSevaEventsScreen() {
 
   return (
     <Screen>
-      <SafeAreaView edges={["top"]} style={{ paddingHorizontal: 16, paddingTop: 8 }}>
-        <AppText variant="h2">{t("seva.pujari.eventsTitle")}</AppText>
-        <AppText color={colors.mutedForeground} style={{ marginTop: 4 }}>
-          {t("seva.pujari.eventsSubtitle")}
-        </AppText>
-      </SafeAreaView>
+      {/* Navy header with Back, like the other More screens: this screen sits above the tabs, so there is no tab bar. */}
+      <ScreenHeader title={t("seva.pujari.eventsTitle")} back />
       <ScrollView
         contentContainerStyle={{ padding: 16, gap: 10, paddingBottom: 32 }}
         refreshControl={<PullToRefresh onRefresh={() => q.refetch()} />}
       >
+        <AppText color={colors.mutedForeground}>{t("seva.pujari.eventsSubtitle")}</AppText>
         {q.isLoading ? <LoadingBlock /> : null}
         {(q.data || []).length === 0 && !q.isLoading ? <EmptyState title={t("seva.noEvents")} /> : null}
         {(q.data || []).map((ev: SevaEvent) => (

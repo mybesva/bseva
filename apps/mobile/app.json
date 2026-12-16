@@ -3,7 +3,7 @@
     "name": "B-Seva",
     "slug": "bseva",
     "scheme": "bseva",
-    "version": "1.0.3",
+    "version": "1.0.4",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "icon": "./assets/icon.png",
@@ -17,7 +17,7 @@
       "bundleIdentifier": "com.bseva.app",
       "appleTeamId": "67ZN9U655H",
       "googleServicesFile": "./GoogleService-Info.plist",
-      "buildNumber": "7",
+      "buildNumber": "13",
       "infoPlist": {
         "NSCameraUsageDescription": "B-Seva uses the camera so you can take a profile photo, signature photo, or document photo instead of only picking from the library.",
         "NSPhotoLibraryUsageDescription": "B-Seva needs photo library access to attach documents and profile photos.",
@@ -33,7 +33,7 @@
     "android": {
       "package": "com.bseva.app",
       "googleServicesFile": "./google-services.json",
-      "versionCode": 10,
+      "versionCode": 13,
       "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
@@ -124,7 +124,13 @@
         "expo-notifications",
         {
           "icon": "./assets/notification-icon.png",
-          "color": "#FF7A00"
+          "color": "#FF7A00",
+          "defaultChannel": "bseva_general",
+          "sounds": [
+            "./assets/sounds/bseva_bell.wav",
+            "./assets/sounds/bseva_new_booking.wav",
+            "./assets/sounds/bseva_arrived.wav"
+          ]
         }
       ],
       [

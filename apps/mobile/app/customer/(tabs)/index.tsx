@@ -1,6 +1,6 @@
 import { openPromoLink } from "@/utils/webLinks";
 import { isOngoingPuja } from "@/utils/ongoingBookings";
-import { pujaServicesOnly } from "@bseva/config";
+import { hasBookingStarted, pujaServicesOnly } from "@bseva/config";
 import type { Booking, CatalogService } from "@bseva/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFocusEffect, useRouter } from "expo-router";
@@ -24,14 +24,20 @@ import { useI18n } from "@/providers/I18nProvider";
 import { apiClient } from "@/services/api";
 import { useAppTheme } from "@/theme/ThemeContext";
 import { PullToRefresh } from "@/components/PullToRefresh";
+import { liveBookingPollInterval } from "@/utils/bookingQueries";
 
 export default function CustomerHome() {
   const { user } = useAuth();
   const { t, lang } = useI18n();
-  const { colors } = useAppTheme();
+  const { colors, theme } = useAppTheme();
   const router = useRouter();
   const qc = useQueryClient();
-  const bookings = useQuery({ queryKey: ["bookings"], queryFn: () => apiClient.listBookings() });
+  const bookings = useQuery({
+    queryKey: ["bookings"],
+    queryFn: () => apiClient.listBookings(),
+    // While a puja is live, pick up the pujari's start or completion even if the push is missed.
+    refetchInterval: (query) => liveBookingPollInterval(query.state.data),
+  });
   const services = useQuery({ queryKey: ["services", lang], queryFn: () => apiClient.listServices() });
   const recs = useQuery({ queryKey: ["recommendations"], queryFn: () => apiClient.recommendations() });
   const banners = useQuery({
@@ -62,14 +68,18 @@ export default function CustomerHome() {
     useCallback(() => {
       void profile.refetch();
       void availability.refetch();
-    }, [profile.refetch, availability.refetch])
+      // Back on Home (e.g. from a booking): show each puja's current status, not the cached one.
+      void bookings.refetch({ cancelRefetch: false });
+    }, [profile.refetch, availability.refetch, bookings.refetch])
   );
   // Same rule as web and the pujari app: in progress, or confirmed from 24h before start until 2h after.
   const ongoing = (bookings.data || []).filter((b) => isOngoingPuja(b));
   const ongoingIds = new Set(ongoing.map((b) => String(b.id)));
+  // Still ahead only: "Date passed" bookings (not a live status) and ones whose start time has gone are not upcoming.
   const upcoming = (bookings.data || [])
     .filter((b) => !ongoingIds.has(String(b.id)))
     .filter((b) => ["pending", "pending_acceptance", "confirmed"].includes(String(b.customer_display_status || b.status)))
+    .filter((b) => !hasBookingStarted(b.booking_date, b.start_time))
     .slice(0, 3);
   const recItems = recs.data?.items || (Array.isArray(recs.data) ? recs.data : []);
 
@@ -156,6 +166,8 @@ export default function CustomerHome() {
             <Card style={{ overflow: "hidden", gap: 8 }}>
               {banner.image_url ? (
                 <Image
+                  // A fresh image view per theme: on iOS the banner went blank right after switching the theme.
+                  key={theme}
                   source={{ uri: apiClient.mediaUrl(banner.image_url) }}
                   resizeMode="contain"
                   style={{ width: "100%", aspectRatio: 16 / 7, backgroundColor: colors.secondary, borderRadius: 10 }}

@@ -17,7 +17,7 @@ import { isOngoingPuja } from "@/utils/ongoingBookings";
 
 type TypeFilter = (typeof BOOKING_TYPE_FILTERS)[number]["id"] | "live";
 
-const TYPE_FILTERS: { id: TypeFilter; label: string }[] = [...BOOKING_TYPE_FILTERS, { id: "live", label: "Live" }];
+const TYPE_FILTERS: { id: TypeFilter; labelKey: string }[] = [...BOOKING_TYPE_FILTERS, { id: "live", labelKey: "seva.live" }];
 
 function isLive(reg: SevaRegistration, now: number): boolean {
   const start = Date.parse(String(reg.event_start_at || ""));
@@ -71,8 +71,11 @@ export default function CustomerBookings() {
   const registrations =
     onlyOngoing || type === "bookings" ? [] : ((seva.data || []) as SevaRegistration[]).filter((r) => sevaMatches(r, type));
   const sevaDone = (r: SevaRegistration) => ["completed", "cancelled", "refunded"].includes(String(r.status));
-  const upcoming = rows.filter((b) => !DONE_BOOKING_STATUSES.includes(b.status as never));
-  const past = onlyOngoing ? [] : rows.filter((b) => DONE_BOOKING_STATUSES.includes(b.status as never));
+  // "Date passed" (its day is over and it was never started: the team follows it up) belongs with past bookings.
+  const isPast = (b: Booking) =>
+    DONE_BOOKING_STATUSES.includes(b.status as never) || b.customer_display_status === "date_passed";
+  const upcoming = rows.filter((b) => !isPast(b));
+  const past = onlyOngoing ? [] : rows.filter(isPast);
   return (
     <Screen>
       <SafeAreaView edges={["top"]} style={{ paddingHorizontal: 16, paddingTop: 8 }}>
@@ -97,7 +100,11 @@ export default function CustomerBookings() {
             <PrimaryButton title={t("mobile.viewAllBookings")} variant="outline" onPress={showAllBookings} />
           </View>
         ) : (
-          <ChoiceChips options={TYPE_FILTERS} value={type} onChange={(next) => setType(next as TypeFilter)} />
+          <ChoiceChips
+            options={TYPE_FILTERS.map((f) => ({ id: f.id, label: t(f.labelKey) }))}
+            value={type}
+            onChange={(next) => setType(next as TypeFilter)}
+          />
         )}
         {q.isLoading || seva.isLoading ? <LoadingBlock /> : null}
         {onlyOngoing && !q.isLoading && rows.length === 0 ? <EmptyState title={t("mobile.noOngoingPuja")} /> : null}
@@ -114,7 +121,7 @@ export default function CustomerBookings() {
           >
             <Card>
               <AppText variant="small" color={colors.primary} style={{ fontWeight: "700" }}>
-                Puja Booking
+                {t("mobile.pujaBooking")}
               </AppText>
               <PujaTitle name={b.service_name} variant="h3" />
               <View style={{ alignSelf: "flex-start" }}>
@@ -146,13 +153,16 @@ export default function CustomerBookings() {
           >
             <Card>
               <AppText variant="small" color={colors.primary} style={{ fontWeight: "700" }}>
-                Puja Booking
+                {t("mobile.pujaBooking")}
               </AppText>
               <PujaTitle name={b.service_name} variant="h3" />
               <View style={{ alignSelf: "flex-start" }}>
                 <StatusBadge status={b.customer_display_status || b.status} />
               </View>
               <AppText variant="small">{formatDisplayDate(b.booking_date)}</AppText>
+              {b.customer_display_status === "date_passed" ? (
+                <AppText variant="small" color={colors.mutedForeground}>{t("booking.datePassedNote")}</AppText>
+              ) : null}
             </Card>
           </Pressable>
         ))}
