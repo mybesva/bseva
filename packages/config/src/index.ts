@@ -223,12 +223,13 @@ export const PUJARI_SUPPORT_CATS = [
   "other",
 ] as const;
 
+/** My Bookings filters. `labelKey` is the translated label; `label` is the English text. */
 export const BOOKING_TYPE_FILTERS = [
-  { id: "all", label: "All" },
-  { id: "bookings", label: "Puja Bookings" },
-  { id: "seva_puja", label: "Group Puja" },
-  { id: "chadhava", label: "Chadhava" },
-  { id: "pravachan", label: "Pravachan" },
+  { id: "all", label: "All", labelKey: "seva.filter.all" },
+  { id: "bookings", label: "Puja Bookings", labelKey: "seva.filter.pujaBookings" },
+  { id: "seva_puja", label: "Group Puja", labelKey: "seva.filter.groupPuja" },
+  { id: "chadhava", label: "Chadhava", labelKey: "seva.filter.chadhava" },
+  { id: "pravachan", label: "Pravachan", labelKey: "seva.filter.pravachan" },
 ] as const;
 
 /** My Bookings filter that shows one seva type. */
@@ -239,6 +240,12 @@ export function sevaTypeFilter(serviceType?: string | null): string {
 export function sevaTypeLabel(serviceType?: string | null): string {
   const id = sevaTypeFilter(serviceType);
   return BOOKING_TYPE_FILTERS.find((f) => f.id === id)?.label || "Group Puja";
+}
+
+/** Translation key for a seva's type ("Group Puja", "Chadhava", "Pravachan"). */
+export function sevaTypeLabelKey(serviceType?: string | null): string {
+  const id = sevaTypeFilter(serviceType);
+  return BOOKING_TYPE_FILTERS.find((f) => f.id === id)?.labelKey || "seva.filter.groupPuja";
 }
 
 /** "₹2,128" for whole rupees, "₹2,128.40" otherwise (never one decimal). */
@@ -354,6 +361,8 @@ export {
   MUHURTA_TIME_SLOTS,
   bookingLeadHint,
   bookingLeadHintKey,
+  bookingLeadNotice,
+  defaultBookingSlot,
   earliestBookingInstant,
   isBookingDateTimeBeforeLead,
   isCalendarDayBeforeLead,
@@ -384,6 +393,7 @@ export {
   buildCreateBookingPayload,
   composePhysicalServiceAddress,
   customerBookablePackages,
+  formatDisplayAddress,
   savedAddressLines,
   toE164,
   virtualPujaCity,
@@ -406,12 +416,19 @@ export {
   type AssignSort,
 } from "./pujariAssign";
 export {
+  DEFAULT_START_CODE_MINUTES,
   PUJARI_JOB_SEGMENTS,
   bookingStartAt,
+  hasBookingStarted,
+  indiaIsoDate,
   isExpiredBooking,
+  isPujaDayOver,
+  isStartCodeOpen,
   isTerminalBookingStatus,
   isUpcomingBooking,
   matchesPujariJobSegment,
+  pujariBookingDisplayStatus,
+  startCodeOpensAt,
   type PujariJobSegment,
 } from "./bookingSchedule";
 export { priestShare, pujariEarningsStats, settlementAmountPaise } from "./pujariEarnings";

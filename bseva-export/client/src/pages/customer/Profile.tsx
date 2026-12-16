@@ -140,15 +140,25 @@ export default function CustomerProfilePage() {
     setPhoneNational(parsed.national);
   }, [user?.phone]);
 
+  // Ask for the image only when the profile has one: most customers have no photo, and asking for a missing
+  // one answers 404, which the browser logs as an error. A new upload loads it directly (onPhoto).
+  const photoPath = String(
+    (user?.profile as { profile_photo_path?: string | null } | null | undefined)?.profile_photo_path || "",
+  );
   useEffect(() => {
+    if (!photoPath) return;
     void loadPhoto().catch(() => setPhotoUrl(null));
-    return () => {
+  }, [photoPath]);
+
+  useEffect(
+    () => () => {
       setPhotoUrl((prev) => {
         if (prev) URL.revokeObjectURL(prev);
         return null;
       });
-    };
-  }, []);
+    },
+    [],
+  );
 
   async function save(e: React.FormEvent) {
     e.preventDefault();

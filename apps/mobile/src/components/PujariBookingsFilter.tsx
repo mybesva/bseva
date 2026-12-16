@@ -109,7 +109,9 @@ export function PujariBookingsFilter({
             placeholderTextColor={colors.mutedForeground}
             accessibilityLabel={t("common.search")}
             returnKeyType="search"
-            style={{ flex: 1, color: colors.foreground, fontSize: 15, paddingVertical: 10 }}
+            // Explicit 0: iOS reuses native text boxes, and one that had letter spacing (an OTP box) drew this
+            // placeholder as "S e r v i c e , …".
+            style={{ flex: 1, color: colors.foreground, fontSize: 15, letterSpacing: 0, paddingVertical: 10 }}
           />
           {qtext ? (
             <Pressable accessibilityRole="button" accessibilityLabel={t("common.remove")} onPress={() => onQtextChange("")}>

@@ -10,7 +10,12 @@
  * to the live app.
  *   BSEVA_QA=1                   -> B-Seva QA         com.bseva.app.qa
  *   BSEVA_QA=1 BSEVA_APP=pujari  -> B-Seva Pujari QA  com.bseva.pujari.qa
- * Differences from the live app: name, QA icon, Firebase app registration and app links (qa.b-seva.com only).
+ * Differences from the live app: name, QA icon, Firebase app registration, URL scheme and app links (qa.b-seva.com
+ * only).
+ *
+ * URL scheme: each app has its own (APP_SCHEMES below), so a scheme link such as the website's hand-back after a
+ * Cashfree payment opens the app that started it: bseva (B-Seva), bsevapujari (B-Seva Pujari), bsevaqa (B-Seva QA),
+ * bsevapujariqa (B-Seva Pujari QA). The Admin apps use bsevaadmin.
  *
  * Android is NOT selected here: android.package stays com.bseva.app and the Pujari Android app is the
  * Gradle flag -PbsevaApp=pujari (plugins/withBsevaAndroid.js + android-variants/); the QA copies add
@@ -27,6 +32,12 @@ type Variant = "customer" | "pujari";
 const APP_LINK_HOSTS = ["b-seva.com", "qa.b-seva.com"];
 /** The QA apps open only QA links; qa.b-seva.com lists them in its apple-app-site-association. */
 const QA_APP_LINK_HOSTS = ["qa.b-seva.com"];
+
+/**
+ * URL scheme of each live app; the QA copy adds "qa". The live customer app keeps "bseva", so existing links still
+ * open it. Same names on Android (plugins/withBsevaAndroid.js) and at runtime (src/config/appVariant.ts APP_SCHEME).
+ */
+const APP_SCHEMES: Record<Variant, string> = { customer: "bseva", pujari: "bsevapujari" };
 
 function readQa(): boolean {
   return /^(1|true|yes)$/i.test((process.env.BSEVA_QA || "").trim());
@@ -126,10 +137,14 @@ export default ({ config }: ConfigContext): ExpoConfig => {
   // Universal links: b-seva.com links (WhatsApp, email, SMS) open in the app instead of the website. Which paths
   // go to which app is set on the website (deploy/nginx/well-known*/apple-app-site-association).
   ios.associatedDomains = (qa ? QA_APP_LINK_HOSTS : APP_LINK_HOSTS).map((host) => `applinks:${host}`);
+  // Own URL scheme: when several B-Seva apps shared "bseva", iOS opened an arbitrary one of them (e.g. the payment
+  // hand-back went to B-Seva Pujari QA). On Android withBsevaAndroid.js sets it per Gradle variant instead.
+  const scheme = `${APP_SCHEMES[variant]}${qa ? "qa" : ""}`;
 
   return {
     ...base,
     name,
+    scheme,
     ios,
     plugins: [[withIosBackgroundModes, IOS_BACKGROUND_MODES[variant]], ...plugins] as ExpoConfig["plugins"],
     extra: { ...(base.extra || {}), bsevaApp: variant, bsevaQa: qa },

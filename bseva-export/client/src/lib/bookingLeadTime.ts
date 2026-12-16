@@ -1,3 +1,5 @@
+import { bookingLeadNotice } from "@bseva/config";
+
 /** Matches backend booking create: booking_start >= now + lead_hours */
 
 export function earliestBookingInstant(leadHours: number, from: Date = new Date()): Date {
@@ -21,21 +23,15 @@ export function isCalendarDayDisabled(date: Date, leadHours: number, now: Date =
   return isCalendarDayBeforeLead(date, leadHours, now);
 }
 
-export function bookingLeadHintKey(leadHours: number): { key: string; days?: number } {
-  const h = Math.max(1, leadHours || 48);
-  if (h <= 2) return { key: "booking.lead2h" };
-  if (h <= 24) return { key: "booking.lead24h" };
-  if (h <= 48) return { key: "booking.lead2d" };
-  if (h <= 72) return { key: "booking.lead3d" };
-  return { key: "booking.leadDays", days: Math.ceil(h / 24) };
-}
+type Translate = (key: string, vars?: Record<string, string | number>) => string;
 
-export function bookingLeadHint(leadHours: number): string {
-  const h = Math.max(1, leadHours || 48);
-  if (h <= 2) return "This puja can be booked at least 2 hours from now.";
-  if (h <= 24) return "This puja must be booked at least 24 hours in advance.";
-  if (h <= 48) return "This puja must be booked at least 2 days in advance.";
-  if (h <= 72) return "This puja must be booked at least 3 days in advance.";
-  const days = Math.ceil(h / 24);
-  return `This puja must be booked at least ${days} days in advance.`;
+/**
+ * The puja's exact notice period as a sentence ("at least 1 hour", "36 hours", "3 days"), worded as in the app.
+ * The old fixed brackets rounded it: a 1-hour puja read "at least 2 hours".
+ */
+export function bookingLeadText(leadHours: number, t: Translate): string {
+  const notice = bookingLeadNotice(leadHours);
+  return notice.key === "booking.leadDays"
+    ? t(notice.key, { days: notice.days })
+    : t(notice.key, { count: notice.count });
 }

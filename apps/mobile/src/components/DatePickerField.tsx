@@ -59,7 +59,8 @@ export function DatePickerField({
         <Ionicons name="chevron-down" size={18} color={colors.mutedForeground} />
       </Pressable>
       {error ? <AppText variant="small" color={colors.destructive || "#B42318"}>{error}</AppText> : null}
-      {hint ? <AppText variant="small" color={colors.mutedForeground}>{hint}</AppText> : null}
+      {/* A broken rule is shown once, as the error (the same sentence used to appear again below as the hint). */}
+      {hint && hint !== error ? <AppText variant="small" color={colors.mutedForeground}>{hint}</AppText> : null}
       <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
         <View style={{ flex: 1, justifyContent: "flex-end" }}>
           <Pressable style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.45)" }} onPress={() => setOpen(false)} />

@@ -43,6 +43,11 @@ export function isReadyToStartBooking(booking: Booking, now = new Date()): boole
   );
 }
 
+/** A booking that still needs the pujari: in progress, or a request / confirmed puja whose time has not passed. */
+export function isActivePujariBooking(booking: Booking, now = new Date()): boolean {
+  return booking.status === "in_progress" || isPendingAcceptanceBooking(booking, now) || isReadyToStartBooking(booking, now);
+}
+
 /** Same rule as the customer app: in progress until completed, or confirmed from 24h before start until 2h after.
  *  (Not cut off at the start time: a pujari running late still needs the booking to enter the start code.) */
 export function isOngoingBooking(booking: Booking, now = new Date()): boolean {
@@ -66,13 +71,8 @@ export function filterAndSortBookings(
   return bookings.filter((b) => predicate(b, now)).sort((a, b) => compareBookingsBySchedule(a, b, "asc"));
 }
 
+/** Booking counts for the Home cards. Dakshina amounts come from `pujariEarningsStats`, the same rule as Earnings. */
 export function pujariDashboardStats(bookings: Booking[], now = new Date()) {
-  const earningStatuses = new Set(["completed", "confirmed", "in_progress"]);
-  const monthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-
-  let completedEarnings = 0;
-  let monthEarnings = 0;
-  let totalEarnings = 0;
   let upcomingCount = 0;
   let completedCount = 0;
   let pendingCount = 0;
@@ -81,18 +81,8 @@ export function pujariDashboardStats(bookings: Booking[], now = new Date()) {
 
   for (const b of bookings) {
     const expired = isExpiredBooking(b.status, b.booking_date, b.start_time, now);
-    const payable = Number(b.pujari_payable_paise || 0);
 
-    if (b.status === "completed") {
-      completedCount += 1;
-      completedEarnings += payable;
-    }
-
-    if (earningStatuses.has(String(b.status)) && !expired) {
-      totalEarnings += payable;
-      const dateKey = String(b.booking_date || "").slice(0, 7);
-      if (dateKey === monthKey) monthEarnings += payable;
-    }
+    if (b.status === "completed") completedCount += 1;
 
     if (isUpcomingBooking(b.status, b.booking_date, b.start_time, now)) {
       upcomingCount += 1;
@@ -107,9 +97,6 @@ export function pujariDashboardStats(bookings: Booking[], now = new Date()) {
   }
 
   return {
-    completedEarnings,
-    monthEarnings,
-    totalEarnings,
     upcomingCount,
     completedCount,
     pendingCount,

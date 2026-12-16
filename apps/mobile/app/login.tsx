@@ -63,6 +63,8 @@ export default function LoginScreen() {
   const method = codeLoginOn ? chosenMethod : "password";
   const [contact, setContact] = useState("");
   const [code, setCode] = useState("");
+  // Bumped on every code sent, so a resend starts with an empty code box.
+  const [codeRound, setCodeRound] = useState(0);
   const [codeSent, setCodeSent] = useState(false);
   const [requestToken, setRequestToken] = useState("");
   const [codeSending, setCodeSending] = useState(false);
@@ -121,6 +123,7 @@ export default function LoginScreen() {
       }
       setCodeSent(true);
       setCode("");
+      setCodeRound((n) => n + 1);
       setResendIn(60);
     } catch (e: unknown) {
       showError(e);
@@ -131,15 +134,16 @@ export default function LoginScreen() {
 
   async function verifyCode() {
     setError(null);
-    if (!code.trim()) {
+    const codeDigits = code.replace(/\D/g, "");
+    if (!codeDigits) {
       setError(t("auth.checkDetails"));
       return;
     }
     setPending(true);
     try {
       const out = codeOnWhatsapp
-        ? await apiClient.loginWithPhoneOtp(requestToken, code.trim())
-        : await apiClient.loginWithEmailOtp(contact.trim().toLowerCase(), code.trim());
+        ? await apiClient.loginWithPhoneOtp(requestToken, codeDigits)
+        : await apiClient.loginWithEmailOtp(contact.trim().toLowerCase(), codeDigits);
       await finishSignIn(out.user);
     } catch (e: unknown) {
       showError(e);
@@ -227,11 +231,13 @@ export default function LoginScreen() {
               </View>
               </>
               ) : null}
+              {/* Sign-in boxes are not controlled: nothing is written back into them while typing (that made Android
+                  repeat the last letter of a fast-typed email). A new channel gets a new, empty box (key). */}
               {method === "code" ? (
                 <>
                   <Field
+                    key={codeOnWhatsapp ? "phone" : "email"}
                     label={codeOnWhatsapp ? t("auth.phone") : t("auth.email")}
-                    value={contact}
                     onChangeText={setContact}
                     autoCapitalize="none"
                     autoCorrect={false}
@@ -241,12 +247,11 @@ export default function LoginScreen() {
                   {codeSent ? (
                     <>
                       <Field
+                        key={codeRound}
                         label={t("auth.otp")}
-                        value={code}
-                        onChangeText={(v: string) => setCode(v.replace(/\D/g, ""))}
+                        onChangeText={setCode}
                         keyboardType="number-pad"
                         textContentType="oneTimeCode"
-                        maxLength={8}
                       />
                       <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
                         <Pressable hitSlop={8} onPress={() => setCodeSent(false)}>
@@ -284,7 +289,6 @@ export default function LoginScreen() {
               <View style={{ gap: 14, display: method === "password" ? "flex" : "none" }}>
               <Field
                 label={t("auth.emailOrPhone")}
-                value={identifier}
                 onChangeText={setIdentifier}
                 autoCapitalize="none"
                 autoCorrect={false}

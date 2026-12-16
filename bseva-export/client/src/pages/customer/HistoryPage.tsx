@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { apiBookings, rupees } from "@/lib/api";
-import { formatDisplayDate } from "@/lib/formatDate";
+import { formatDisplayDate, formatDisplayTime } from "@/lib/formatDate";
 import { Calendar, Clock, CreditCard, MapPin } from "lucide-react";
 import { toast } from "sonner";
 import { useI18n } from "@/i18n/I18nProvider";
@@ -19,6 +19,8 @@ function statusColor(status: string) {
     case "cancelled":
     case "refunded":
       return "bg-red-100 text-red-800";
+    case "date_passed":
+      return "bg-amber-100 text-amber-800";
     default:
       return "bg-gray-100 text-gray-800";
   }
@@ -60,37 +62,46 @@ export default function CustomerHistoryPage() {
           {!loading && history.length === 0 && (
             <p className="text-sm text-muted-foreground py-6 text-center">{t("web.booking.noHistory")}</p>
           )}
-          {history.map((booking) => (
-            <div key={booking.id} className="border rounded-lg p-4 space-y-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <h3>
-                  <PujaTitle name={booking.service_name} />
-                </h3>
-                <Badge className={statusColor(booking.status)}>
-                  {translatedTokenLabel(t(`status.${booking.status}`), `status.${booking.status}`, booking.status)}
-                </Badge>
+          {history.map((booking) => {
+            // What the customer is shown elsewhere too, e.g. "Date passed" for a past booking never started.
+            const shown = String(booking.customer_display_status || booking.status);
+            return (
+              <div key={booking.id} className="border rounded-lg p-4 space-y-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3>
+                    <PujaTitle name={booking.service_name} />
+                  </h3>
+                  <Badge className={statusColor(shown)}>
+                    {shown === "confirmed"
+                      ? t("web.booking.confirmed")
+                      : translatedTokenLabel(t(`status.${shown}`), `status.${shown}`, shown)}
+                  </Badge>
+                </div>
+                {shown === "date_passed" ? (
+                  <p className="text-xs text-muted-foreground">{t("booking.datePassedNote")}</p>
+                ) : null}
+                <p className="text-sm text-muted-foreground">#{booking.booking_number}</p>
+                <div className="flex flex-wrap gap-4 text-sm text-muted-foreground">
+                  <span className="flex items-center gap-1">
+                    <Calendar size="0.875rem" />
+                    {formatDisplayDate(booking.booking_date)}
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <Clock size="0.875rem" />
+                    {formatDisplayTime(booking.start_time)}
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <MapPin size="0.875rem" />
+                    {booking.location_label || displayTokenLabel(booking.mode)}
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <CreditCard size="0.875rem" />
+                    {rupees(booking.total_paise || 0)}
+                  </span>
+                </div>
               </div>
-              <p className="text-sm text-muted-foreground">#{booking.booking_number}</p>
-              <div className="flex flex-wrap gap-4 text-sm text-muted-foreground">
-                <span className="flex items-center gap-1">
-                  <Calendar size="0.875rem" />
-                  {formatDisplayDate(booking.booking_date)}
-                </span>
-                <span className="flex items-center gap-1">
-                  <Clock size="0.875rem" />
-                  {booking.start_time || "—"}
-                </span>
-                <span className="flex items-center gap-1">
-                  <MapPin size="0.875rem" />
-                  {booking.location_label || displayTokenLabel(booking.mode)}
-                </span>
-                <span className="flex items-center gap-1">
-                  <CreditCard size="0.875rem" />
-                  {rupees(booking.total_paise || 0)}
-                </span>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </CardContent>
       </Card>
     </CustomerPortal>

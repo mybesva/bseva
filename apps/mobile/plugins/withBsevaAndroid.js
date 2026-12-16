@@ -7,10 +7,12 @@
  *   -PbsevaApp=pujari -> com.bseva.pujari  name and icon from android-variants/pujari/res
  * Adding -PbsevaQa=true builds the QA copy of either app (com.bseva.app.qa / com.bseva.pujari.qa): own name, QA icon
  * and qa.b-seva.com app links from android-variants/<app>-qa/, same upload key as the live app.
+ * Each of the four apps also gets its own URL scheme (bseva, bsevapujari, bsevaqa, bsevapujariqa; see VARIANT_SCHEME).
  */
 const fs = require("fs");
 const path = require("path");
 const {
+  withAndroidManifest,
   withAppBuildGradle,
   withDangerousMod,
   withGradleProperties,
@@ -94,6 +96,20 @@ if (file('google-services.json').text.contains("\\"\${bsevaApplicationId}\\"")) 
     logger.warn("B-Seva: \${bsevaApplicationId} is not in google-services.json, building without Firebase (no push).")
 }`;
 
+// Each app registers its own URL scheme. When all four shared "bseva", a bseva:// link (the website's hand-back after
+// a payment) made Android ask which B-Seva app to open. The scheme intent filter that Expo adds from `scheme` gets the
+// placeholder below, filled per Gradle variant. Same names as APP_SCHEMES in app.config.ts (iOS).
+const APP_SCHEMES = ["bseva", "bsevapujari", "bsevaqa", "bsevapujariqa"];
+const SCHEME_PLACEHOLDER = "${bsevaScheme}";
+
+const VARIANT_SCHEME = `// Own URL scheme per app, used by AndroidManifest android:scheme="\${bsevaScheme}":
+// bseva (B-Seva), bsevapujari (B-Seva Pujari), bsevaqa (B-Seva QA), bsevapujariqa (B-Seva Pujari QA).
+def bsevaScheme = (bsevaApp == 'pujari' ? 'bsevapujari' : 'bseva') + (bsevaQa ? 'qa' : '')
+
+`;
+
+const SCHEME_APPLICATION_ID = "        applicationId bsevaApplicationId\n";
+
 const IME_IMPORTS = `import android.view.View
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -118,8 +134,36 @@ function editMainActivity(source) {
     .replace(onCreate, `$1${IME_PADDING}`);
 }
 
+function addVariantScheme(source) {
+  if (source.includes("bsevaScheme")) return source;
+  const out = replaceOrThrow(source, "android {\n", `${VARIANT_SCHEME}android {\n`);
+  return replaceOrThrow(
+    out,
+    SCHEME_APPLICATION_ID,
+    `${SCHEME_APPLICATION_ID}        manifestPlaceholders["bsevaScheme"] = bsevaScheme\n`,
+  );
+}
+
+/** The scheme intent filter (Expo adds it from `scheme`) uses the per-variant ${bsevaScheme} instead of "bseva". */
+function setVariantScheme(manifest, configScheme) {
+  const ours = new Set([...APP_SCHEMES, SCHEME_PLACEHOLDER, ...[].concat(configScheme || [])]);
+  const isOurs = (data) => ours.has(data?.$?.["android:scheme"]) && !data.$["android:host"];
+  let found = false;
+  for (const application of manifest.manifest.application || []) {
+    for (const activity of application.activity || []) {
+      for (const filter of activity["intent-filter"] || []) {
+        if (!(filter.data || []).some(isOurs)) continue;
+        filter.data = [...filter.data.filter((data) => !isOurs(data)), { $: { "android:scheme": SCHEME_PLACEHOLDER } }];
+        found = true;
+      }
+    }
+  }
+  if (!found) throw new Error("withBsevaAndroid: expected the app's URL scheme intent filter in AndroidManifest.xml");
+  return manifest;
+}
+
 function editBuildGradle(source, { keyName, variants }) {
-  if (source.includes("bsevaKeyProps")) return source;
+  if (source.includes("bsevaKeyProps")) return variants ? addVariantScheme(source) : source;
   let out = replaceOrThrow(source, SIGNING_DEBUG, SIGNING_DEBUG + SIGNING_RELEASE);
   out = replaceOrThrow(out, RELEASE_DEBUG_KEY, RELEASE_UPLOAD_KEY);
   if (!variants) {
@@ -132,7 +176,8 @@ function editBuildGradle(source, { keyName, variants }) {
   out = replaceOrThrow(out, "android {\n", `${VARIANT_SETUP}android {\n`);
   out = replaceOrThrow(out, "    defaultConfig {\n", VARIANT_SOURCES);
   out = replaceOrThrow(out, "applicationId 'com.bseva.app'", "applicationId bsevaApplicationId");
-  return replaceOrThrow(out, "apply plugin: 'com.google.gms.google-services'", FIREBASE_GUARD);
+  out = replaceOrThrow(out, "apply plugin: 'com.google.gms.google-services'", FIREBASE_GUARD);
+  return addVariantScheme(out);
 }
 
 module.exports = function withBsevaAndroid(config, { keyName, variants = false }) {
@@ -154,6 +199,11 @@ module.exports = function withBsevaAndroid(config, { keyName, variants = false }
   });
 
   if (variants) {
+    config = withAndroidManifest(config, (cfg) => {
+      cfg.modResults = setVariantScheme(cfg.modResults, cfg.scheme);
+      return cfg;
+    });
+
     config = withDangerousMod(config, [
       "android",
       (cfg) => {

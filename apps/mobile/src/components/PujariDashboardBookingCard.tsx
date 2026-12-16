@@ -1,4 +1,4 @@
-import { rupees } from "@bseva/config";
+import { isExpiredBooking, pujariBookingDisplayStatus, rupees } from "@bseva/config";
 import type { Booking } from "@bseva/types";
 import { formatTime } from "@bseva/locales";
 import { Ionicons } from "@expo/vector-icons";
@@ -7,9 +7,10 @@ import { useState } from "react";
 import { Pressable, View } from "react-native";
 import { PujaThumb } from "@/components/PujaImage";
 import { PujaTitle } from "@/components/PujaTitle";
-import { StartOtpSheet } from "@/components/StartOtpSheet";
+import { StartOpensNote, StartOtpSheet } from "@/components/StartOtpSheet";
 import { CompleteOtpInline } from "@/components/CompleteOtpPanel";
 import { AppText, Card, PrimaryButton, StatusBadge } from "@/components/ui";
+import { useStartCodeOpen } from "@/hooks/useStartCodeOpen";
 import { useI18n } from "@/providers/I18nProvider";
 import { useAppTheme } from "@/theme/ThemeContext";
 import { formatHumanDate } from "@/utils/formatDate";
@@ -17,7 +18,18 @@ import { bookingLocationLabel } from "@/utils/pujariBookings";
 
 type ActionKind = "accept_reject" | "start_otp" | "complete_otp" | "none";
 
+/** Same rule as the pujari website: an expired request or a puja whose day is over has no actions. */
+function isExpired(booking: Booking): boolean {
+  return isExpiredBooking(booking.status, booking.booking_date, booking.start_time);
+}
+
+/** "Expired" once the booking's time is over, as on the pujari website. */
+function shownStatus(booking: Booking): string {
+  return pujariBookingDisplayStatus(booking.status, booking.booking_date, booking.start_time);
+}
+
 function cardActionKind(booking: Booking): ActionKind {
+  if (isExpired(booking)) return "none";
   if (["pending", "pending_acceptance"].includes(String(booking.status || ""))) return "accept_reject";
   if (booking.status === "confirmed") return "start_otp";
   if (booking.status === "in_progress") return "complete_otp";
@@ -87,6 +99,8 @@ function FeaturedBookingCard({ booking }: { booking: Booking }) {
   const location = bookingLocationLabel(booking);
   const dakshina = rupees(Number(booking.pujari_payable_paise || booking.total_paise || 0));
   const actionKind = cardActionKind(booking);
+  // A confirmed puja can be started once the customer has the start code (the server refuses before then).
+  const startCode = useStartCodeOpen(booking);
   const openDetail = () => router.push(`/pujari/booking/${booking.id}`);
   const dateLabel = formatHumanDate(booking.booking_date);
   const timeLabel = formatTime(booking.start_time, lang);
@@ -102,7 +116,7 @@ function FeaturedBookingCard({ booking }: { booking: Booking }) {
           {/* Name gets the full width so long names wrap between words, not mid-word. */}
           <PujaTitle name={booking.service_name} variant="h3" style={{ fontWeight: "700" }} numberOfLines={2} />
           <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
-            <StatusBadge status={booking.status} />
+            <StatusBadge status={shownStatus(booking)} />
             {booking.samagri_requested ? <BookingMetaBadge label={t("pujari.dashboard.samagriSelected")} tone="accent" /> : null}
             {isVirtual ? <BookingMetaBadge label={t("mobile.virtual")} /> : null}
             {!isVirtual ? <BookingMetaBadge label={t("mobile.inPerson")} /> : null}
@@ -145,7 +159,10 @@ function FeaturedBookingCard({ booking }: { booking: Booking }) {
         </View>
       ) : null}
 
-      {actionKind === "start_otp" ? (
+      {actionKind === "start_otp" && !startCode.open ? (
+        <StartOpensNote opensAt={startCode.opensAt} minutes={startCode.minutes} />
+      ) : null}
+      {actionKind === "start_otp" && startCode.open ? (
         <>
           {/* Opens the start-code sheet here instead of the full booking page. */}
           <CompactAction title={t("mobile.startWithOtp")} onPress={() => setOtpOpen(true)} />
@@ -188,7 +205,7 @@ function RequestBookingCard({ booking }: { booking: Booking }) {
             {/* Name gets the full width so long names wrap between words, not mid-word. */}
             <PujaTitle name={booking.service_name} variant="h3" style={{ fontWeight: "700" }} numberOfLines={2} />
             <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 4 }}>
-              <StatusBadge status={booking.status} />
+              <StatusBadge status={shownStatus(booking)} />
               {booking.samagri_requested ? (
                 <BookingMetaBadge label={t("pujari.dashboard.samagriSelected")} tone="accent" />
               ) : null}
@@ -225,10 +242,12 @@ function RequestBookingCard({ booking }: { booking: Booking }) {
         </AppText>
       </View>
 
-      <View style={{ flexDirection: "row", gap: 8 }}>
-        <CompactAction title={t("priest.reject")} onPress={openDetail} variant="outline" />
-        <CompactAction title={t("mobile.acceptShort")} onPress={openDetail} />
-      </View>
+      {!isExpired(booking) ? (
+        <View style={{ flexDirection: "row", gap: 8 }}>
+          <CompactAction title={t("priest.reject")} onPress={openDetail} variant="outline" />
+          <CompactAction title={t("mobile.acceptShort")} onPress={openDetail} />
+        </View>
+      ) : null}
     </Card>
   );
 }
@@ -241,6 +260,8 @@ function CompactBookingCard({ booking }: { booking: Booking }) {
   const location = bookingLocationLabel(booking);
   const dakshina = rupees(Number(booking.pujari_payable_paise || booking.total_paise || 0));
   const actionKind = cardActionKind(booking);
+  // A confirmed puja can be started once the customer has the start code (the server refuses before then).
+  const startCode = useStartCodeOpen(booking);
   const openDetail = () => router.push(`/pujari/booking/${booking.id}`);
 
   return (
@@ -278,7 +299,7 @@ function CompactBookingCard({ booking }: { booking: Booking }) {
               {t("mobile.dakshinaLabel", { amount: dakshina })}
             </AppText>
           </View>
-          <StatusBadge status={booking.status} />
+          <StatusBadge status={shownStatus(booking)} />
         </View>
       </Pressable>
 
@@ -289,7 +310,10 @@ function CompactBookingCard({ booking }: { booking: Booking }) {
         </View>
       ) : null}
 
-      {actionKind === "start_otp" ? (
+      {actionKind === "start_otp" && !startCode.open ? (
+        <StartOpensNote opensAt={startCode.opensAt} minutes={startCode.minutes} />
+      ) : null}
+      {actionKind === "start_otp" && startCode.open ? (
         <>
           {/* Opens the start-code sheet here instead of the full booking page. */}
           <CompactAction title={t("mobile.startWithOtp")} onPress={() => setOtpOpen(true)} />

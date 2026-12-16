@@ -43,7 +43,7 @@ def _load_booking_row(db: Session, booking_id: str) -> dict[str, Any] | None:
     except Exception:
         row = None
     if row:
-        return dict(row)
+        return _with_booking_duration(dict(row))
     row = db.execute(
         text(
             """
@@ -59,7 +59,27 @@ def _load_booking_row(db: Session, booking_id: str) -> dict[str, Any] | None:
         ),
         {"num": booking_id},
     ).mappings().first()
-    return dict(row) if row else None
+    return _with_booking_duration(dict(row)) if row else None
+
+
+def _minutes_of_day(value: Any) -> int | None:
+    if value is None:
+        return None
+    if hasattr(value, "hour"):
+        return int(value.hour) * 60 + int(value.minute)
+    m = re.match(r"^\s*(\d{1,2}):(\d{2})", str(value))
+    return int(m.group(1)) * 60 + int(m.group(2)) if m else None
+
+
+def _with_booking_duration(row: dict[str, Any]) -> dict[str, Any]:
+    """The puja's length is the booking's own start→end (fixed when booked); the service's current setting may
+    have changed since, so it is only the fallback when the booking has no end time."""
+    start, end = _minutes_of_day(row.get("start_time")), _minutes_of_day(row.get("end_time"))
+    if start is not None and end is not None:
+        span = end - start if end > start else end + 24 * 60 - start
+        if 0 < span < 24 * 60:
+            row["duration_minutes"] = span
+    return row
 
 
 def _payment_summary_rows(booking: dict[str, Any]) -> list[tuple[str, str]]:

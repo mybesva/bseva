@@ -83,6 +83,9 @@ _REFUND_STATUS = {
     "ONHOLD": "processing",
     "CANCELLED": "failed",
     "REJECTED": "failed",
+    # Defensive: if Cashfree ever reports FAILED, the refund settles as failed instead of staying "processing"
+    # for good (other unknown values still mean processing).
+    "FAILED": "failed",
 }
 
 

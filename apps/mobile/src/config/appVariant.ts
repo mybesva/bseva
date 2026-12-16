@@ -27,6 +27,21 @@ export const APP_VARIANT: AppVariant = BUNDLE_VARIANTS[Application.applicationId
 export const IS_QA_APP = /\.qa$/.test(Application.applicationId ?? "");
 export const QA_ORIGIN = "https://qa.b-seva.com";
 
+/**
+ * URL scheme this app registers (each B-Seva app has its own, see app.config.ts and plugins/withBsevaAndroid.js).
+ * Read from the bundle id like APP_VARIANT: on Android one native build config serves every app, so the scheme in
+ * the bundled Expo config is not the one the app actually registers.
+ */
+const BUNDLE_SCHEMES: Record<string, string> = {
+  "com.bseva.app": "bseva",
+  "com.bseva.customer": "bseva",
+  "com.bseva.pujari": "bsevapujari",
+  "com.bseva.app.qa": "bsevaqa",
+  "com.bseva.pujari.qa": "bsevapujariqa",
+};
+
+export const APP_SCHEME: string = BUNDLE_SCHEMES[Application.applicationId ?? ""] ?? "bseva";
+
 export const isCustomerApp = APP_VARIANT === "customer";
 export const isPujariApp = APP_VARIANT === "pujari";
 export const isSingleRoleApp = APP_VARIANT !== "combined";

@@ -22,7 +22,7 @@ export function BookingInfoCard({ ticket }: { ticket: SupportTicketRow }) {
   const booking = (ticket.booking || {}) as Record<string, unknown>;
   if (!ticket.related_booking_id) return null;
 
-  const dateTime = `${String(booking.booking_date || ticket.booking_date || "—")} ${String(booking.start_time || ticket.start_time || "").trim()}`.trim();
+  const dateTime = `${String(booking.booking_date || ticket.booking_date || "—")} ${String(booking.start_time || ticket.start_time || "").trim().slice(0, 5)}`.trim();
 
   return (
     <Card style={{ gap: 8 }}>

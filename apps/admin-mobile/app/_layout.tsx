@@ -19,10 +19,12 @@ Notifications.setNotificationHandler({
 });
 
 function ThemedStack() {
-  const { theme, colors } = useAppTheme();
+  const { colors } = useAppTheme();
   return (
     <>
-      <StatusBar style={theme === "dark" ? "light" : "light"} />
+      {/* Light icons for the navy headers (both themes). Screens whose top is the page background
+          render <BackgroundStatusBar /> while focused. */}
+      <StatusBar style="light" />
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background } }} />
       <AppUpdatePrompt />
     </>

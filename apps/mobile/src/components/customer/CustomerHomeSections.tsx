@@ -1,5 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
-import { rupees } from "@bseva/config";
+import { formatDisplayAddress, rupees } from "@bseva/config";
+import { INTL_LOCALES, type Lang } from "@bseva/locales";
 import type { Booking } from "@bseva/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -7,8 +8,9 @@ import { useRouter } from "expo-router";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { LiveTrackCard } from "@/components/LiveTrackCard";
 import { OtpCodeBox } from "@/components/OtpCodeBox";
-import { clockLabel, completeCodeAt, startCodeAt } from "@/utils/otpTiming";
+import { clockLabel, completeCodeAt, customerStartCodeHint, startCodeAt } from "@/utils/otpTiming";
 import { showSuccessAlert } from "@/utils/actionFeedback";
+import { refreshBookingQueries } from "@/utils/bookingQueries";
 import { PujaTitle } from "@/components/PujaTitle";
 import { AppText, StatusBadge } from "@/components/ui";
 import { useI18n } from "@/providers/I18nProvider";
@@ -88,7 +90,7 @@ export function OngoingPujaCard({ booking }: { booking: Booking }) {
           </AppText>
           {b.location_label ? (
             <AppText variant="small" color={colors.mutedForeground} numberOfLines={1}>
-              {b.location_label}
+              {formatDisplayAddress(b.location_label)}
             </AppText>
           ) : null}
         </View>
@@ -103,7 +105,7 @@ export function OngoingPujaCard({ booking }: { booking: Booking }) {
               : (() => {
                   const at = startCodeAt(b, otp.data?.window_minutes);
                   return at
-                    ? t("otp.startAtCustomer", { time: clockLabel(at, lang), minutes: otp.data?.window_minutes ?? 15 })
+                    ? customerStartCodeHint(t, at, otp.data?.window_minutes ?? 15, lang)
                     : otp.data?.message || t("track.notAvailable");
                 })()
           }
@@ -128,20 +130,24 @@ function CompleteOtpBox({ bookingId }: { bookingId: string }) {
     queryFn: () => apiClient.getCompleteOtp(bookingId),
     refetchInterval: 60_000,
   });
+  // As typed: the box is not controlled (a filtered value sent back on every key lost digits when typing fast).
+  // The code is the digits in it, so a pasted "Code: 123456" works too.
   const [code, setCode] = useState("");
+  const [boxKey, setBoxKey] = useState(0);
+  const digits = code.replace(/\D/g, "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const timing = completeCodeAt(q.data?.expected_end_at, q.data?.window_minutes);
-  const ready = code.trim().length >= 4;
+  const ready = digits.length >= 4;
 
   async function submit() {
     setBusy(true);
     setError(null);
     try {
-      await apiClient.verifyCompleteOtp(bookingId, code.trim());
+      await apiClient.verifyCompleteOtp(bookingId, digits);
       setCode("");
-      void qc.invalidateQueries({ queryKey: ["bookings"] });
-      void qc.invalidateQueries({ queryKey: ["booking", bookingId] });
+      setBoxKey((k) => k + 1);
+      void refreshBookingQueries(qc, bookingId);
       showSuccessAlert(t("mobile.pujaCompletedSuccess"));
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : t("mobile.failed"));
@@ -158,12 +164,12 @@ function CompleteOtpBox({ bookingId }: { bookingId: string }) {
     >
       {error ? <Text style={{ color: "#FCA5A5", fontSize: 13 }}>{error}</Text> : null}
       <View style={{ flexDirection: "row", gap: 8 }}>
+        {/* No letterSpacing: iOS reuses native text boxes, and the spacing carried over to other inputs. */}
         <TextInput
-          value={code}
-          onChangeText={(v) => setCode(v.replace(/\D/g, "").slice(0, 8))}
+          key={boxKey}
+          onChangeText={setCode}
           keyboardType="number-pad"
           textContentType="oneTimeCode"
-          maxLength={8}
           placeholder="••••••"
           placeholderTextColor="rgba(255,255,255,0.45)"
           accessibilityLabel={t("mobile.otp")}
@@ -176,7 +182,6 @@ function CompleteOtpBox({ bookingId }: { bookingId: string }) {
             color: "#FFFFFF",
             fontSize: 20,
             fontWeight: "800",
-            letterSpacing: 6,
             textAlign: "center",
             paddingVertical: 10,
           }}
@@ -205,8 +210,17 @@ function CompleteOtpBox({ bookingId }: { bookingId: string }) {
   );
 }
 
+/** Short month name in the app language ("DEC", "డిసెం"), for the date tile. */
+function shortMonth(d: Date, lang: Lang): string {
+  try {
+    return new Intl.DateTimeFormat(INTL_LOCALES[lang], { month: "short" }).format(d).toUpperCase();
+  } catch {
+    return d.toLocaleString("en-US", { month: "short" }).toUpperCase();
+  }
+}
+
 export function UpcomingList({ bookings }: { bookings: Booking[] }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const { colors } = useAppTheme();
   const router = useRouter();
   const showPujariNote = bookings.some(
@@ -217,7 +231,7 @@ export function UpcomingList({ bookings }: { bookings: Booking[] }) {
       {bookings.map((b, i) => {
         const d = b.booking_date ? new Date(`${String(b.booking_date).slice(0, 10)}T00:00:00`) : null;
         const day = d && !Number.isNaN(d.getTime()) ? String(d.getDate()) : "—";
-        const mon = d && !Number.isNaN(d.getTime()) ? d.toLocaleString("en-US", { month: "short" }).toUpperCase() : "";
+        const mon = d && !Number.isNaN(d.getTime()) ? shortMonth(d, lang) : "";
         return (
           <Pressable
             key={b.id}

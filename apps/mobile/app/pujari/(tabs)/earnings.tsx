@@ -32,7 +32,7 @@ export default function PujariEarnings() {
       >
         {bookings.isLoading ? <LoadingBlock /> : null}
         <Card>
-          <AppText variant="small">This Month</AppText>
+          <AppText variant="small">{t("web.earnings.thisMonth")}</AppText>
           <AppText variant="h1" color={colors.primary}>
             {rupees(stats.thisMonth)}
           </AppText>
@@ -50,11 +50,11 @@ export default function PujariEarnings() {
           <AppText variant="h2">{rupees(Number(wallet.data?.wallet?.balance_paise || 0))}</AppText>
         </Card>
         <Card>
-          <AppText variant="small">Settled</AppText>
+          <AppText variant="small">{t("web.earnings.settled")}</AppText>
           <AppText variant="h2">{rupees(stats.settled)}</AppText>
         </Card>
         <Card>
-          <AppText variant="small">Settlement Pending</AppText>
+          <AppText variant="small">{t("web.earnings.settlementPending")}</AppText>
           <AppText variant="h2">{rupees(stats.settlementPending)}</AppText>
         </Card>
         <AppText variant="h3">{t("mobile.settlements")}</AppText>

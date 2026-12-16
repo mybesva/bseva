@@ -25,4 +25,37 @@ describe("pujariEarnings", () => {
     expect(stats.settled).toBe(300);
     expect(stats.settlementPending).toBe(150);
   });
+
+  it("leaves out confirmed pujas whose start passed without being started, keeps ones in progress", () => {
+    const now = new Date("2026-12-16T12:00:00");
+    const stats = pujariEarningsStats(
+      [
+        { status: "completed", booking_date: "2026-12-02", start_time: "09:00:00", pujari_payable_paise: 1000 },
+        // Date passed, never started: shown as expired, no Dakshina.
+        { status: "confirmed", booking_date: "2026-12-05", start_time: "10:00:00", pujari_payable_paise: 5000 },
+        // Started this morning, not finished yet.
+        { status: "in_progress", booking_date: "2026-12-16", start_time: "09:00:00", pujari_payable_paise: 700 },
+        // Later this month.
+        { status: "confirmed", booking_date: "2026-12-28", start_time: "07:00:00", pujari_payable_paise: 200 },
+        // Next month, and statuses that never earn.
+        { status: "confirmed", booking_date: "2027-01-03", start_time: "07:00:00", pujari_payable_paise: 400 },
+        { status: "cancelled", booking_date: "2026-12-20", start_time: "07:00:00", pujari_payable_paise: 900 },
+        { status: "pending_acceptance", booking_date: "2026-12-21", start_time: "07:00:00", pujari_payable_paise: 900 },
+      ],
+      [],
+      now
+    );
+    expect(stats.thisMonth).toBe(1000 + 700 + 200);
+    expect(stats.completed).toBe(1000);
+    expect(stats.pending).toBe(700 + 200 + 400);
+  });
+
+  it("counts a puja on the 1st in its own month", () => {
+    const stats = pujariEarningsStats(
+      [{ status: "completed", booking_date: "2026-12-01", pujari_payable_paise: 500 }],
+      [],
+      new Date("2026-12-10T12:00:00")
+    );
+    expect(stats.thisMonth).toBe(500);
+  });
 });

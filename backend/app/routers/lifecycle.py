@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app import rate_limit, sensitive_auth as sa
 from app.audit import write_audit
+from app.booking_attention import puja_day_over, start_has_passed
 from app.settlement_cycle import cycle_days, pujari_next_payday, run_due_settlements
 from app.booking_state import set_booking_status
 from app.booking_visibility import booking_for_role, public_pujari
@@ -34,6 +35,26 @@ router = APIRouter(tags=["lifecycle"])
 class AcceptIn(BaseModel):
     terms_accepted: bool = True
     terms_version: str = "2026-01"
+
+
+# Past bookings are followed up by the B-Seva team (admin "date passed" / "not completed" queues).
+REQUEST_EXPIRED = (
+    "This puja's start time has passed, so this request has expired and can no longer be accepted or rejected."
+)
+START_DATE_PASSED = (
+    "This puja's date has passed, so it can no longer be started. Please contact B-Seva support about this booking."
+)
+# Before the start window the customer has no start code yet (older app builds offered the start days ahead).
+START_TOO_EARLY = (
+    "It is too early to start this puja: the customer gets the start code {minutes} minutes before the puja starts."
+)
+
+
+def _before_start_window(b, minutes: int) -> bool:
+    """The puja starts more than `minutes` from now (with the start window's 30 s slack), so no start code is out."""
+    if b.get("booking_date") is None or b.get("start_time") is None:
+        return False
+    return hours_until(b["booking_date"], b["start_time"]) * 60 > minutes + 0.5
 
 
 class StartOtpVerifyIn(BaseModel):
@@ -274,6 +295,8 @@ def accept_booking(booking_id: str, body: AcceptIn, user=Depends(require_roles("
         raise HTTPException(409, denial)
     if b["status"] not in ("pending", "pending_acceptance", "confirmed"):
         raise HTTPException(400, "Booking cannot be accepted in current status")
+    if start_has_passed(b.get("booking_date"), b.get("start_time")):
+        raise HTTPException(400, REQUEST_EXPIRED)
     if not assigned:
         db.execute(
             text(
@@ -462,6 +485,8 @@ def reject_booking(
     b, booking_id = prepare_pujari_booking_action(db, booking_id, user)
     pid = str(user["id"])
     assigned = same_id(b.get("pujari_id"), pid)
+    if start_has_passed(b.get("booking_date"), b.get("start_time")):
+        raise HTTPException(400, REQUEST_EXPIRED)
     if not assigned:
         if b.get("pujari_id"):
             raise HTTPException(403, "Not allowed")
@@ -592,6 +617,8 @@ def request_start_otp(booking_id: str, user=Depends(require_roles("pujari", "adm
     if b["status"] != "confirmed":
         raise HTTPException(400, "Booking must be confirmed to start")
     _require_paid(b)
+    if puja_day_over(b["booking_date"]):
+        raise HTTPException(400, START_DATE_PASSED)
     mins = otp_window_minutes(db)
     if not within_start_window(db, b["booking_date"], b["start_time"]):
         raise HTTPException(400, f"OTP is available only from {mins} minutes before the scheduled start")
@@ -650,7 +677,7 @@ def get_start_otp(booking_id: str, user=Depends(current_user), db: Session = Dep
 
 @router.post("/bookings/{booking_id}/start-otp/verify")
 def verify_start_otp(booking_id: str, body: StartOtpVerifyIn, user=Depends(require_roles("pujari")), db: Session = Depends(get_db)):
-    from app.puja_otp import PURPOSE_START, PujaOtpError, verify_puja_otp
+    from app.puja_otp import PURPOSE_START, PujaOtpError, otp_window_minutes, verify_puja_otp
 
     b = db.execute(text("SELECT * FROM bookings WHERE id = CAST(:id AS uuid)"), {"id": booking_id}).mappings().first()
     if not b:
@@ -660,6 +687,12 @@ def verify_start_otp(booking_id: str, body: StartOtpVerifyIn, user=Depends(requi
     if b["status"] != "confirmed":
         raise HTTPException(400, "Booking must be confirmed")
     _require_paid(b)
+    if puja_day_over(b["booking_date"]):
+        raise HTTPException(400, START_DATE_PASSED)
+    mins = otp_window_minutes(db)
+    if _before_start_window(b, mins):
+        # Said plainly, and no wrong-code attempt is counted ("Invalid or expired OTP" was misleading).
+        raise HTTPException(400, START_TOO_EARLY.format(minutes=mins))
     try:
         verify_puja_otp(db, dict(b), PURPOSE_START, body.code, actor_id=str(user["id"]))
     except PujaOtpError as e:

@@ -23,6 +23,7 @@ import PreparationChecklist from "@/components/PreparationChecklist";
 import { usePublicConfig } from "@/hooks/usePublicConfig";
 import PujariLiveTrackCard from "@/components/PujariLiveTrackCard";
 import { formatDisplayDate } from "@/lib/formatDate";
+import { pujariStartOpensText } from "@/lib/startCode";
 import {
   downloadSamagriListForBooking,
   printSamagriListForBooking,
@@ -30,6 +31,7 @@ import {
   samagriExportLabels,
 } from "@/lib/downloadSamagriList";
 import { formatPujaDuration } from "@bseva/locales";
+import { hasBookingStarted, isExpiredBooking, isStartCodeOpen, pujariBookingDisplayStatus, startCodeOpensAt } from "@bseva/config";
 import { PujaTitle } from "@/components/PujaTitle";
 import ReportButton from "@/components/reports/ReportDialog";
 import { Download, Printer, Share2 } from "lucide-react";
@@ -111,7 +113,10 @@ function statusColor(status: string) {
       return "bg-gray-100 text-gray-800";
     case "cancelled":
     case "rejected":
+    case "expired":
       return "bg-red-100 text-red-800";
+    case "date_passed":
+      return "bg-amber-100 text-amber-800";
     default:
       return "bg-gray-100 text-gray-800";
   }
@@ -298,18 +303,33 @@ export default function BookingDetailPanel({ bookingId, seed, role, onUpdated, c
   const gst = Number(booking.gst_amount_paise || 0);
   const total = Number(booking.total_paise || 0);
   const status = booking.status;
+  // Past bookings take no live actions (the server refuses them too), the same rule as the pujari app: a request
+  // expires at its start time, an accepted booking once its day is over. Customers: "date_passed" from the server.
+  const expired = viewerRole === "pujari" && isExpiredBooking(status, booking.booking_date, booking.start_time);
+  const datePassed = viewerRole === "customer" && booking.customer_display_status === "date_passed";
   const displayStatus =
-    viewerRole === "customer" ? booking.customer_display_status || status : status;
+    viewerRole === "customer"
+      ? booking.customer_display_status || status
+      : viewerRole === "pujari"
+        ? pujariBookingDisplayStatus(status, booking.booking_date, booking.start_time)
+        : status;
   const displayStatusLabel =
     viewerRole === "customer" && displayStatus === "confirmed"
       ? t("web.booking.confirmed")
       : t(`status.${displayStatus}`);
   const canAccept =
-    viewerRole === "pujari" && ["pending", "pending_acceptance"].includes(status);
+    viewerRole === "pujari" && !expired && ["pending", "pending_acceptance"].includes(status);
   const canCancelBooking =
     ["pending", "pending_acceptance", "confirmed"].includes(status) &&
-    (viewerRole === "customer" || (viewerRole === "pujari" && status === "confirmed"));
-  const canStartOtp = viewerRole === "pujari" && status === "confirmed";
+    ((viewerRole === "customer" && !datePassed && !hasBookingStarted(booking.booking_date, booking.start_time)) ||
+      (viewerRole === "pujari" && !expired && status === "confirmed"));
+  // A confirmed puja can be started once the customer has the start code, the same rule as the pujari app (the
+  // server refuses earlier); until then the pujari sees when. The 30 s start-code refresh above re-checks it.
+  const startCodeMinutes = Number(customerOtp?.window_minutes) || publicConfig.puja_start_otp_before_minutes;
+  const startOpensAt = startCodeOpensAt(booking.booking_date, booking.start_time, startCodeMinutes);
+  const startCodeOut = isStartCodeOpen(booking.booking_date, booking.start_time, startCodeMinutes);
+  const canStartOtp = viewerRole === "pujari" && !expired && status === "confirmed" && startCodeOut;
+  const startOpensLater = viewerRole === "pujari" && !expired && status === "confirmed" && !startCodeOut;
   const samagriSelected =
     Boolean(booking.samagri_requested) || Number(booking.samagri_charge_paise || 0) > 0;
   const teamSize = Math.max(1, Number(booking.pujaris_required || 1));
@@ -420,6 +440,7 @@ export default function BookingDetailPanel({ bookingId, seed, role, onUpdated, c
       )}
 
       {viewerRole === "customer" &&
+        !datePassed &&
         booking.mode !== "virtual" &&
         Boolean(booking.pujari_id) &&
         ["confirmed", "in_progress"].includes(status) && (
@@ -429,6 +450,13 @@ export default function BookingDetailPanel({ bookingId, seed, role, onUpdated, c
             destinationLng={booking.longitude}
           />
         )}
+
+      {/* The puja's day is over without it being started: the B-Seva team follows it up. */}
+      {datePassed || (expired && status === "confirmed") ? (
+        <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+          {t("booking.datePassedNote")}
+        </div>
+      ) : null}
 
       {status === "rejected" && (
         <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900">
@@ -643,7 +671,7 @@ export default function BookingDetailPanel({ bookingId, seed, role, onUpdated, c
         )}
       </div>
 
-      {viewerRole === "customer" && status === "confirmed" && (
+      {viewerRole === "customer" && !datePassed && status === "confirmed" && (
         <div className="space-y-2 rounded-lg border border-blue-200 bg-blue-50/50 p-3">
           <p className="text-sm font-medium text-foreground">{t("otp.startTitle")}</p>
           {customerOtp?.available && customerOtp.code ? (
@@ -688,7 +716,7 @@ export default function BookingDetailPanel({ bookingId, seed, role, onUpdated, c
         </div>
       )}
 
-      {viewerRole === "customer" && status === "confirmed" && (
+      {viewerRole === "customer" && !datePassed && status === "confirmed" && (
         <p className="text-sm text-muted-foreground">
           When the pujari starts the puja, share the OTP shown above. Tracking of the pujari opens{" "}
           {customerOtp?.window_minutes ?? 15} minutes before start.
@@ -945,6 +973,14 @@ export default function BookingDetailPanel({ bookingId, seed, role, onUpdated, c
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {startOpensLater && startOpensAt && (
+        <div className="space-y-1 rounded-lg border border-blue-200 bg-blue-50/40 p-3">
+          <p className="text-sm font-medium text-foreground">{t("otp.startTitle")}</p>
+          <p className="text-sm text-foreground">{pujariStartOpensText(t, startOpensAt, lang)}</p>
+          <p className="text-xs text-muted-foreground">{t("otp.startOpensWhy", { minutes: startCodeMinutes })}</p>
+        </div>
+      )}
 
       {canStartOtp && (
         <div className="space-y-3 rounded-lg border border-blue-200 bg-blue-50/40 p-3">

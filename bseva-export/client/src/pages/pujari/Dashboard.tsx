@@ -43,7 +43,8 @@ import {
   Wallet,
   ChevronRight,
 } from "lucide-react";
-import { format, isSameDay, isSameMonth, startOfDay } from "date-fns";
+import { format, isSameDay, startOfDay } from "date-fns";
+import { pujariEarningsStats } from "@bseva/config";
 import { useEffect, useMemo, useState } from "react";
 import { useLocation } from "wouter";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -97,27 +98,13 @@ function PujariDashboardContent() {
         !isExpiredBooking(r, now)
     );
 
-    const earningStatuses = ["completed", "confirmed", "in_progress"];
-    const totalEarnings = rows
-      .filter((r) => earningStatuses.includes(r.booking.status) && !isExpiredBooking(r, now))
-      .reduce((sum, r) => sum + (r.booking.priestAmount || 0), 0);
-
-    const monthEarnings = rows
-      .filter(
-        (r) =>
-          earningStatuses.includes(r.booking.status) &&
-          !isExpiredBooking(r, now) &&
-          r.booking.bookingDate &&
-          isSameMonth(new Date(r.booking.bookingDate), now)
-      )
-      .reduce((sum, r) => sum + (r.booking.priestAmount || 0), 0);
-
-    const completedEarnings = completed.reduce((sum, r) => sum + (r.booking.priestAmount || 0), 0);
+    // Same Dakshina rule as the Earnings page (and the app), so "this month" and the totals match there.
+    const earnings = pujariEarningsStats(bookings || [], [], now);
 
     return {
-      totalEarnings,
-      monthEarnings,
-      completedEarnings,
+      totalEarnings: earnings.completed + earnings.pending,
+      monthEarnings: earnings.thisMonth,
+      completedEarnings: earnings.completed,
       upcomingCount: upcoming.length,
       completedCount: completed.length,
       pendingCount: pending.length,
@@ -127,7 +114,7 @@ function PujariDashboardContent() {
       scheduledCount: upcoming.filter((r) => !["pending", "pending_acceptance"].includes(r.booking.status)).length,
       totalBookings: rows.length,
     };
-  }, [rows]);
+  }, [rows, bookings]);
 
   const today = startOfDay(now);
   const bookingDates = useMemo(() => {
@@ -203,10 +190,11 @@ function PujariDashboardContent() {
   const ongoing = useMemo(() => {
     const nowMs = Date.now();
     // Same rule as the apps: in progress until completed, or confirmed from 24h before start until 2h after.
-    // (No "expired" cut-off at the start time: a pujari running late still needs it to enter the start code.)
+    // (No "expired" cut-off at the start time: a pujari running late still needs it to enter the start code.
+    // A confirmed booking expires only once its day is over, and then it can no longer be started.)
     return rows.filter((r) => {
       if (r.booking.status === "in_progress") return true;
-      if (r.booking.status !== "confirmed") return false;
+      if (r.booking.status !== "confirmed" || isExpiredBooking(r)) return false;
       const start = bookingStartAt(r);
       if (!start) return true;
       const ms = start.getTime() - nowMs;

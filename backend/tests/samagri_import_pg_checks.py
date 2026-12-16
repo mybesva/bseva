@@ -145,12 +145,39 @@ def check_bad_rows_are_rejected():
                  (f"Z {tag}", "1", "g", "BSEVA", False), (f"z {tag}", "2", "g", "BSEVA", False), ("", "1", "g", "BSEVA", False))
     url = f"/api/v1/admin/services/{sid}/samagri/import"
     prev = client.post(url, headers=h, json={"rows": rows, "dry_run": True}).json()
-    expect(prev["ok"] is False and len(prev["errors"]) == 4, prev["errors"])
-    expect(any("quantity is missing" in e for e in prev["errors"]) and any("Who Provides" in e for e in prev["errors"])
-           and any("already on row" in e for e in prev["errors"]) and any("item name is missing" in e for e in prev["errors"]), prev["errors"])
+    expect(prev["ok"] is False and len(prev["errors"]) == 2, prev["errors"])
+    expect(any("Who Provides" in e for e in prev["errors"]) and any("already on row" in e for e in prev["errors"]), prev["errors"])
+    # No quantity / no item name are warnings, not blockers.
+    expect(any("no quantity" in w for w in prev["warnings"]) and any("no item name" in w for w in prev["warnings"]), prev)
     r = client.post(url, headers=h, json={"rows": rows, "dry_run": False})
     expect(r.status_code == 400 and not _links(sid), r.text)
     expect(client.post(url, headers=h, json={"rows": [], "dry_run": True}).json()["ok"] is False, "empty file accepted")
+
+
+def check_no_quantity_and_nameless_rows_still_save():
+    """QA: clothes etc. need no quantity, and a stray row with no item name should not block the whole file."""
+    sid, h = _service(), _auth()
+    tag = uuid.uuid4().hex[:6]
+    rows = _rows((f"Cloth {tag}", "", None, "CUSTOMER", False), ("", "1", "g", "BSEVA", False),
+                 (f"Rice {tag}", "1", "kg", "BSEVA", False))
+    url = f"/api/v1/admin/services/{sid}/samagri/import"
+    prev = client.post(url, headers=h, json={"rows": rows, "dry_run": True}).json()
+    expect(prev["ok"] is True and not prev["errors"] and len(prev["warnings"]) == 2, prev)
+    expect(prev["summary"]["items"] == 2, prev["summary"])
+    expect(prev["skipped_rows"] == [6] and [q["row"] for q in prev["no_quantity"]] == [5], prev)
+    r = client.post(url, headers=h, json={"rows": rows, "dry_run": False})
+    expect(r.status_code == 200, r.text)
+    with engine.connect() as c:
+        got = c.execute(text(
+            """SELECT si.name, ss.qty_small, ss.quantity FROM service_samagri ss
+               JOIN samagri_items si ON si.id = ss.samagri_item_id WHERE ss.service_id = CAST(:s AS uuid)"""
+        ), {"s": sid}).mappings().all()
+    by = {g["name"]: g for g in got}
+    expect(len(by) == 2 and by[f"Cloth {tag}"]["qty_small"] is None and by[f"Cloth {tag}"]["quantity"] is None, got)
+    expect(by[f"Rice {tag}"]["qty_small"] == "1", got)
+    # The same file again is "no change", also for the item without a quantity.
+    again = client.post(url, headers=h, json={"rows": rows, "dry_run": True}).json()
+    expect(again["summary"]["unchanged"] == 2, again["summary"])
 
 
 def check_bulk_actions():

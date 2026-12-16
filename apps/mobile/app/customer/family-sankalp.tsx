@@ -6,7 +6,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { DatePickerField } from "@/components/DatePickerField";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { SelectField } from "@/components/SelectField";
-import { AppText, Card, ErrorBanner, Field, LoadingBlock, PrimaryButton, Screen } from "@/components/ui";
+import { AppText, Card, EmptyState, ErrorBanner, Field, LoadingBlock, PrimaryButton, Screen } from "@/components/ui";
 import { apiClient } from "@/services/api";
 import { useI18n } from "@/providers/I18nProvider";
 import { useAppTheme } from "@/theme/ThemeContext";
@@ -168,7 +168,7 @@ export default function CustomerFamilySankalp() {
               <>
                 <PrimaryButton title={t("seva.addMember")} onPress={startAdd} />
                 {members.length === 0 ? (
-                  <AppText color={colors.mutedForeground}>{t("seva.addMember")}</AppText>
+                  <EmptyState title={t("seva.noFamilyMembers")} subtitle={t("seva.noFamilyMembersHint")} />
                 ) : (
                   members.map((member) => (
                     <Card key={member.id || member.name} style={{ gap: 6 }}>

@@ -44,6 +44,7 @@ import {
   parsePageSize,
 } from "@/components/AdminPager";
 import { PersonCell } from "@/components/admin/PersonCell";
+import { BookingOverrideAction } from "@/components/admin/BookingOverrideAction";
 
 type AvailablePujari = {
   id: string;
@@ -426,10 +427,10 @@ export default function VirtualPuja() {
                   {(b.customer_country || "—") + " · " + (b.customer_timezone || "—")}
                 </TableCell>
                 <TableCell className="text-sm whitespace-nowrap">
-                  {b.schedule_display?.customer_local || `${formatDisplayDate(b.booking_date)} ${b.start_time}`}
+                  {b.schedule_display?.customer_local || `${formatDisplayDate(b.booking_date)} ${String(b.start_time || "").slice(0, 5)}`}
                 </TableCell>
                 <TableCell className="text-sm whitespace-nowrap">
-                  {b.schedule_display?.india_local || `${formatDisplayDate(b.booking_date)} ${b.start_time} IST`}
+                  {b.schedule_display?.india_local || `${formatDisplayDate(b.booking_date)} ${String(b.start_time || "").slice(0, 5)} IST`}
                 </TableCell>
                 <TableCell className="max-w-[10rem]">
                   <PersonCell name={b.pujari_name} publicId={b.pujari_public_id} />
@@ -453,7 +454,7 @@ export default function VirtualPuja() {
                   </div>
                 </TableCell>
                 <TableCell>
-                  <div className="flex gap-2 justify-end">
+                  <div className="flex flex-wrap gap-2 justify-end">
                     {canManage && canAssign && (
                     <Button
                       size="sm"
@@ -473,6 +474,7 @@ export default function VirtualPuja() {
                         {b.no_show_marked_at ? "No-show marked" : "No-show"}
                       </Button>
                     )}
+                    {canManage && <BookingOverrideAction booking={b} onDone={() => load()} />}
                   </div>
                 </TableCell>
               </TableRow>

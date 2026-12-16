@@ -60,12 +60,21 @@ import { policyBySlug, useLegalPolicies } from "@/hooks/useLegalPolicies";
 import { usePublicConfig } from "@/hooks/usePublicConfig";
 import { friendlyBookingError, isServiceAreaUnavailableError, COMING_SOON_TITLE, COMING_SOON_BODY } from "@/lib/serviceAvailabilityMessages";
 import { useServiceAvailability } from "@/lib/ServiceAvailabilityContext";
+import { addressPin, bookingAddressPins } from "@/lib/bookingAddress";
 import { isDeathRelatedService } from "@/lib/serviceCategories";
 import {
-  bookingLeadHintKey,
+  bookingLeadText,
   earliestBookingInstant,
   isCalendarDayDisabled,
 } from "@/lib/bookingLeadTime";
+import {
+  DRAFT_FROM_STEP,
+  bookableDraftDates,
+  draftStep,
+  offerableBookingDraft,
+  type BookingDraft,
+} from "@/lib/bookingDraft";
+import { CUSTOMER_ADDRESS_PATH } from "@/hooks/useStartBooking";
 import {
   pujarisForPackage,
   pujarisIncludedShort,
@@ -77,6 +86,7 @@ import {
   composePhysicalServiceAddress,
   savedAddressLines,
   customerBookablePackages,
+  defaultBookingSlot,
   normalizeCalendarPref,
   virtualPujaCity,
   virtualPujaLocationLabel,
@@ -132,6 +142,7 @@ type CalendarType = CalendarPref;
 
 type Step2FieldErrors = Partial<
   Record<
+    | "bookingTime"
     | "bookingDate"
     | "address"
     | "doorNumber"
@@ -155,6 +166,34 @@ function RequiredMark() {
 function fieldHasError(errors: Step2FieldErrors, key: keyof Step2FieldErrors) {
   return Boolean(errors[key]);
 }
+
+/** Step-2 fields top to bottom (each marked data-booking-field), so a failed "Next" scrolls to the first to fix. */
+const STEP2_FIELD_ORDER: (keyof Step2FieldErrors)[] = [
+  "bookingTime",
+  "bookingDate",
+  "customerCountry",
+  "customerTimezone",
+  "address",
+  "doorNumber",
+  "locationText",
+  "mapLocation",
+  "city",
+];
+
+function savedAddressText(addr: CustomerAddress): string {
+  return String(addr.location_label || addr.address || formatAddressLines(addr));
+}
+
+/** Older addresses were saved without a city: start from the district then (the City box stays editable). */
+function savedAddressCity(addr: CustomerAddress): string {
+  return String(addr.city || "").trim() || String(addr.district || "").trim();
+}
+
+/**
+ * The booking on screen when the wizard last unmounted, and the page it was on. Switching the language remounts the
+ * app on the same page: that booking carries on. Coming back to it after leaving the page offers it instead.
+ */
+let wizardLeftOn: { draftKey: string; path: string } | null = null;
 
 function addonListPaise(
   selected: boolean,
@@ -273,12 +312,10 @@ export default function BookingWizard({
   durationMinutes,
 }: BookingWizardProps) {
   const { t } = useI18n();
-  const leadText = (hours: number) => {
-    const spec = bookingLeadHintKey(hours);
-    return spec.days != null ? t(spec.key, { days: spec.days }) : t(spec.key);
-  };
+  // The exact notice period ("1 hour", "36 hours", "3 days"), as in the app.
+  const leadText = (hours: number) => bookingLeadText(hours, t);
   const [, setLocation] = useLocation();
-  const { refresh: refreshServiceAvailability } = useServiceAvailability();
+  const { refresh: refreshServiceAvailability, addressId: availabilityAddressId } = useServiceAvailability();
   const { isAuthenticated, loading: authLoading, user } = useAuth();
   const { policies: legalPolicies } = useLegalPolicies([
     "booking_terms",
@@ -344,10 +381,12 @@ export default function BookingWizard({
   const [vpnMessage, setVpnMessage] = useState("");
   const [idempotencyKey, setIdempotencyKey] = useState(newIdempotencyKey);
   const draftReady = useRef(false);
+  // An unfinished booking found on opening the page, waiting for the answer to "Continue your booking?".
+  const [draftOffer, setDraftOffer] = useState<BookingDraft | null>(null);
   const restoredAddress = useRef(false);
   const bookingCompleted = useRef(false);
   const lastSubmitSignature = useRef<string | null>(null);
-  const dateFieldRef = useRef<HTMLDivElement>(null);
+  const wizardRef = useRef<HTMLDivElement>(null);
   const { config: publicConfig } = usePublicConfig();
   const settings = {
     virtualPujaEnabled: publicConfig.virtual_puja_enabled ? "true" : "false",
@@ -356,49 +395,100 @@ export default function BookingWizard({
 
   const draftKey = user?.id ? `bseva:booking-draft:${user.id}:${serviceId}` : null;
 
-  useEffect(() => {
-    if (!draftKey || draftReady.current) return;
-    try {
-      const raw = sessionStorage.getItem(draftKey);
-      if (raw) {
-        const d = JSON.parse(raw);
-        if (d.currentStep >= 1 && d.currentStep <= 4) setCurrentStep(d.currentStep);
-        if (["basic", "standard", "premium"].includes(d.tier)) setTier(d.tier);
-        if (["physical", "virtual"].includes(d.serviceMode)) setServiceMode(d.serviceMode);
-        if (typeof d.selectedAddressId === "string") setSelectedAddressId(d.selectedAddressId);
-        else if (d.addressMode === "saved" && d.savedAddressId) setSelectedAddressId(String(d.savedAddressId));
-        else if (d.addressMode === "saved" && d.savedAddresses?.[0]?.id) setSelectedAddressId(String(d.savedAddresses[0].id));
-        else if (d.addressMode === "new") setSelectedAddressId("new");
-        if (typeof d.newAddressLabel === "string") setNewAddressLabel(d.newAddressLabel);
-        if (d.calendarType) setCalendarType(normalizeCalendarPref(d.calendarType));
-        if (d.bookingDate) setBookingDate(new Date(`${d.bookingDate}T12:00:00`));
-        if (d.bookingTime) setBookingTime(d.bookingTime);
-        setLocationText(d.locationText || "");
-        setDoorNumber(d.doorNumber || "");
-        setLandmark(d.landmark || "");
-        setCity(d.city || "");
-        setLat(Number.isFinite(d.lat) ? d.lat : null);
-        setLng(Number.isFinite(d.lng) ? d.lng : null);
-        restoredAddress.current = Boolean(d.locationText || d.city || Number.isFinite(d.lat));
-        setSpecialInstructions(d.specialInstructions || "");
-        setIncludeSamagri(Boolean(d.includeSamagri));
-        setIncludeAlankaram(Boolean(d.includeAlankaram));
-        setIncludeFood(Boolean(d.includeFood));
-        setRecurring(d.recurring || "none");
-        setRecurringCount(Number(d.recurringCount || 4));
-        setSelectedDates(Array.isArray(d.selectedDates) ? d.selectedDates.map((x: string) => new Date(`${x}T12:00:00`)) : []);
-        setCustomerTimezone(d.customerTimezone || browserTimezone());
-        setCustomerCountry(d.customerCountry || "IN");
-        if (d.idempotencyKey) setIdempotencyKey(d.idempotencyKey);
-      }
-    } catch {
-      sessionStorage.removeItem(draftKey);
+  function restoreDraft(draft: BookingDraft, maxStep: 3 | 4) {
+    const d = draft as Record<string, any>;
+    setCurrentStep(draftStep(d.currentStep, maxStep));
+    if (["basic", "standard", "premium"].includes(d.tier)) setTier(d.tier);
+    if (["physical", "virtual"].includes(d.serviceMode)) {
+      // In-person booking may have closed for the customer's addresses since then (forceVirtualOnly).
+      setServiceMode(forceVirtualOnly && virtualEnabled ? "virtual" : d.serviceMode);
     }
+    if (typeof d.selectedAddressId === "string") setSelectedAddressId(d.selectedAddressId);
+    else if (d.addressMode === "saved" && d.savedAddressId) setSelectedAddressId(String(d.savedAddressId));
+    else if (d.addressMode === "saved" && d.savedAddresses?.[0]?.id) setSelectedAddressId(String(d.savedAddresses[0].id));
+    else if (d.addressMode === "new") setSelectedAddressId("new");
+    if (typeof d.newAddressLabel === "string") setNewAddressLabel(d.newAddressLabel);
+    if (d.calendarType) setCalendarType(normalizeCalendarPref(d.calendarType));
+    if (d.bookingDate) setBookingDate(new Date(`${d.bookingDate}T12:00:00`));
+    if (d.bookingTime) setBookingTime(d.bookingTime);
+    setLocationText(d.locationText || "");
+    setDoorNumber(d.doorNumber || "");
+    setLandmark(d.landmark || "");
+    setCity(d.city || "");
+    setLat(Number.isFinite(d.lat) ? d.lat : null);
+    setLng(Number.isFinite(d.lng) ? d.lng : null);
+    restoredAddress.current = Boolean(d.locationText || d.city || Number.isFinite(d.lat));
+    setSpecialInstructions(d.specialInstructions || "");
+    setIncludeSamagri(Boolean(d.includeSamagri));
+    setIncludeAlankaram(Boolean(d.includeAlankaram));
+    setIncludeFood(Boolean(d.includeFood));
+    setRecurring(d.recurring || "none");
+    setRecurringCount(Number(d.recurringCount || 4));
+    setSelectedDates(bookableDraftDates(d.selectedDates, bookingLeadHours).map((x) => new Date(`${x}T12:00:00`)));
+    setCustomerTimezone(d.customerTimezone || browserTimezone());
+    setCustomerCountry(d.customerCountry || "IN");
+    if (d.idempotencyKey) setIdempotencyKey(d.idempotencyKey);
+  }
+
+  // A new booking starts on the first date and time the notice period allows (as in the app): the preset 10:00
+  // was already too soon on the first day the calendar offers.
+  function startNewBooking() {
+    const slot = defaultBookingSlot(bookingLeadHours);
+    setBookingDate(new Date(`${slot.date}T12:00:00`));
+    setBookingTime(slot.time);
+  }
+
+  // An unfinished booking is offered back ("Continue your booking?") instead of reopening silently where it was
+  // left (it used to reopen on Payment with an old date); one whose date and time can no longer be booked is
+  // dropped. A remount on the same page (switching the language) carries on where it was.
+  useEffect(() => {
+    if (draftReady.current) return;
+    let draft: BookingDraft | null = null;
+    if (draftKey) {
+      try {
+        draft = offerableBookingDraft(sessionStorage.getItem(draftKey), bookingLeadHours);
+        if (!draft) sessionStorage.removeItem(draftKey);
+      } catch {
+        draft = null;
+      }
+    }
+    const remount =
+      draftKey != null && wizardLeftOn?.draftKey === draftKey && wizardLeftOn.path === window.location.pathname;
+    wizardLeftOn = null;
+    if (draft && !remount) {
+      setDraftOffer(draft);
+      return;
+    }
+    if (draft) restoreDraft(draft, 4);
+    else startNewBooking();
     draftReady.current = true;
   }, [draftKey]);
 
+  useEffect(
+    () => () => {
+      // Only a booking that was on screen carries on: an unanswered "Continue your booking?" is asked again.
+      if (draftKey && draftReady.current) wizardLeftOn = { draftKey, path: window.location.pathname };
+    },
+    [draftKey],
+  );
+
+  function continueDraft() {
+    if (draftOffer) restoreDraft(draftOffer, 3);
+    setDraftOffer(null);
+    draftReady.current = true;
+  }
+
+  function startOverDraft() {
+    if (draftKey) sessionStorage.removeItem(draftKey);
+    setDraftOffer(null);
+    draftReady.current = true;
+    startNewBooking();
+  }
+
   useEffect(() => {
+    // Kept from the Details step on, so opening the package step and leaving leaves nothing to offer next time.
     if (!draftKey || !draftReady.current || submitting || bookingCompleted.current) return;
+    if (currentStep < DRAFT_FROM_STEP) return;
     sessionStorage.setItem(
       draftKey,
       JSON.stringify({
@@ -455,6 +545,9 @@ export default function BookingWizard({
     [savedAddresses, selectedAddressId],
   );
   const isNewAddress = selectedAddressId === "new";
+  // The City box is only needed when the address does not give one (a saved address with a city shows it on its card).
+  const showCityField =
+    isNewAddress || Boolean(selectedSavedAddress && !String(selectedSavedAddress.city || "").trim());
 
   useEffect(() => {
     if (!isAuthenticated || user?.role !== "customer") {
@@ -468,12 +561,12 @@ export default function BookingWizard({
         const list = Array.isArray(rows) ? rows : [];
         setSavedAddresses(list);
         if (!restoredAddress.current && list.length > 0) {
-          const first = list[0];
-          setSelectedAddressId(first.id);
-          setLocationText(String(first.location_label || first.address || formatAddressLines(first)));
-          setCity(String(first.city || ""));
-          setLat(first.latitude != null ? Number(first.latitude) : null);
-          setLng(first.longitude != null ? Number(first.longitude) : null);
+          // Start with the address the service-area check passed for, else the first one with a map pin: an
+          // older address saved without a pin cannot be booked, so it must not be the default.
+          const pinnedId = bookingAddressPins(list)[0]?.addressId;
+          const first =
+            list.find((a) => a.id === availabilityAddressId) || list.find((a) => a.id === pinnedId) || list[0];
+          applySavedAddress(first);
         } else if (list.length === 0) {
           setSelectedAddressId("new");
         }
@@ -485,18 +578,49 @@ export default function BookingWizard({
       .finally(() => setSavedAddressLoading(false));
   }, [isAuthenticated, user?.role]);
 
-  function applySavedAddress(id: string) {
-    const saved = savedAddresses.find((a) => a.id === id);
-    if (!saved) return;
-    setSelectedAddressId(id);
-    setLocationText(String(saved.location_label || saved.address || formatAddressLines(saved)));
+  function applySavedAddress(saved: CustomerAddress) {
+    const pin = addressPin(saved);
+    setSelectedAddressId(saved.id);
+    setLocationText(savedAddressText(saved));
     setDoorNumber("");
     setLandmark("");
-    setCity(String(saved.city || ""));
-    setLat(saved.latitude != null ? Number(saved.latitude) : null);
-    setLng(saved.longitude != null ? Number(saved.longitude) : null);
+    setCity(savedAddressCity(saved));
+    setLat(pin ? pin.lat : null);
+    setLng(pin ? pin.lng : null);
     setGeoError(null);
   }
+
+  function selectAddress(id: string) {
+    // A message about the previous address (e.g. "Address must include map location") must not stay on the next one.
+    setStep2Errors((e) => ({
+      ...e,
+      address: undefined,
+      mapLocation: undefined,
+      doorNumber: undefined,
+      locationText: undefined,
+      city: undefined,
+    }));
+    if (id === "new") {
+      startNewAddress();
+      return;
+    }
+    const saved = savedAddresses.find((a) => a.id === id);
+    if (saved) applySavedAddress(saved);
+  }
+
+  // The chosen saved address is the source of truth for the booking's address, map pin and (when it has one) city.
+  // A resumed booking reads it again, e.g. after the missing pin was added under Profile → Address.
+  useEffect(() => {
+    if (!selectedSavedAddress) return;
+    const pin = addressPin(selectedSavedAddress);
+    const text = savedAddressText(selectedSavedAddress);
+    if (locationText !== text) setLocationText(text);
+    if ((pin?.lat ?? null) !== lat) setLat(pin?.lat ?? null);
+    if ((pin?.lng ?? null) !== lng) setLng(pin?.lng ?? null);
+    const savedCity = String(selectedSavedAddress.city || "").trim();
+    if (savedCity && savedCity !== city) setCity(savedCity);
+    if (pin) setStep2Errors((e) => (e.mapLocation ? { ...e, mapLocation: undefined } : e));
+  }, [selectedSavedAddress, locationText, lat, lng, city]);
 
   function startNewAddress() {
     setSelectedAddressId("new");
@@ -669,6 +793,16 @@ export default function BookingWizard({
     setAddonConfirm(null);
   }
 
+  // Each add-on asks with its own title, price and description (Alankaram used to show Samagri's).
+  const addonCopy =
+    addonConfirm === "food"
+      ? { title: t("booking.addFoodQ"), amount: foodPrice, detail: t("booking.foodArranged") }
+      : addonConfirm === "alankaram"
+        ? { title: t("booking.addAlankaramQ"), amount: alankaramPrice, detail: t("web.booking.alankaramDescription") }
+        : addonConfirm === "samagri"
+          ? { title: t("booking.addSamagriQ"), amount: samagriListPaise, detail: t("booking.samagriArranged") }
+          : null;
+
   function AddonOptionsCard() {
     return (
       <>
@@ -815,20 +949,15 @@ export default function BookingWizard({
         <AlertDialog open={!!addonConfirm} onOpenChange={(o) => !o && setAddonConfirm(null)}>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>
-                {addonConfirm === "food" ? t("booking.addFoodQ") : t("booking.addSamagriQ")}
-              </AlertDialogTitle>
+              <AlertDialogTitle>{addonCopy?.title}</AlertDialogTitle>
               <AlertDialogDescription className="space-y-2 text-left">
+                {/* A paid add-on is added to the total ("Included · + ₹1,000" read as both free and extra). */}
                 <span className="block">
-                  {(addonConfirm === "food" ? foodPrice : samagriListPaise) > 0
-                    ? t("web.booking.addonIncluded", { amount: formatPlusPrice(addonConfirm === "food" ? foodPrice : samagriListPaise) })
+                  {addonCopy && addonCopy.amount > 0
+                    ? t("booking.addonAddsToTotal", { amount: formatInr(addonCopy.amount) })
                     : t("booking.includedInTotal")}
                 </span>
-                <span className="block text-muted-foreground">
-                  {addonConfirm === "food"
-                    ? t("booking.foodArranged")
-                    : t("booking.samagriArranged")}
-                </span>
+                <span className="block text-muted-foreground">{addonCopy?.detail}</span>
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
@@ -960,6 +1089,8 @@ export default function BookingWizard({
 
   function validateStep2(): boolean {
     const err: Step2FieldErrors = {};
+    // An emptied time box would otherwise pass here and only fail at Pay (the server needs a start time).
+    if (!/^\d{1,2}:\d{2}/.test((bookingTime || "").trim())) err.bookingTime = t("web.muhurta.needTime");
     if (!bookingDate) err.bookingDate = t("booking.needDate");
     else if (isCalendarDayDisabled(bookingDate, bookingLeadHours)) {
       err.bookingDate = leadText(bookingLeadHours);
@@ -973,28 +1104,30 @@ export default function BookingWizard({
       if (!customerTimezone.trim()) err.customerTimezone = t("booking.needTimezone");
       if (!customerCountry.trim()) err.customerCountry = t("booking.needCountry");
     } else {
-      if (!city.trim()) err.city = t("booking.needCity");
       if (!isNewAddress) {
         const addr = composedServiceAddress();
         if (!selectedSavedAddress || !addr.trim()) err.address = t("booking.needAddress");
-        if (lat == null || lng == null) err.mapLocation = t("booking.needMap");
+        // An older saved address without a map pin: its card says how to add one.
+        else if (lat == null || lng == null) err.mapLocation = t("booking.needMap");
       } else {
         if (!doorNumber.trim()) err.doorNumber = t("booking.needDoor");
         if (!locationText.trim()) err.locationText = t("booking.needStreet");
         if (lat == null || lng == null) err.mapLocation = t("booking.needPin");
       }
+      // Asked only where the City box is shown: a saved address with a city gives it.
+      if (showCityField && !city.trim()) err.city = t("booking.needCity");
     }
     setStep2Errors(err);
-    if (err.bookingDate) {
-      requestAnimationFrame(() => {
-        dateFieldRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
-      });
-    }
-    if (Object.keys(err).length > 0) {
-      toast.error(t("booking.completeFields"));
-      return false;
-    }
-    return true;
+    // Each message sits under its field: bring the first one into view (the Next button is far below them).
+    const first = STEP2_FIELD_ORDER.find((key) => err[key]);
+    if (!first) return true;
+    requestAnimationFrame(() => {
+      wizardRef.current
+        ?.querySelector(`[data-booking-field="${first}"]`)
+        ?.scrollIntoView({ behavior: "smooth", block: "center" });
+    });
+    toast.error(t("booking.completeFields"));
+    return false;
   }
 
   function handleNextStep() {
@@ -1012,6 +1145,19 @@ export default function BookingWizard({
     setStep2Errors({});
     setCurrentStep((s) => (s + 1) as BookingStep);
   }
+
+  // Each step opens at its top: the page kept the previous step's scroll position, so "Next" at the bottom of the
+  // long Details step opened Review half-way down. Nothing moves when the top of the steps is already in view.
+  const shownStep = useRef(currentStep);
+  useEffect(() => {
+    if (shownStep.current === currentStep) return;
+    shownStep.current = currentStep;
+    const el = wizardRef.current;
+    if (!el) return;
+    const headerRoom = parseFloat(getComputedStyle(el).scrollMarginTop) || 0; // the sticky header's height
+    const top = el.getBoundingClientRect().top;
+    if (top < headerRoom || top > window.innerHeight) el.scrollIntoView({ block: "start" });
+  }, [currentStep]);
 
   const inputErrorClass = "border-destructive ring-1 ring-destructive/30 focus-visible:ring-destructive";
 
@@ -1072,7 +1218,8 @@ export default function BookingWizard({
             longitude: lng,
           }),
         });
-        await refreshServiceAvailability({ lat: Number(lat), lng: Number(lng) });
+        // Silent: a "checking" state here would swap this wizard out on the Book page while paying.
+        await refreshServiceAvailability({ lat: Number(lat), lng: Number(lng), silent: true });
       }
 
       if (!isVirtual) {
@@ -1210,7 +1357,7 @@ export default function BookingWizard({
   };
 
   return (
-    <div className="space-y-6 max-w-4xl mx-auto px-4">
+    <div ref={wizardRef} className="space-y-6 max-w-4xl mx-auto px-4 scroll-mt-24">
       <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
         {steps.map((step, index) => (
           <div key={step.number} className="flex items-center">
@@ -1321,12 +1468,22 @@ export default function BookingWizard({
         <div className="space-y-6">
           <h3 className="text-xl font-semibold text-foreground">{t("booking.details")}</h3>
 
-          <div className="space-y-2 max-w-xs">
+          <div className="space-y-2 max-w-xs" data-booking-field="bookingTime">
             <Label>{t("booking.preferredTime")}</Label>
-            <Input type="time" value={bookingTime} onChange={(e) => setBookingTime(e.target.value)} />
+            <Input
+              type="time"
+              value={bookingTime}
+              aria-invalid={Boolean(step2Errors.bookingTime)}
+              onChange={(e) => {
+                setBookingTime(e.target.value);
+                // With a date picked, its message is about the notice period, which the time can fix.
+                setStep2Errors((er) => ({ ...er, bookingTime: undefined, ...(bookingDate ? { bookingDate: undefined } : {}) }));
+              }}
+            />
+            {step2Errors.bookingTime && <p className="text-xs text-destructive">{step2Errors.bookingTime}</p>}
           </div>
 
-          <div className="space-y-2" ref={dateFieldRef}>
+          <div className="space-y-2" data-booking-field="bookingDate">
             <Label>
               {t("booking.selectDate")}
               <RequiredMark />
@@ -1361,9 +1518,12 @@ export default function BookingWizard({
                 />
               </PopoverContent>
             </Popover>
-            <p className="text-xs text-muted-foreground">{leadText(bookingLeadHours)}</p>
             {step2Errors.bookingDate && (
               <p className="text-xs text-destructive">{step2Errors.bookingDate}</p>
+            )}
+            {/* A broken notice rule is shown once, as the error (the same sentence used to appear again as the hint). */}
+            {step2Errors.bookingDate !== leadText(bookingLeadHours) && (
+              <p className="text-xs text-muted-foreground">{leadText(bookingLeadHours)}</p>
             )}
             {panchang && (
               <Card className="border-orange-200 bg-primary/5">
@@ -1391,7 +1551,7 @@ export default function BookingWizard({
 
           {serviceMode === "virtual" && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="space-y-2">
+              <div className="space-y-2" data-booking-field="customerCountry">
                 <Label>
                   {t("booking.yourCountry")}
                   <RequiredMark />
@@ -1418,7 +1578,7 @@ export default function BookingWizard({
                   <p className="text-xs text-destructive">{step2Errors.customerCountry}</p>
                 )}
               </div>
-              <div className="space-y-2">
+              <div className="space-y-2" data-booking-field="customerTimezone">
                 <Label>
                   {t("booking.yourTimezone")}
                   <RequiredMark />
@@ -1468,15 +1628,9 @@ export default function BookingWizard({
             {savedAddressLoading ? (
               <p className="text-sm text-muted-foreground">{t("booking.loadingSavedAddress")}</p>
             ) : (
-              <Select
-                value={isNewAddress ? "new" : selectedAddressId}
-                onValueChange={(v) => {
-                  if (v === "new") startNewAddress();
-                  else applySavedAddress(v);
-                  setStep2Errors((e) => ({ ...e, address: undefined, mapLocation: undefined }));
-                }}
-              >
+              <Select value={isNewAddress ? "new" : selectedAddressId} onValueChange={selectAddress}>
                 <SelectTrigger
+                  data-booking-field="address"
                   className={cn(fieldHasError(step2Errors, "address") && inputErrorClass)}
                 >
                   <SelectValue placeholder={t("booking.selectAddress")} />
@@ -1499,6 +1653,7 @@ export default function BookingWizard({
 
             {!isNewAddress && selectedSavedAddress ? (
               <div
+                data-booking-field="mapLocation"
                 className={cn(
                   "rounded-md border border-border bg-muted/20 p-3 text-sm space-y-1",
                   fieldHasError(step2Errors, "mapLocation") && "border-destructive ring-1 ring-destructive/30",
@@ -1513,12 +1668,30 @@ export default function BookingWizard({
                 {selectedSavedAddress.city ? (
                   <p className="text-muted-foreground">{t("web.booking.cityValue", { city: selectedSavedAddress.city })}</p>
                 ) : null}
-                <p className="text-xs text-muted-foreground flex items-center gap-1">
-                  <MapPin size="0.75rem" /> {t("web.booking.assignedPujariLocation")}
-                  {lat != null && lng != null ? ` · GPS ${lat.toFixed(4)}, ${lng.toFixed(4)}` : ""}
-                </p>
+                {/* An older saved address without a map pin: say why it cannot be used, not only outline it. */}
+                {step2Errors.mapLocation && <p className="text-xs text-destructive">{step2Errors.mapLocation}</p>}
+                {lat != null && lng != null ? (
+                  <p className="text-xs text-muted-foreground flex items-center gap-1">
+                    <MapPin size="0.75rem" /> {t("web.booking.assignedPujariLocation")}
+                    {` · GPS ${lat.toFixed(4)}, ${lng.toFixed(4)}`}
+                  </p>
+                ) : (
+                  // …and how to fix it from here: add the pin under Profile → Address (this booking is offered back on
+                  // return, and the address is read again), or book at a new address instead.
+                  <div className="space-y-2 pt-1">
+                    <p className="text-xs text-foreground">{t("booking.savedAddressNoPin")}</p>
+                    <div className="flex flex-wrap gap-2">
+                      <Button type="button" size="sm" variant="outline" onClick={() => setLocation(CUSTOMER_ADDRESS_PATH)}>
+                        <MapPin className="w-4 h-4 mr-1" /> {t("address.editAddress")}
+                      </Button>
+                      <Button type="button" size="sm" variant="ghost" onClick={() => selectAddress("new")}>
+                        {t("booking.addNewAddress")}
+                      </Button>
+                    </div>
+                  </div>
+                )}
               </div>
-            ) : (
+            ) : isNewAddress ? (
               <div className="space-y-3">
                 <p className="text-sm text-muted-foreground">{t("web.booking.newAddress")}</p>
                 <div className="space-y-2">
@@ -1530,7 +1703,7 @@ export default function BookingWizard({
                     placeholder={t("address.labelPlaceholder")}
                   />
                 </div>
-                <div className="space-y-2">
+                <div className="space-y-2" data-booking-field="doorNumber">
                   <Label htmlFor="booking-door">
                     {t("booking.doorNumber")}
                     <RequiredMark />
@@ -1550,7 +1723,7 @@ export default function BookingWizard({
                     <p className="text-xs text-destructive">{step2Errors.doorNumber}</p>
                   )}
                 </div>
-                <div className="space-y-2">
+                <div className="space-y-2" data-booking-field="locationText">
                   <Label htmlFor="booking-street">
                     {t("booking.streetPh")}
                     <RequiredMark />
@@ -1581,6 +1754,7 @@ export default function BookingWizard({
                   />
                 </div>
                 <div
+                  data-booking-field="mapLocation"
                   className={cn(
                     fieldHasError(step2Errors, "mapLocation") &&
                       "rounded-lg ring-1 ring-destructive/40 p-0.5",
@@ -1604,19 +1778,26 @@ export default function BookingWizard({
                   onChange={(v) => {
                     setLat(v.latitude);
                     setLng(v.longitude);
-                    if (v.address_line1?.trim()) setDoorNumber(v.address_line1.trim());
+                    const door = v.address_line1?.trim() || "";
+                    if (door) setDoorNumber(door);
                     const street =
                       (v.address_line2 || "").trim() ||
                       (v.location_label || "").trim();
                     if (street) setLocationText(street);
-                    if (v.city?.trim()) setCity(v.city.trim());
+                    const pickedCity = v.city?.trim() || "";
+                    if (pickedCity) setCity(pickedCity);
                     if (v.district?.trim()) setBookingDistrict(v.district.trim());
                     if (v.state?.trim()) setBookingState(v.state.trim());
                     if (v.pincode?.trim()) setBookingPincode(v.pincode.trim());
                     setGeoError(null);
-                    if (v.latitude != null && v.longitude != null) {
-                      setStep2Errors((er) => ({ ...er, mapLocation: undefined }));
-                    }
+                    // Fields the map filled in are no longer missing.
+                    setStep2Errors((er) => ({
+                      ...er,
+                      mapLocation: v.latitude != null && v.longitude != null ? undefined : er.mapLocation,
+                      doorNumber: door ? undefined : er.doorNumber,
+                      locationText: street ? undefined : er.locationText,
+                      city: pickedCity ? undefined : er.city,
+                    }));
                   }}
                 />
                 </div>
@@ -1629,25 +1810,29 @@ export default function BookingWizard({
                 </p>
                 {geoError && <p className="text-xs text-destructive">{geoError}</p>}
               </div>
-            )}
+            ) : null}
 
-            <div className="space-y-2">
-              <Label>
-                {t("address.city")}
-                <RequiredMark />
-              </Label>
-              <Input
-                value={city}
-                onChange={(e) => {
-                  setCity(e.target.value);
-                  if (e.target.value.trim()) setStep2Errors((er) => ({ ...er, city: undefined }));
-                }}
-                placeholder={t("address.city")}
-                aria-invalid={fieldHasError(step2Errors, "city")}
-                className={cn(fieldHasError(step2Errors, "city") && inputErrorClass)}
-              />
-              {step2Errors.city && <p className="text-xs text-destructive">{step2Errors.city}</p>}
-            </div>
+            {/* Hidden for a saved address that has a city (its card shows it); prefilled from the district otherwise. */}
+            {showCityField && (
+              <div className="space-y-2" data-booking-field="city">
+                <Label htmlFor="booking-city">
+                  {t("address.city")}
+                  <RequiredMark />
+                </Label>
+                <Input
+                  id="booking-city"
+                  value={city}
+                  onChange={(e) => {
+                    setCity(e.target.value);
+                    if (e.target.value.trim()) setStep2Errors((er) => ({ ...er, city: undefined }));
+                  }}
+                  placeholder={t("address.city")}
+                  aria-invalid={fieldHasError(step2Errors, "city")}
+                  className={cn(fieldHasError(step2Errors, "city") && inputErrorClass)}
+                />
+                {step2Errors.city && <p className="text-xs text-destructive">{step2Errors.city}</p>}
+              </div>
+            )}
           </div>
           )}
           {serviceMode === "virtual" && (
@@ -1981,6 +2166,26 @@ export default function BookingWizard({
           </div>
         </DialogContent>
       </Dialog>
+      {/* No close-by-Escape: the unfinished booking is kept or dropped by one of the two buttons. */}
+      <AlertDialog open={draftOffer != null}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("booking.draftTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {draftOffer
+                ? t("booking.draftBody", {
+                    date: formatDisplayDate(String(draftOffer.bookingDate || "")),
+                    time: String(draftOffer.bookingTime || "").slice(0, 5),
+                  })
+                : null}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={startOverDraft}>{t("booking.draftStartOver")}</AlertDialogCancel>
+            <AlertDialogAction onClick={continueDraft}>{t("common.continue")}</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

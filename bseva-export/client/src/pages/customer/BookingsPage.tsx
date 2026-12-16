@@ -10,7 +10,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import SevaRegistrationCard from "@/components/customer/SevaRegistrationCard";
 import { api, apiBookings, rupees } from "@/lib/api";
-import { formatDisplayDate } from "@/lib/formatDate";
+import { formatDisplayDate, formatDisplayTime } from "@/lib/formatDate";
 import { Calendar, Clock, CreditCard, MapPin } from "lucide-react";
 import { toast } from "sonner";
 import { useI18n } from "@/i18n/I18nProvider";
@@ -34,6 +34,8 @@ function statusColor(status: string) {
     case "cancelled":
     case "refunded":
       return "bg-red-100 text-red-800";
+    case "date_passed":
+      return "bg-amber-100 text-amber-800";
     default:
       return "bg-gray-100 text-gray-800";
   }
@@ -90,7 +92,7 @@ function BookingCard({
           </span>
           <span className="flex items-center gap-1">
             <Clock size="0.875rem" />
-            {booking.schedule_display?.customer_local || booking.start_time || "—"}
+            {booking.schedule_display?.customer_local || formatDisplayTime(booking.start_time)}
           </span>
           {booking.mode === "virtual" && booking.schedule_display?.india_local ? (
             <span className="text-xs">India: {booking.schedule_display.india_local}</span>
@@ -110,11 +112,13 @@ function BookingCard({
           {formatDisplayDate(booking.booking_date)} · {rupees(booking.total_paise || 0)}
         </div>
       )}
-      {!booking.pujari_details_visible && !CANCELLED.has(booking.status) && booking.status !== "completed" && (
+      {displayStatus === "date_passed" ? (
+        <p className="text-xs text-muted-foreground">{t("booking.datePassedNote")}</p>
+      ) : !booking.pujari_details_visible && !CANCELLED.has(booking.status) && booking.status !== "completed" ? (
         <p className="text-xs text-muted-foreground">
           Pujari details unlock within 24 hours of the puja.
         </p>
-      )}
+      ) : null}
     </div>
   );
 }
@@ -133,9 +137,11 @@ function matchesType(item: ListItem, type: TypeFilter) {
   return sevaTypeFilter(item.reg.service_type) === type;
 }
 
-function bucketOf(item: ListItem): "upcoming" | "completed" | "cancelled" {
+function bucketOf(item: ListItem): "upcoming" | "completed" | "cancelled" | "date_passed" {
   const status = String(item.kind === "booking" ? item.booking.status : item.reg.status);
   if (status === "completed") return "completed";
+  // Its day is over and it was never started (the team follows it up): not upcoming.
+  if (item.kind === "booking" && item.booking.customer_display_status === "date_passed") return "date_passed";
   return CANCELLED.has(status) ? "cancelled" : "upcoming";
 }
 
@@ -193,6 +199,7 @@ export default function CustomerBookingsPage() {
       upcoming: inBucket("upcoming").sort((a, b) => a.date.localeCompare(b.date)),
       completed: inBucket("completed").sort((a, b) => b.date.localeCompare(a.date)),
       cancelled: inBucket("cancelled").sort((a, b) => b.date.localeCompare(a.date)),
+      date_passed: inBucket("date_passed").sort((a, b) => b.date.localeCompare(a.date)),
     };
   }, [bookings, registrations, type]);
 
@@ -210,6 +217,7 @@ export default function CustomerBookingsPage() {
     upcoming: showingSevaOnly ? t("seva.noRegistrations") : t("customer.noBookings"),
     completed: t("priest.completed"),
     cancelled: t("status.cancelled"),
+    date_passed: t("status.date_passed"),
   };
 
   useEffect(() => {
@@ -255,10 +263,16 @@ export default function CustomerBookingsPage() {
               <TabsTrigger value="cancelled" className="h-auto min-h-10 flex-none px-4 py-2 data-[state=active]:bg-primary data-[state=active]:text-white">
                 {t("status.cancelled")} ({lists.cancelled.length})
               </TabsTrigger>
+              {/* Only when there are some: bookings whose day is over without the puja being started. */}
+              {lists.date_passed.length > 0 ? (
+                <TabsTrigger value="date_passed" className="h-auto min-h-10 flex-none px-4 py-2 data-[state=active]:bg-primary data-[state=active]:text-white">
+                  {t("status.date_passed")} ({lists.date_passed.length})
+                </TabsTrigger>
+              ) : null}
             </TabsList>
             </div>
 
-            {(["upcoming", "completed", "cancelled"] as const).map((key) => (
+            {(["upcoming", "completed", "cancelled", "date_passed"] as const).map((key) => (
               <TabsContent key={key} value={key} className="space-y-3 mt-0">
                 {loading && <Skeleton className="h-24 w-full" />}
                 {!loading && lists[key].length === 0 && (

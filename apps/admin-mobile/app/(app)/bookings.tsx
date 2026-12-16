@@ -14,6 +14,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { BackgroundStatusBar } from "@/components/BackgroundStatusBar";
 import { PujaTitle } from "@/components/PujaTitle";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { SupportSelect } from "@/components/support/SupportSelect";
@@ -95,6 +96,7 @@ export default function AdminBookings({ mode = "physical" }: { mode?: string }) 
         <ScreenHeader title={t("admin.virtualPuja")} back />
       ) : (
         <SafeAreaView edges={["top"]} style={{ paddingHorizontal: 16, paddingTop: 8 }}>
+          <BackgroundStatusBar />
           <AppText variant="h2">{t("admin.bookings")}</AppText>
         </SafeAreaView>
       )}

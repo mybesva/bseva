@@ -28,6 +28,37 @@ function when(v?: string | null) {
   return v ? formatDisplayDate(v) + " " + new Date(v).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }) : "—";
 }
 
+type Notice = { tone: "success" | "warning" | "error"; message: string };
+type RefundRetryResult = { refund_id?: string; status?: string } | null;
+
+const REFUND_OUTCOME: Record<string, string> = {
+  successful: "successful",
+  processing: "processing",
+  failed: "failed",
+  cancelled: "cancelled",
+  manual_review: "refused by the gateway, needs review",
+};
+
+/** Refund action button: a pending refund is sent to the gateway, a processing one re-checked there, and a failed
+ * or manual-review one issued again (POST /admin/payments/refunds/{id}/retry does all three). */
+function refundActionLabel(status: string) {
+  return status === "pending" ? "Send Now" : status === "processing" ? "Re-check" : "Retry";
+}
+
+/** What the refund action actually did, from its answer: `{refund_id, status}`; a new refund_id means it was re-issued. */
+function refundRetryNotice(refund: { refund_id: string; status: string }, out: RefundRetryResult): Notice {
+  const status = String(out?.status || "");
+  const newId = out?.refund_id && out.refund_id !== refund.refund_id ? out.refund_id : null;
+  if (status === "retry_later" || status === "busy") {
+    const later = status === "busy" ? "it is being updated right now, check again in a minute" : "the gateway did not answer, it will be tried again automatically";
+    return { tone: "warning", message: newId ? `Refund re-issued as ${newId}; ${later}` : `Refund not updated: ${later}` };
+  }
+  const what = newId ? `Refund re-issued as ${newId}` : refund.status === "pending" ? "Refund sent to the gateway" : "Refund status checked";
+  const outcome =
+    status === "processing" && !newId && refund.status === "processing" ? "still processing" : REFUND_OUTCOME[status] || status || "no status returned";
+  return { tone: status === "successful" || status === "processing" ? "success" : "error", message: `${what}: ${outcome}` };
+}
+
 /** Gateway (Cashfree) payments, refunds, payouts and webhook log. Statuses are what the provider reported. */
 // Payments other than a new booking (customer wallet off): what was paid for.
 const CHARGE_LABELS: Record<string, string> = {
@@ -78,11 +109,13 @@ export default function GatewayPaymentsPanel() {
     void load();
   }, [load]);
 
-  async function run(label: string, fn: () => Promise<unknown>) {
+  /** `done` is the success toast, or builds the toast from the response. */
+  async function run<T>(done: string | ((out: T) => Notice), fn: () => Promise<T>) {
     setBusy(true);
     try {
-      await fn();
-      toast.success(label);
+      const out = await fn();
+      const notice = typeof done === "string" ? { tone: "success" as const, message: done } : done(out);
+      toast[notice.tone](notice.message);
       await load();
     } catch (e: any) {
       toast.error(e.message);
@@ -209,8 +242,13 @@ export default function GatewayPaymentsPanel() {
                     <TableCell>
                       {isSuper && ["pending", "processing", "failed", "manual_review"].includes(r.status) && (
                         <Button size="sm" variant="outline" disabled={busy}
-                          onClick={() => run("Refund re-submitted", () => api(`/admin/payments/refunds/${r.refund_id}/retry`, { method: "POST" }))}>
-                          {["failed", "manual_review"].includes(r.status) ? "Retry" : "Re-check"}
+                          onClick={() =>
+                            run(
+                              (out: RefundRetryResult) => refundRetryNotice(r, out),
+                              () => api<RefundRetryResult>(`/admin/payments/refunds/${r.refund_id}/retry`, { method: "POST" }),
+                            )
+                          }>
+                          {refundActionLabel(r.status)}
                         </Button>
                       )}
                     </TableCell>

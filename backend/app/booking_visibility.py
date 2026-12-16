@@ -142,8 +142,16 @@ def booking_for_role(db: Session, booking: dict, user: dict) -> dict:
 
     # Read before the customer view below shows paid pending bookings as confirmed.
     awaiting_acceptance = data.get("status") in ("pending", "pending_acceptance")
+    date_passed = False
 
     if role == "customer":
+        from app.booking_attention import is_past_open_booking
+
+        # Its day is over without the puja being started or closed: the team follows it up from the admin
+        # "date passed" / "not completed" queues, so the customer sees "Date passed", not a live booking.
+        date_passed = is_past_open_booking(
+            data.get("status"), data.get("pujari_id"), data.get("needs_reassignment"), data.get("booking_date")
+        )
         paid = str(data.get("payment_status") or "").lower() in ("paid", "successful", "completed")
         # A rescheduled puja has no pujari yet, so telling the customer it is confirmed would be untrue.
         waiting_after_reschedule = awaiting_acceptance and int(data.get("reschedule_count") or 0) > 0
@@ -152,6 +160,8 @@ def booking_for_role(db: Session, booking: dict, user: dict) -> dict:
             data["customer_display_status"] = "confirmed"
         else:
             data["customer_display_status"] = data.get("status")
+        if date_passed:
+            data["customer_display_status"] = "date_passed"
     else:
         # Operational roles retain the unmodified workflow state.
         data["internal_status"] = data.get("status")
@@ -189,12 +199,15 @@ def booking_for_role(db: Session, booking: dict, user: dict) -> dict:
             ):
                 data.pop(k, None)
             hours = int(pujari_hours_before_full(db))
-            data["pujari_reveal_note"] = (
-                "Pujari details will be shared once a pujari accepts your booking."
-                if within_window
-                else f"Pujari details will be shared within {hours} hours before your scheduled puja."
-            )
+            if not date_passed:
+                data["pujari_reveal_note"] = (
+                    "Pujari details will be shared once a pujari accepts your booking."
+                    if within_window
+                    else f"Pujari details will be shared within {hours} hours before your scheduled puja."
+                )
         _attach_invite_urls(db, data, reveal_meet=reveal)
+        if date_passed:
+            data.pop("meeting_reveal_note", None)
         return _finish()
 
     if role in ("pujari", "head_pujari"):

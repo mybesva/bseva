@@ -19,15 +19,28 @@ import {
   type ChargeStatus,
   type PaymentStatus,
 } from "@/lib/cashfreeCheckout";
-import { APP_RETURN_CHARGE_PREFIX, APP_RETURN_KEY } from "./PaymentCheckout";
+import { appReturnLink, appReturnScheme, type AppReturnScheme } from "@/lib/appReturn";
+import { APP_RETURN_CHARGE_PREFIX, APP_RETURN_KEY, APP_RETURN_SCHEME_KEY } from "./PaymentCheckout";
 
-const APP_SCHEME_RETURN = "bseva://payment-return";
-
-function appReturnBooking(): string | null {
+/**
+ * Scheme of the mobile app that started this checkout (stored by /payment/checkout), when `ref` is the payment it
+ * started; null when the checkout was not started by an app. Checked against the allowlist again before use.
+ */
+function appReturnSchemeFor(ref: string): AppReturnScheme | null {
   try {
-    return sessionStorage.getItem(APP_RETURN_KEY);
+    if (!ref || sessionStorage.getItem(APP_RETURN_KEY) !== ref) return null;
+    return appReturnScheme(sessionStorage.getItem(APP_RETURN_SCHEME_KEY));
   } catch {
     return null;
+  }
+}
+
+function clearAppReturn() {
+  try {
+    sessionStorage.removeItem(APP_RETURN_KEY);
+    sessionStorage.removeItem(APP_RETURN_SCHEME_KEY);
+  } catch {
+    /* ignore */
   }
 }
 
@@ -65,9 +78,11 @@ export default function PaymentReturn() {
 function BookingReturn({ bookingId }: { bookingId: string }) {
   const { t } = useI18n();
   const [, setLocation] = useLocation();
-  // Started from the mobile app in the phone's browser: hand back to the app, which verifies with the server.
-  const fromApp = Boolean(bookingId) && appReturnBooking() === bookingId;
-  const appLink = `${APP_SCHEME_RETURN}?booking_id=${encodeURIComponent(bookingId)}`;
+  // Started from the mobile app in the phone's browser: hand back to that app, which verifies with the server.
+  // Read once, because opening the app clears the stored return.
+  const [appScheme] = useState(() => appReturnSchemeFor(bookingId));
+  const fromApp = appScheme !== null;
+  const appLink = appScheme ? appReturnLink(appScheme, { bookingId }) : "";
   const [status, setStatus] = useState<PaymentStatus | null>(null);
   const [view, setView] = useState<View>("checking");
   const [busy, setBusy] = useState(false);
@@ -86,11 +101,7 @@ function BookingReturn({ bookingId }: { bookingId: string }) {
 
   useEffect(() => {
     if (fromApp) {
-      try {
-        sessionStorage.removeItem(APP_RETURN_KEY);
-      } catch {
-        /* ignore */
-      }
+      clearAppReturn();
       window.location.href = appLink;
       return;
     }
@@ -238,9 +249,11 @@ function chargeViewFor(s: ChargeStatus): ChargeView {
 function ChargeReturn({ paymentId }: { paymentId: string }) {
   const { t } = useI18n();
   const [, setLocation] = useLocation();
-  // Started from the mobile app in the phone's browser: hand back to the app, which verifies with the server.
-  const fromApp = appReturnBooking() === `${APP_RETURN_CHARGE_PREFIX}${paymentId}`;
-  const appLink = `${APP_SCHEME_RETURN}?payment_id=${encodeURIComponent(paymentId)}`;
+  // Started from the mobile app in the phone's browser: hand back to that app, which verifies with the server.
+  // Read once, because opening the app clears the stored return.
+  const [appScheme] = useState(() => appReturnSchemeFor(`${APP_RETURN_CHARGE_PREFIX}${paymentId}`));
+  const fromApp = appScheme !== null;
+  const appLink = appScheme ? appReturnLink(appScheme, { paymentId }) : "";
   const [status, setStatus] = useState<ChargeStatus | null>(null);
   const [view, setView] = useState<ChargeView>("checking");
   const [busy, setBusy] = useState(false);
@@ -258,11 +271,7 @@ function ChargeReturn({ paymentId }: { paymentId: string }) {
 
   useEffect(() => {
     if (fromApp) {
-      try {
-        sessionStorage.removeItem(APP_RETURN_KEY);
-      } catch {
-        /* ignore */
-      }
+      clearAppReturn();
       window.location.href = appLink;
       return;
     }

@@ -355,7 +355,7 @@ export function DetailsSheet({
                 >
                   <Text style={{ fontWeight: "700", color: "#111827" }}>{booking.service_name || "Booking"}</Text>
                   <Text style={{ color: CHAT_COLORS.grey, fontSize: 12 }}>
-                    {[booking.booking_number, dateLabel(booking.booking_date), booking.start_time, prettyToken(booking.status)].filter(Boolean).join(" · ")}
+                    {[booking.booking_number, dateLabel(booking.booking_date), String(booking.start_time || "").slice(0, 5), prettyToken(booking.status)].filter(Boolean).join(" · ")}
                   </Text>
                   {booking.location_label ? <Text style={{ color: CHAT_COLORS.grey, fontSize: 12 }}>{booking.location_label}</Text> : null}
                   {settlement ? (

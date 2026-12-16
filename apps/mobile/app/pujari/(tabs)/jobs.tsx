@@ -10,7 +10,7 @@ import { PujariDashboardBookingCard } from "@/components/PujariDashboardBookingC
 import { AppText, EmptyState, LoadingBlock, Screen } from "@/components/ui";
 import { apiClient } from "@/services/api";
 import { useAppTheme } from "@/theme/ThemeContext";
-import { compareBookingsBySchedule } from "@/utils/pujariBookings";
+import { compareBookingsBySchedule, isActivePujariBooking, isReadyToStartBooking } from "@/utils/pujariBookings";
 import { useI18n } from "@/providers/I18nProvider";
 import { PullToRefresh } from "@/components/PullToRefresh";
 import { isOngoingPuja } from "@/utils/ongoingBookings";
@@ -103,6 +103,8 @@ export default function PujariJobs() {
             !isExpiredBooking(b.status, b.booking_date, b.start_time, now)
           );
         }
+        // A confirmed puja whose day has passed shows as Expired, so it is listed there and not under Confirmed.
+        if (status === "confirmed") return isReadyToStartBooking(b, now);
         return String(b.status || "") === status;
       })
       .filter((b) => {
@@ -123,7 +125,12 @@ export default function PujariJobs() {
         if (segment === "upcoming" || status === "ongoing" || status === "pending" || status === "confirmed" || status === "in_progress") {
           return compareBookingsBySchedule(a, b, "asc");
         }
-        return compareBookingsBySchedule(a, b, "desc");
+        // What still needs the pujari comes first, soonest first (a live puja is never buried under history);
+        // then completed, cancelled and expired bookings, newest first.
+        const activeA = isActivePujariBooking(a, now);
+        const activeB = isActivePujariBooking(b, now);
+        if (activeA !== activeB) return activeA ? -1 : 1;
+        return compareBookingsBySchedule(a, b, activeA ? "asc" : "desc");
       });
   }, [q.data, segment, status, from, to, qtext, now]);
 

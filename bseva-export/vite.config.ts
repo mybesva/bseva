@@ -84,9 +84,41 @@ self.addEventListener("notificationclick", (event) => {
   };
 }
 
+/**
+ * Adds the Umami analytics script only to builds that set both VITE_ANALYTICS_ENDPOINT and
+ * VITE_ANALYTICS_WEBSITE_ID. Without them the page used to request "/umami" from its own site, which the SPA
+ * answers with index.html, so every page logged a refused-script (MIME type) error.
+ */
+function analyticsScriptPlugin(): Plugin {
+  let endpoint = "";
+  let websiteId = "";
+  return {
+    name: "bseva-analytics-script",
+    configResolved(config) {
+      endpoint = String(config.env.VITE_ANALYTICS_ENDPOINT || "").trim().replace(/\/+$/, "");
+      websiteId = String(config.env.VITE_ANALYTICS_WEBSITE_ID || "").trim();
+    },
+    transformIndexHtml() {
+      if (!endpoint || !websiteId) return;
+      return [
+        {
+          tag: "script",
+          attrs: { defer: true, src: `${endpoint}/umami`, "data-website-id": websiteId },
+          injectTo: "body",
+        },
+      ];
+    },
+  };
+}
+
 const repoRoot = path.resolve(import.meta.dirname, "..");
 const publicDir = path.resolve(import.meta.dirname, "client", "public");
-const plugins = [react(), tailwindcss(), firebaseMessagingSwPlugin(repoRoot, publicDir)];
+const plugins = [
+  react(),
+  tailwindcss(),
+  firebaseMessagingSwPlugin(repoRoot, publicDir),
+  analyticsScriptPlugin(),
+];
 
 const appVersion: string = JSON.parse(
   fs.readFileSync(path.resolve(import.meta.dirname, "package.json"), "utf-8"),
