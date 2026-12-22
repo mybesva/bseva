@@ -19,6 +19,7 @@ import { hasBookingStarted, translatedTokenLabel } from "@bseva/config";
 import { useI18n } from "@/i18n/I18nProvider";
 import PrintableBSevaHeader from "@/components/PrintableBSevaHeader";
 import { shareSafely } from "@/lib/browserActions";
+import { downloadSamagriListForBooking } from "@/lib/downloadSamagriList";
 import { formatPujaDuration, formatPujaTitleText } from "@bseva/locales";
 import { PujaTitle } from "@/components/PujaTitle";
 import { bookingListReturnPath } from "@/lib/bookingListReturn";
@@ -54,6 +55,7 @@ export default function BookingReceipt() {
   const [, setLocation] = useLocation();
   const [booking, setBooking] = useState<any | null>(null);
   const [loading, setLoading] = useState(true);
+  const [samagriDownloading, setSamagriDownloading] = useState(false);
 
   useEffect(() => {
     if (authLoading) return;
@@ -179,6 +181,18 @@ export default function BookingReceipt() {
     }
   }
 
+  async function downloadSamagri() {
+    setSamagriDownloading(true);
+    try {
+      await downloadSamagriListForBooking(String(booking.id), booking.booking_number);
+      toast.success(t("web.booking.samagriDownloaded"));
+    } catch {
+      toast.error(t("web.booking.samagriDownloadFailed"));
+    } finally {
+      setSamagriDownloading(false);
+    }
+  }
+
   return (
     <Layout>
       <div className="container max-w-3xl py-10 print:py-0 print:max-w-none">
@@ -238,6 +252,7 @@ export default function BookingReceipt() {
             bookingId={String(booking.id)}
             customerTimezone={booking.customer_timezone}
             virtual={booking.mode === "virtual"}
+            durationMinutes={booking.duration_minutes}
             onChanged={() => api<any>(`/bookings/${encodeURIComponent(String(booking.id))}`).then(setBooking)}
           />
         ) : null}
@@ -426,7 +441,20 @@ export default function BookingReceipt() {
               )}
 
             {booking.preparation ? (
-              <PreparationChecklist preparation={booking.preparation} interactive={false} />
+              <div className="space-y-3">
+                <PreparationChecklist preparation={booking.preparation} interactive={false} />
+                {booking.preparation.verified ? (
+                  <Button
+                    variant="outline"
+                    className="print:hidden"
+                    disabled={samagriDownloading}
+                    onClick={() => void downloadSamagri()}
+                  >
+                    {samagriDownloading ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : <Download className="w-4 h-4 mr-1" />}
+                    {t("web.booking.downloadSamagri")}
+                  </Button>
+                ) : null}
+              </div>
             ) : Array.isArray(booking.samagri) && booking.samagri.length > 0 ? (
               <div className="rounded-lg border p-4 space-y-2">
                 <h3 className="font-semibold">{t("web.preparation.recommended")}</h3>

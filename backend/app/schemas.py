@@ -390,6 +390,8 @@ class ServiceIn(BaseModel):
     muhurta_fee_paise: Optional[int] = None
     requires_muhurta: Optional[bool] = False
     duration_minutes: int = 90
+    # Premium bookings; null = same as duration_minutes. Left unchanged when an older admin app does not send it.
+    premium_duration_minutes: Optional[int] = Field(default=None, ge=15, le=43200)
     pujaris_required: Optional[int] = Field(default=1, ge=1, le=20)
     basic_pujaris_required: Optional[int] = Field(default=None, ge=1, le=20)
     standard_pujaris_required: Optional[int] = Field(default=None, ge=1, le=20)
@@ -399,6 +401,8 @@ class ServiceIn(BaseModel):
     booking_lead_hours: int = Field(default=48, ge=1, le=720)
     active: bool = True
     samagri_available: Optional[bool] = True
+    # Customers can buy the kit on Standard/virtual bookings. None (older admin apps) keeps the saved value.
+    samagri_kit_addon_enabled: Optional[bool] = None
     alankaram_available: Optional[bool] = False
     food_available: Optional[bool] = False
     image_path: Optional[str] = None

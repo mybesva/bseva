@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import DateTimeSlots from "@/components/DateTimeSlots";
 import { PujaTitle } from "@/components/PujaTitle";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
@@ -20,6 +21,7 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  Download,
   Loader2,
   LogIn,
   MapPin,
@@ -27,6 +29,7 @@ import {
 import { format } from "date-fns";
 import { formatDisplayDate } from "@/lib/formatDate";
 import { cn } from "@/lib/utils";
+import { formatPujaDuration, packageDurationMinutes } from "@bseva/locales";
 import { api, rupees } from "@/lib/api";
 import { openCashfreeCheckout, paymentConfig, type CheckoutSession } from "@/lib/cashfreeCheckout";
 import type { CustomerAddress } from "@bseva/types";
@@ -62,9 +65,10 @@ import { friendlyBookingError, isServiceAreaUnavailableError, COMING_SOON_TITLE,
 import { useServiceAvailability } from "@/lib/ServiceAvailabilityContext";
 import { addressPin, bookingAddressPins } from "@/lib/bookingAddress";
 import { isDeathRelatedService } from "@/lib/serviceCategories";
+import { downloadSamagriListForService } from "@/lib/downloadSamagriList";
+import type { PreparationView } from "@/components/PreparationChecklist";
 import {
   bookingLeadText,
-  earliestBookingInstant,
   isCalendarDayDisabled,
 } from "@/lib/bookingLeadTime";
 import {
@@ -86,7 +90,8 @@ import {
   composePhysicalServiceAddress,
   savedAddressLines,
   customerBookablePackages,
-  defaultBookingSlot,
+  formatSlotTime,
+  isSlotTooSoon,
   normalizeCalendarPref,
   virtualPujaCity,
   virtualPujaLocationLabel,
@@ -108,6 +113,8 @@ interface BookingWizardProps {
     alankaram?: number | null;
     food?: number | null;
     samagriAvailable?: boolean;
+    /** Admin sells the kit on Standard/virtual bookings of this puja (off by default). */
+    samagriKitAddon?: boolean;
     alankaramAvailable?: boolean;
     foodAvailable?: boolean;
   };
@@ -120,6 +127,8 @@ interface BookingWizardProps {
   /** Per-service catalog flag. */
   serviceVirtualAvailable?: boolean;
   durationMinutes?: number | null;
+  /** Null when Premium takes as long as Standard. */
+  premiumDurationMinutes?: number | null;
 }
 
 function browserTimezone() {
@@ -310,8 +319,9 @@ export default function BookingWizard({
   forceVirtualOnly = false,
   serviceVirtualAvailable = true,
   durationMinutes,
+  premiumDurationMinutes,
 }: BookingWizardProps) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   // The exact notice period ("1 hour", "36 hours", "3 days"), as in the app.
   const leadText = (hours: number) => bookingLeadText(hours, t);
   const [, setLocation] = useLocation();
@@ -324,12 +334,13 @@ export default function BookingWizard({
   const bookingTerms = policyBySlug(legalPolicies, "booking_terms");
   const cancellationPolicy = policyBySlug(legalPolicies, "cancellation_policy");
   const [currentStep, setCurrentStep] = useState<BookingStep>(1);
+  const [samagriDownloading, setSamagriDownloading] = useState(false);
   const [tier, setTier] = useState<Tier>("standard");
   const [serviceMode, setServiceMode] = useState<ServiceMode>("physical");
   const [calendarType, setCalendarType] = useState<CalendarType>("solar");
   const [bookingDate, setBookingDate] = useState<Date | undefined>();
-  const [datePickerOpen, setDatePickerOpen] = useState(false);
-  const [bookingTime, setBookingTime] = useState("10:00");
+  // Neither is filled in for the customer: a preset day was easily booked by mistake.
+  const [bookingTime, setBookingTime] = useState("");
   const [locationText, setLocationText] = useState("");
   const [doorNumber, setDoorNumber] = useState("");
   const [landmark, setLandmark] = useState("");
@@ -348,7 +359,12 @@ export default function BookingWizard({
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [showTerms, setShowTerms] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [includeSamagri, setIncludeSamagri] = useState(false);
+  // What the customer ticked (kept in the draft). It only counts while the kit is on sale for this puja, so a draft
+  // from before the admin turned it off never adds the kit.
+  const [samagriChosen, setIncludeSamagri] = useState(false);
+  const samagriKitForSale = addonPrices?.samagriAvailable !== false && Boolean(addonPrices?.samagriKitAddon);
+  const includeSamagri = samagriChosen && samagriKitForSale;
+  const [samagriList, setSamagriList] = useState<PreparationView | null>(null);
   const [includeAlankaram, setIncludeAlankaram] = useState(false);
   const [includeFood, setIncludeFood] = useState(false);
   const [addonConfirm, setAddonConfirm] = useState<null | "samagri" | "alankaram" | "food">(null);
@@ -388,6 +404,8 @@ export default function BookingWizard({
   const lastSubmitSignature = useRef<string | null>(null);
   const wizardRef = useRef<HTMLDivElement>(null);
   const { config: publicConfig } = usePublicConfig();
+  // The puja's clock: India for a puja at home, the customer's own for a virtual one (as on the server).
+  const slotTimeZone = serviceMode === "virtual" ? customerTimezone : "Asia/Kolkata";
   const settings = {
     virtualPujaEnabled: publicConfig.virtual_puja_enabled ? "true" : "false",
     gstPercent: "18",
@@ -430,37 +448,28 @@ export default function BookingWizard({
     if (d.idempotencyKey) setIdempotencyKey(d.idempotencyKey);
   }
 
-  // A new booking starts on the first date and time the notice period allows (as in the app): the preset 10:00
-  // was already too soon on the first day the calendar offers.
-  function startNewBooking() {
-    const slot = defaultBookingSlot(bookingLeadHours);
-    setBookingDate(new Date(`${slot.date}T12:00:00`));
-    setBookingTime(slot.time);
-  }
-
   // An unfinished booking is offered back ("Continue your booking?") instead of reopening silently where it was
   // left (it used to reopen on Payment with an old date); one whose date and time can no longer be booked is
   // dropped. A remount on the same page (switching the language) carries on where it was.
   useEffect(() => {
     if (draftReady.current) return;
     let draft: BookingDraft | null = null;
+    const remount =
+      draftKey != null && wizardLeftOn?.draftKey === draftKey && wizardLeftOn.path === window.location.pathname;
+    wizardLeftOn = null;
     if (draftKey) {
       try {
-        draft = offerableBookingDraft(sessionStorage.getItem(draftKey), bookingLeadHours);
+        draft = offerableBookingDraft(sessionStorage.getItem(draftKey), bookingLeadHours, new Date(), remount);
         if (!draft) sessionStorage.removeItem(draftKey);
       } catch {
         draft = null;
       }
     }
-    const remount =
-      draftKey != null && wizardLeftOn?.draftKey === draftKey && wizardLeftOn.path === window.location.pathname;
-    wizardLeftOn = null;
     if (draft && !remount) {
       setDraftOffer(draft);
       return;
     }
     if (draft) restoreDraft(draft, 4);
-    else startNewBooking();
     draftReady.current = true;
   }, [draftKey]);
 
@@ -482,7 +491,6 @@ export default function BookingWizard({
     if (draftKey) sessionStorage.removeItem(draftKey);
     setDraftOffer(null);
     draftReady.current = true;
-    startNewBooking();
   }
 
   useEffect(() => {
@@ -495,7 +503,7 @@ export default function BookingWizard({
         currentStep, tier, serviceMode, selectedAddressId, newAddressLabel, calendarType,
         bookingDate: bookingDate ? format(bookingDate, "yyyy-MM-dd") : null,
         bookingTime, locationText, doorNumber, landmark, city, lat, lng,
-        specialInstructions, includeSamagri, includeAlankaram, includeFood,
+        specialInstructions, includeSamagri: samagriChosen, includeAlankaram, includeFood,
         recurring, recurringCount,
         selectedDates: selectedDates.map((d) => format(d, "yyyy-MM-dd")),
         customerTimezone, customerCountry, idempotencyKey,
@@ -504,7 +512,7 @@ export default function BookingWizard({
   }, [
     draftKey, currentStep, tier, serviceMode, selectedAddressId, newAddressLabel, calendarType, bookingDate, bookingTime,
     locationText, doorNumber, landmark, city, lat, lng, specialInstructions,
-    includeSamagri, includeAlankaram, includeFood, recurring, recurringCount,
+    samagriChosen, includeAlankaram, includeFood, recurring, recurringCount,
     selectedDates, customerTimezone, customerCountry, idempotencyKey, submitting,
   ]);
 
@@ -676,20 +684,49 @@ export default function BookingWizard({
     customerCountry,
   ]);
 
+  useEffect(() => {
+    let outdated = false;
+    setSamagriList(null);
+    // Without the list (not reviewed yet, or it could not be loaded) there is just no download button.
+    api<PreparationView>(`/services/${serviceId}/preparation`)
+      .then((list) => {
+        if (!outdated && list?.verified && list.items?.length) setSamagriList(list);
+      })
+      .catch(() => undefined);
+    return () => {
+      outdated = true;
+    };
+  }, [serviceId, lang]);
+
   const samagriListPaise = Number(addonPrices?.samagri ?? quote?.samagriListPrice ?? 0);
   const samagriPrice = samagriListPaise;
   const alankaramPrice = Number(addonPrices?.alankaram || quote?.alankaramListPrice || 0);
   const foodPrice = Number(addonPrices?.food || quote?.foodListPrice || 0);
   const foodAvailable = Boolean(addonPrices?.foodAvailable);
   const deathRelated = isDeathRelatedService(serviceCategories);
-  // Samagri: on by default for every puja unless admin turns it off. Alankaram: admin-only.
+  // Samagri: on by default for every puja unless admin turns it off. Selling the kit and Alankaram: admin-only.
   const showSamagri = addonPrices?.samagriAvailable !== false;
   // Premium home pujas include the samagri kit at no extra cost where the puja offers a kit (same rule as the server).
   const premiumIncludesSamagri = serviceMode !== "virtual" && showSamagri && samagriListPaise > 0;
   const samagriInPremium = tier === "premium" && premiumIncludesSamagri;
+  const showSamagriList = showSamagri && !samagriInPremium && samagriList != null;
   const alankaramOffered =
     !deathRelated && Boolean(addonPrices?.alankaramAvailable) && alankaramPrice > 0;
   const showAlankaramComingSoon = !deathRelated && !alankaramOffered;
+  const showSamagriOption = samagriInPremium || samagriKitForSale;
+  const hasAddons = showSamagriOption || alankaramOffered || showAlankaramComingSoon || foodAvailable;
+
+  async function downloadSamagriList() {
+    setSamagriDownloading(true);
+    try {
+      await downloadSamagriListForService(serviceId, pujaName);
+      toast.success(t("web.booking.samagriDownloaded"));
+    } catch {
+      toast.error(t("web.booking.samagriDownloadFailed"));
+    } finally {
+      setSamagriDownloading(false);
+    }
+  }
 
   function formatInr(paise: number): string {
     return rupees(paise);
@@ -806,11 +843,28 @@ export default function BookingWizard({
   function AddonOptionsCard() {
     return (
       <>
+        {showSamagriList && (
+          <Card className="border border-border/80 bg-card shadow-sm">
+            <CardContent className="p-5 flex flex-wrap items-center justify-between gap-4">
+              <div className="min-w-0 flex-1 basis-60">
+                <p className="font-semibold text-foreground tracking-tight">{t("mobile.samagriList")}</p>
+                <p className="text-sm text-muted-foreground mt-1.5 leading-relaxed">{t("booking.samagriListNote")}</p>
+              </div>
+              <Button type="button" variant="outline" disabled={samagriDownloading} onClick={() => void downloadSamagriList()}>
+                {samagriDownloading ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Download className="h-4 w-4 mr-2" />}
+                {t("web.booking.downloadSamagri")}
+              </Button>
+            </CardContent>
+          </Card>
+        )}
+        {hasAddons && (
         <Card className="border border-border/80 bg-card shadow-sm">
           <CardContent className="p-5 space-y-4">
             <div>
               <p className="font-semibold text-foreground tracking-tight">
-                {alankaramOffered || showAlankaramComingSoon
+                {!showSamagriOption
+                  ? t("booking.optionalAddons")
+                  : alankaramOffered || showAlankaramComingSoon
                   ? t("booking.samagriAlankaramOptional")
                   : t("booking.samagriOptional")}
               </p>
@@ -832,7 +886,7 @@ export default function BookingWizard({
                 </div>
               </div>
             )}
-            {showSamagri && !samagriInPremium && (
+            {samagriKitForSale && !samagriInPremium && (
             <label
               className={cn(
                 "flex items-start gap-3 rounded-lg p-3.5 cursor-pointer transition-colors",
@@ -945,6 +999,7 @@ export default function BookingWizard({
             )}
           </CardContent>
         </Card>
+        )}
 
         <AlertDialog open={!!addonConfirm} onOpenChange={(o) => !o && setAddonConfirm(null)}>
           <AlertDialogContent>
@@ -970,21 +1025,27 @@ export default function BookingWizard({
     );
   }
 
+  const durationFor = (key: Tier) =>
+    formatPujaDuration(
+      lang,
+      packageDurationMinutes({ duration_minutes: durationMinutes, premium_duration_minutes: premiumDurationMinutes }, key)
+    );
+  const durationFeature = (key: Tier) => (durationFor(key) ? [`${t("services.duration")}: ${durationFor(key)}`] : []);
   const tierDetails = {
     basic: {
       name: t("booking.basic"),
       description: t("booking.basicDesc"),
-      features: [t("booking.feat.coreRites"), t("booking.feat.durationShort"), t("booking.feat.guidance")],
+      features: [t("booking.feat.coreRites"), ...durationFeature("basic"), t("booking.feat.guidance")],
     },
     standard: {
       name: t("booking.standard"),
       description: t("booking.standardDesc"),
-      features: [t("booking.feat.coreRites"), t("booking.feat.samagriKit"), t("booking.feat.durationStd"), t("booking.feat.afterGuidance")],
+      features: [t("booking.feat.coreRites"), ...(showSamagri && samagriList ? [t("booking.feat.samagriList")] : []), ...durationFeature("standard"), t("booking.feat.afterGuidance")],
     },
     premium: {
       name: t("booking.premium"),
       description: premiumIncludesSamagri ? t("booking.premiumDescWithSamagri") : t("booking.premiumDesc"),
-      features: [t("booking.feat.fullRites"), t("booking.feat.deluxeKit"), t("booking.feat.durationLong"), t("booking.feat.video"), t("booking.feat.prasadPacked")],
+      features: [t("booking.feat.fullRites"), ...(premiumIncludesSamagri ? [t("booking.feat.deluxeKit")] : []), ...durationFeature("premium"), t("booking.feat.video"), t("booking.feat.prasadPacked")],
     },
   };
 
@@ -1074,19 +1135,6 @@ export default function BookingWizard({
     [quote, basePrices, tier, settings, includeSamagri, samagriInPremium, includeAlankaram, includeFood, addonPrices],
   );
 
-  function selectedBookingStart(): Date | null {
-    if (!bookingDate) return null;
-    const d = new Date(bookingDate);
-    const t = (bookingTime || "").trim();
-    const m = t.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?/);
-    if (m) {
-      d.setHours(Number(m[1]), Number(m[2]), Number(m[3] || 0), 0);
-    } else {
-      d.setHours(23, 59, 59, 999);
-    }
-    return d;
-  }
-
   function validateStep2(): boolean {
     const err: Step2FieldErrors = {};
     // An emptied time box would otherwise pass here and only fail at Pay (the server needs a start time).
@@ -1095,9 +1143,8 @@ export default function BookingWizard({
     else if (isCalendarDayDisabled(bookingDate, bookingLeadHours)) {
       err.bookingDate = leadText(bookingLeadHours);
     } else {
-      const start = selectedBookingStart();
-      if (start && start < earliestBookingInstant(bookingLeadHours)) {
-        err.bookingDate = leadText(bookingLeadHours);
+      if (!err.bookingTime && isSlotTooSoon(format(bookingDate, "yyyy-MM-dd"), bookingTime, bookingLeadHours, slotTimeZone)) {
+        err.bookingTime = leadText(bookingLeadHours);
       }
     }
     if (serviceMode === "virtual") {
@@ -1258,7 +1305,7 @@ export default function BookingWizard({
         serviceId, tier, serviceMode,
         bookingDate: format(bookingDate, "yyyy-MM-dd"),
         bookingTime, locationText: composedServiceAddress(), city, lat, lng,
-        specialInstructions, includeSamagri, includeAlankaram, includeFood,
+        specialInstructions, includeSamagri: samagriChosen, includeAlankaram, includeFood,
         recurring, recurringCount,
         selectedDates: selectedDates.map((d) => format(d, "yyyy-MM-dd")),
         customerTimezone, customerCountry, payMethod,
@@ -1468,86 +1515,56 @@ export default function BookingWizard({
         <div className="space-y-6">
           <h3 className="text-xl font-semibold text-foreground">{t("booking.details")}</h3>
 
-          <div className="space-y-2 max-w-xs" data-booking-field="bookingTime">
-            <Label>{t("booking.preferredTime")}</Label>
-            <Input
-              type="time"
-              value={bookingTime}
-              aria-invalid={Boolean(step2Errors.bookingTime)}
-              onChange={(e) => {
-                setBookingTime(e.target.value);
-                // With a date picked, its message is about the notice period, which the time can fix.
-                setStep2Errors((er) => ({ ...er, bookingTime: undefined, ...(bookingDate ? { bookingDate: undefined } : {}) }));
-              }}
-            />
-            {step2Errors.bookingTime && <p className="text-xs text-destructive">{step2Errors.bookingTime}</p>}
-          </div>
-
-          <div className="space-y-2" data-booking-field="bookingDate">
-            <Label>
-              {t("booking.selectDate")}
-              <RequiredMark />
-            </Label>
-            <Popover open={datePickerOpen} onOpenChange={setDatePickerOpen}>
-              <PopoverTrigger asChild>
-                <Button
-                  variant="outline"
-                  className={cn(
-                    "w-full justify-start",
-                    !bookingDate && "text-muted-foreground",
-                    fieldHasError(step2Errors, "bookingDate") && inputErrorClass,
-                  )}
-                >
-                  <CalendarIcon className="mr-2 h-4 w-4" />
-                  {bookingDate ? formatDisplayDate(bookingDate) : t("booking.selectDate")}
-                </Button>
-              </PopoverTrigger>
-              <PopoverContent className="w-auto p-0" align="start">
-                <Calendar
-                  mode="single"
-                  selected={bookingDate}
-                  onSelect={(date) => {
-                    setBookingDate(date);
-                    if (date) {
-                      setDatePickerOpen(false);
-                      setStep2Errors((e) => ({ ...e, bookingDate: undefined }));
-                    }
-                  }}
-                  disabled={(date) => isCalendarDayDisabled(date, bookingLeadHours)}
-                  initialFocus
-                />
-              </PopoverContent>
-            </Popover>
-            {step2Errors.bookingDate && (
-              <p className="text-xs text-destructive">{step2Errors.bookingDate}</p>
+          <DateTimeSlots
+            date={bookingDate}
+            time={bookingTime}
+            onDateChange={(date) => {
+              setBookingDate(date);
+              setStep2Errors((e) => ({ ...e, bookingDate: undefined, bookingTime: undefined }));
+            }}
+            onTimeChange={(time) => {
+              setBookingTime(time);
+              setStep2Errors((e) => ({ ...e, bookingTime: undefined }));
+            }}
+            leadHours={bookingLeadHours}
+            timeZone={slotTimeZone}
+            durationMinutes={packageDurationMinutes(
+              { duration_minutes: durationMinutes, premium_duration_minutes: premiumDurationMinutes },
+              tier,
             )}
-            {/* A broken notice rule is shown once, as the error (the same sentence used to appear again as the hint). */}
-            {step2Errors.bookingDate !== leadText(bookingLeadHours) && (
-              <p className="text-xs text-muted-foreground">{leadText(bookingLeadHours)}</p>
-            )}
-            {panchang && (
-              <Card className="border-orange-200 bg-primary/5">
-                <CardContent className="p-4 text-sm space-y-1">
-                  <p className="font-medium text-foreground">{t("calendar.panchangam")}</p>
-                  <p>
-                    <span className="font-medium">{t("calendar.tithi")}</span> {panchang.tithi} ({panchang.paksha})
-                  </p>
-                  <p>
-                    <span className="font-medium">{t("calendar.nakshatra")}</span> {panchang.nakshatra}
-                  </p>
-                  <p>
-                    <span className="font-medium">{t("calendar.lunarMonth")}</span> {panchang.lunarMonth} — {t("calendar.lunarDay", { day: panchang.lunarDay })}
-                  </p>
-                  <p>
-                    <span className="font-medium">{t("calendar.rahuKalam")}</span> {panchang.rahukaalam}
-                  </p>
-                  {Number(quote?.peakFee || 0) > 0 && (
-                    <Badge className="bg-orange-100 text-orange-800 mt-1">{t("booking.weekendSurge")}</Badge>
-                  )}
-                </CardContent>
-              </Card>
-            )}
-          </div>
+            dateError={step2Errors.bookingDate}
+            timeError={step2Errors.bookingTime}
+            dateNote={
+              <>
+                {/* A broken notice rule is shown once, as the error (the same sentence used to appear again as the hint). */}
+                {step2Errors.bookingDate !== leadText(bookingLeadHours) && (
+                  <p className="text-xs text-muted-foreground">{leadText(bookingLeadHours)}</p>
+                )}
+                {panchang && (
+                  <Card className="border-orange-200 bg-primary/5">
+                    <CardContent className="p-4 text-sm space-y-1">
+                      <p className="font-medium text-foreground">{t("calendar.panchangam")}</p>
+                      <p>
+                        <span className="font-medium">{t("calendar.tithi")}</span> {panchang.tithi} ({panchang.paksha})
+                      </p>
+                      <p>
+                        <span className="font-medium">{t("calendar.nakshatra")}</span> {panchang.nakshatra}
+                      </p>
+                      <p>
+                        <span className="font-medium">{t("calendar.lunarMonth")}</span> {panchang.lunarMonth} — {t("calendar.lunarDay", { day: panchang.lunarDay })}
+                      </p>
+                      <p>
+                        <span className="font-medium">{t("calendar.rahuKalam")}</span> {panchang.rahukaalam}
+                      </p>
+                      {Number(quote?.peakFee || 0) > 0 && (
+                        <Badge className="bg-orange-100 text-orange-800 mt-1">{t("booking.weekendSurge")}</Badge>
+                      )}
+                    </CardContent>
+                  </Card>
+                )}
+              </>
+            }
+          />
 
           {serviceMode === "virtual" && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1953,13 +1970,13 @@ export default function BookingWizard({
               </div>
               <p>
                 <span className="text-muted-foreground">{t("booking.reviewDate")} </span>
-                {bookingDate ? formatDisplayDate(bookingDate) : "—"} {bookingTime}
+                {bookingDate ? formatDisplayDate(bookingDate) : "—"} {formatSlotTime(bookingTime)}
                 {serviceMode === "virtual" ? ` (${customerTimezone})` : ""}
               </p>
-              {durationMinutes ? (
+              {durationFor(tier) ? (
                 <p>
                   <span className="text-muted-foreground">{t("services.duration")} </span>
-                  {t("service.minutes", { count: durationMinutes })}
+                  {durationFor(tier)}
                 </p>
               ) : null}
               {serviceMode === "virtual" ? (
@@ -2117,7 +2134,11 @@ export default function BookingWizard({
         </Button>
         {currentStep < 4 ? (
           <Button
-            className="bg-primary hover:bg-primary/90"
+            // Lighter until a date and time are chosen; clicking it still says what is missing.
+            className={cn(
+              "bg-primary hover:bg-primary/90",
+              currentStep === 2 && (!bookingDate || !bookingTime) && "opacity-60",
+            )}
             onClick={handleNextStep}
             disabled={currentStep === 1 && serviceMode === "virtual" && vpnBlocked}
           >
@@ -2175,7 +2196,7 @@ export default function BookingWizard({
               {draftOffer
                 ? t("booking.draftBody", {
                     date: formatDisplayDate(String(draftOffer.bookingDate || "")),
-                    time: String(draftOffer.bookingTime || "").slice(0, 5),
+                    time: formatSlotTime(String(draftOffer.bookingTime || "")),
                   })
                 : null}
             </AlertDialogDescription>

@@ -82,6 +82,8 @@ export type AdminServiceForm = {
   premium_dakshina_share_percent?: number | null;
   requires_muhurta: boolean;
   duration_minutes: number;
+  /** Premium bookings; null = same as duration_minutes. Left out by admin screens without the field. */
+  premium_duration_minutes?: number | null;
   pujaris_required: number;
   basic_pujaris_required: number | null;
   standard_pujaris_required: number | null;
@@ -89,6 +91,8 @@ export type AdminServiceForm = {
   virtual_available: boolean;
   active: boolean;
   samagri_available: boolean;
+  /** Customers can buy the samagri kit on Standard/virtual bookings. Off by default. */
+  samagri_kit_addon_enabled?: boolean;
   alankaram_available: boolean;
   food_available: boolean;
   image_path: string;
@@ -158,6 +162,7 @@ export function emptyAdminServiceForm(): AdminServiceForm {
     virtual_available: false,
     active: false,
     samagri_available: true,
+    samagri_kit_addon_enabled: false,
     alankaram_available: false,
     food_available: false,
     image_path: "",
@@ -232,6 +237,15 @@ export function buildAdminServicePayload(form: AdminServiceForm): Record<string,
         : Math.min(100, Math.max(0, Number(form.premium_dakshina_share_percent))),
     muhurta_fee_paise: muhurtaFee,
     duration_minutes: Math.max(15, Math.round(Number(form.duration_minutes) || 90)),
+    // Not sent by a screen without the field, so the server keeps what is saved.
+    ...(form.premium_duration_minutes !== undefined
+      ? {
+          premium_duration_minutes:
+            Number(form.premium_duration_minutes) > 0
+              ? Math.max(15, Math.round(Number(form.premium_duration_minutes)))
+              : null,
+        }
+      : {}),
     required_level: clampServiceRequiredLevel(Number(form.required_level) || 2),
     pujaris_required: Math.min(20, Math.max(1, Math.round(Number(form.pujaris_required) || 1))),
     basic_pujaris_required: null,

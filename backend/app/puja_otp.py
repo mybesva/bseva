@@ -18,6 +18,7 @@ from app.audit import write_audit
 from app.booking_tracking import location_window_minutes, within_pre_start_minutes
 from app.domain import hours_until
 from app.platform_config import get_setting
+from app.puja_duration import DEFAULT_MINUTES, booking_duration_minutes
 from app.security import hash_password, verify_password
 
 logger = logging.getLogger("bseva.puja_otp")
@@ -92,20 +93,16 @@ def within_start_window(db: Session, booking_date, start_time, *, minutes: int |
     return within_pre_start_minutes(db, booking_date, start_time, minutes=mins)
 
 
-def service_duration_minutes(db: Session, booking: dict) -> int:
+def _booking_minutes(db: Session, booking: dict) -> int:
     try:
-        raw = db.execute(
-            text("SELECT duration_minutes FROM services WHERE id = CAST(:id AS uuid)"),
-            {"id": str(booking.get("service_id"))},
-        ).scalar()
-        return max(1, int(raw or 90))
+        return max(1, booking_duration_minutes(db, booking.get("id")) or DEFAULT_MINUTES)
     except Exception:
         return 90
 
 
 def expected_end_utc(db: Session, booking: dict) -> datetime:
-    """started_at + service duration, else scheduled start + duration (IST wall clock)."""
-    duration = service_duration_minutes(db, booking)
+    """started_at + the booking's duration, else scheduled start + duration (IST wall clock)."""
+    duration = _booking_minutes(db, booking)
     started = booking.get("started_at")
     if started:
         if isinstance(started, str):

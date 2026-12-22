@@ -342,7 +342,10 @@ def notify_pujaris_new_offer(
         from app.routers.notifications import create_notification, pujari_booking_link
     except Exception:
         return
-    body = f"New {service_name or 'puja'} request ({booking_number}) near you — accept or decline in Bookings."
+    from app.puja_duration import number_with_duration
+
+    number = number_with_duration(db, booking_id, booking_number)
+    body = f"New {service_name or 'puja'} request ({number}) near you — accept or decline in Bookings."
     link = pujari_booking_link(booking_id) if booking_id else "/pujari/bookings"
     from app.whatsapp import msg91
 
@@ -361,7 +364,7 @@ def notify_pujaris_new_offer(
                 message_vars={
                     "service": service_name or "Puja",
                     "service_id": service_id,
-                    "number": booking_number,
+                    "number": number,
                 },
             )
         except Exception:

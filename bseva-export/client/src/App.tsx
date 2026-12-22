@@ -92,6 +92,7 @@ import AdminPricingRules from "./pages/admin/PricingRules";
 import AdminPermissionsPage from "./pages/admin/AdminPermissions";
 import SupportPage, { CustomerSupportPage, PujariSupportPage } from "./pages/Support";
 import HeadRatingsPage from "./pages/HeadRatings";
+import HeadBookingsPage from "./pages/pujari/HeadBookingsPage";
 import CustomerInvoicesPage from "./pages/customer/InvoicesPage";
 import CustomerRewardsPage from "./pages/customer/RewardsPage";
 import SevaHub from "./pages/seva/SevaHub";
@@ -147,6 +148,7 @@ function Router() {
       <Route path="/pujari/notifications" component={PujariNotificationsPage} />
       <Route path="/pujari" component={PujariDashboard} />
       <Route path="/pujari/head-ratings" component={HeadRatingsPage} />
+      <Route path="/pujari/head/bookings" component={HeadBookingsPage} />
       <Route path="/pujari/head/pujaris/:id">{() => <HeadPujariDetailPage />}</Route>
       <Route path="/pujari/head/pujaris">{() => <HeadPujarisPage />}</Route>
       <Route path="/pujari/onboarding" component={PujariOnboarding} />

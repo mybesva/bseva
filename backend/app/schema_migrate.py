@@ -453,6 +453,8 @@ _FOUNDATION_STMTS = [
     "ALTER TABLE services ADD COLUMN IF NOT EXISTS dakshina_amount_paise INTEGER",
     "ALTER TABLE services ADD COLUMN IF NOT EXISTS premium_dakshina_amount_paise INTEGER",
     "ALTER TABLE services ADD COLUMN IF NOT EXISTS premium_dakshina_share_percent NUMERIC",
+    "ALTER TABLE services ADD COLUMN IF NOT EXISTS premium_duration_minutes INTEGER",
+    "ALTER TABLE services ADD COLUMN IF NOT EXISTS samagri_kit_addon_enabled BOOLEAN NOT NULL DEFAULT FALSE",
     # Pujari penalties may overdraw the wallet; apply_wallet guards every other change.
     "ALTER TABLE wallets DROP CONSTRAINT IF EXISTS wallets_balance_paise_check",
     "ALTER TABLE users ADD COLUMN IF NOT EXISTS first_name TEXT",
@@ -509,6 +511,21 @@ _FOUNDATION_STMTS = [
       ON fcm_device_tokens (user_id)
       WHERE active = TRUE
     """,
+    """
+    CREATE TABLE IF NOT EXISTS user_app_versions (
+      user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      app TEXT NOT NULL,
+      platform TEXT NOT NULL CHECK (platform IN ('ios', 'android')),
+      version TEXT NOT NULL,
+      build TEXT,
+      os_version TEXT,
+      first_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY (user_id, app, platform)
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_user_app_versions_app ON user_app_versions (app, platform, last_seen_at DESC)",
+    "ALTER TABLE user_app_versions ENABLE ROW LEVEL SECURITY",
     "ALTER TABLE services ADD COLUMN IF NOT EXISTS virtual_domestic_price_paise INTEGER",
     "ALTER TABLE services ADD COLUMN IF NOT EXISTS virtual_international_price_paise INTEGER",
     "ALTER TABLE bookings ADD COLUMN IF NOT EXISTS customer_timezone TEXT",

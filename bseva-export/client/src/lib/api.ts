@@ -472,8 +472,7 @@ export const rupees = (paise: number | null | undefined) => {
   return `₹${n.toLocaleString("en-IN", { minimumFractionDigits: frac, maximumFractionDigits: frac })}`;
 };
 
-/** Download a signed-in file (PDF etc.) from `/api/v1{path}`; filename from Content-Disposition. */
-export async function downloadAuthorizedPdf(path: string, fallbackName: string) {
+async function fetchPdf(path: string): Promise<Response> {
   const token = getToken();
   const res = await fetch(`${apiBase()}/api/v1${path}`, {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
@@ -483,6 +482,16 @@ export async function downloadAuthorizedPdf(path: string, fallbackName: string) 
     const detail = (data as { detail?: unknown }).detail;
     throw new Error(parseApiErrorDetail(detail, "").message || "Could not download PDF");
   }
+  return res;
+}
+
+export async function fetchPdfBlob(path: string): Promise<Blob> {
+  return (await fetchPdf(path)).blob();
+}
+
+/** Download a signed-in file (PDF etc.) from `/api/v1{path}`; filename from Content-Disposition. */
+export async function downloadAuthorizedPdf(path: string, fallbackName: string) {
+  const res = await fetchPdf(path);
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);
   const cd = res.headers.get("Content-Disposition") || "";

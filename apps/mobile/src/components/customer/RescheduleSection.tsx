@@ -1,17 +1,16 @@
-import { rupees } from "@bseva/config";
+import { bookingLeadNotice, formatSlotTime, isSlotTooSoon, rupees } from "@bseva/config";
 import { useQuery } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { useState } from "react";
 import { View } from "react-native";
-import { DatePickerField } from "@/components/DatePickerField";
-import { TimePicker } from "@/components/TimePicker";
+import { DateTimeSlots } from "@/components/DateTimeSlots";
 import { AppText, Card, ErrorBanner, PrimaryButton } from "@/components/ui";
 import { useI18n } from "@/providers/I18nProvider";
 import { apiClient } from "@/services/api";
 import { openChargeCheckout } from "@/services/onlinePayment";
 import { useAppTheme } from "@/theme/ThemeContext";
 import { showSuccessAlert } from "@/utils/actionFeedback";
-import { formatDisplaySlot } from "@/utils/formatDate";
+import { formatDisplayDate } from "@/utils/formatDate";
 
 type Summary = {
   eligible: boolean;
@@ -41,11 +40,22 @@ type Summary = {
   }[];
 };
 
-const slot = (date: string, time: string) => formatDisplaySlot(date, time.slice(0, 5));
+const slot = (date: string, time: string) => `${formatDisplayDate(date)} ${formatSlotTime(time)}`;
 const stamp = (iso: string) => new Date(iso).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
 const feeText = (paise: number) => (paise ? `Fee ${rupees(paise)}` : "Free");
 
-export function RescheduleSection({ bookingId, onChanged }: { bookingId: string; onChanged: () => void }) {
+export function RescheduleSection({
+  bookingId,
+  timeZone = "Asia/Kolkata",
+  durationMinutes,
+  onChanged,
+}: {
+  bookingId: string;
+  /** The puja's clock: the customer's own zone for a virtual puja. */
+  timeZone?: string;
+  durationMinutes?: number | null;
+  onChanged: () => void;
+}) {
   const { colors } = useAppTheme();
   const { t } = useI18n();
   const q = useQuery({
@@ -57,7 +67,7 @@ export function RescheduleSection({ bookingId, onChanged }: { bookingId: string;
   const walletEnabled = paymentConfigQ.data?.wallet_enabled !== false;
   const [step, setStep] = useState<"closed" | "slot" | "pay">("closed");
   const [date, setDate] = useState("");
-  const [time, setTime] = useState("10:00");
+  const [time, setTime] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -77,12 +87,14 @@ export function RescheduleSection({ bookingId, onChanged }: { bookingId: string;
         const checkout = out.checkout;
         setStep("closed");
         setDate("");
+        setTime("");
         router.push(`/customer/payment/charge/${checkout.payment_id}`);
         await openChargeCheckout(checkout);
         return;
       }
       setStep("closed");
       setDate("");
+      setTime("");
       await q.refetch();
       onChanged();
       showSuccessAlert(
@@ -114,7 +126,7 @@ export function RescheduleSection({ bookingId, onChanged }: { bookingId: string;
             {fee ? "" : " (Free)"}
           </AppText>
         ) : null}
-        <ErrorBanner message={error} />
+        <ErrorBanner message={step === "slot" ? null : error} />
         {performance ? (
           <AppText color={colors.mutedForeground}>
             {performance.name}: {(performance.rating.average ?? 0).toFixed(1)}/5 ({performance.rating.count}) ·{" "}
@@ -130,13 +142,42 @@ export function RescheduleSection({ bookingId, onChanged }: { bookingId: string;
               Your booking and payment stay the same. The current pujari is released and the puja goes out to available
               pujaris for the new time.
             </AppText>
-            <DatePickerField value={date} onChange={setDate} leadHours={info.lead_hours} label="New Date" />
-            <TimePicker value={time} onChange={setTime} />
+            <DateTimeSlots
+              date={date}
+              time={time}
+              onDateChange={(iso) => {
+                setDate(iso);
+                setError(null);
+              }}
+              onTimeChange={(hm) => {
+                setTime(hm);
+                setError(null);
+              }}
+              leadHours={info.lead_hours}
+              timeZone={timeZone}
+              durationMinutes={durationMinutes}
+              dateLabel="New Date"
+            />
+            {/* Repeated here: the banner at the top of the card is off screen from this button. */}
+            {error ? (
+              <AppText variant="small" color={colors.destructive}>
+                {error}
+              </AppText>
+            ) : null}
             <PrimaryButton
               title="Continue"
+              faded={!date || !time}
               onPress={() => {
-                setError(date ? null : "Choose a new date");
-                if (date) setStep("pay");
+                const notice = bookingLeadNotice(info.lead_hours);
+                const problem = !date
+                  ? "Choose a new date"
+                  : !time
+                    ? t("web.muhurta.needTime")
+                    : isSlotTooSoon(date, time, info.lead_hours, timeZone)
+                      ? t(notice.key, notice.key === "booking.leadDays" ? { days: notice.days } : { count: notice.count })
+                      : null;
+                setError(problem);
+                if (!problem) setStep("pay");
               }}
             />
             <PrimaryButton title="Cancel" variant="outline" onPress={() => setStep("closed")} />

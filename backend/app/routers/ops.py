@@ -645,6 +645,22 @@ def service_preparation_public(
     return view
 
 
+@router.get("/services/{service_id}/samagri-list/pdf")
+def service_samagri_list_pdf(service_id: UUID, db: Session = Depends(get_db)):
+    """The puja's complete samagri list to download before booking (English)."""
+    from fastapi.responses import Response
+
+    from app.samagri_pdf import service_samagri_pdf
+
+    result = service_samagri_pdf(db, str(service_id))
+    if not result:
+        raise HTTPException(404, "The samagri list for this puja is not ready yet")
+    name, data = result
+    return Response(
+        content=data, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{name}"'}
+    )
+
+
 @router.get("/admin/services/{service_id}/preparation-content")
 def get_prep_content(service_id: str, user=Depends(require_any_permission("view_samagri", "manage_samagri", "view_services")), db: Session = Depends(get_db)):
     rows = db.execute(
@@ -755,6 +771,8 @@ def update_config(body: SettingIn, user=Depends(require_permission("manage_confi
 
             if not active_gateway():
                 raise HTTPException(400, "Set up the online payment gateway before switching the customer wallet off.")
+    if body.key == "pay_inside_app_enabled" and not isinstance(body.value, bool):
+        raise HTTPException(400, "Pay inside the app must be on (true) or off (false)")
     if body.key == "customer_fee_gateway" and body.value not in ("auto", "cashfree", "razorpay"):
         raise HTTPException(400, 'Fee gateway must be "auto", "cashfree" or "razorpay"')
     if body.key in ("payment_gateway_fee_percent", "cashfree_fee_percent"):
@@ -766,6 +784,13 @@ def update_config(body: SettingIn, user=Depends(require_permission("manage_confi
             raise HTTPException(400, "The gateway fee must be between 0 and 10 percent")
     if body.key in ("payment_gateway_name", "cashfree_fee_name") and not str(body.value or "").strip():
         raise HTTPException(400, "Enter the name shown on invoices")
+    if body.key in ("booking_slot_start", "booking_slot_end", "booking_slot_minutes"):
+        from app.booking_slots import check_slot_setting
+
+        try:
+            body.value = check_slot_setting(db, body.key, body.value)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from None
     set_setting(db, body.key, body.value, str(user["id"]))
     write_audit(db, str(user["id"]), "config_update", "platform_settings", body.key)
     db.commit()

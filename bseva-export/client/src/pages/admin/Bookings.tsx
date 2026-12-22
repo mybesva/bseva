@@ -462,6 +462,9 @@ export default function Bookings() {
                     {["pending", "pending_acceptance"].includes(b.status) && (
                       <div className="text-xs text-amber-700">Awaiting acceptance</div>
                     )}
+                    {b.assigned_by_head_name && (
+                      <div className="whitespace-normal text-xs text-muted-foreground">Assigned by Head Pujari {b.assigned_by_head_name}</div>
+                    )}
                   </PersonCell>
                 </TableCell>
                 <TableCell className="px-3 py-2.5 tabular-nums">

@@ -5,16 +5,17 @@ import {
   savedAddressLines,
   customerBookablePackages,
   defaultBookingSlot,
+  formatSlotTime,
   isBookingDateTimeBeforeLead,
   isCalendarDayDisabled,
   isDeathRelatedService,
-  isoDateFromLocalDate,
+  isSlotTooSoon,
   rupees,
   VIRTUAL_COUNTRIES,
   type CustomerBookablePackage,
 } from "@bseva/config";
-import { formatPujaDuration } from "@bseva/locales";
-import type { CustomerAddress, LegalPolicy, Quote } from "@bseva/types";
+import { formatPujaDuration, packageDurationMinutes } from "@bseva/locales";
+import type { BookingPreparation, CustomerAddress, LegalPolicy, Quote } from "@bseva/types";
 import { formatAddressLines } from "@bseva/validation";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Ionicons } from "@expo/vector-icons";
@@ -24,9 +25,9 @@ import { Alert, Pressable, ScrollView, Switch, View, type LayoutChangeEvent } fr
 import { useQuery } from "@tanstack/react-query";
 import { BookingMapLocation } from "@/components/BookingMapLocation";
 import { DatePickerField } from "@/components/DatePickerField";
+import { DateTimeSlots } from "@/components/DateTimeSlots";
 import { SelectField } from "@/components/SelectField";
 import { MuhurtaConsultation, type MuhurtaReceipt } from "@/components/MuhurtaConsultation";
-import { TimePicker } from "@/components/TimePicker";
 import { InlineLink } from "@/components/InlineLink";
 import { LegalAcceptRow } from "@/components/LegalAcceptRow";
 import { ScreenHeader } from "@/components/ScreenHeader";
@@ -38,6 +39,7 @@ import { useAppTheme } from "@/theme/ThemeContext";
 import { useAuth } from "@/providers/AuthProvider";
 import { useI18n } from "@/providers/I18nProvider";
 import { formatDisplayDate } from "@/utils/formatDate";
+import { shareServiceSamagriList } from "@/utils/samagriListShare";
 
 type BookingDraft = {
   idempotencyKey: string;
@@ -142,22 +144,29 @@ export default function BookService() {
     queryFn: () => apiClient.legal() as Promise<LegalPolicy[]>,
   });
   const svc = serviceQ.data;
+  const samagriListQ = useQuery({
+    queryKey: ["service-samagri-list", svc?.id, lang],
+    queryFn: () => apiClient.servicePreparation(svc!.id) as Promise<BookingPreparation>,
+    enabled: Boolean(svc?.id),
+  });
   const [step, setStep] = useState(1);
+  const [samagriBusy, setSamagriBusy] = useState(false);
   const [pkg, setPkg] = useState<CustomerBookablePackage>("standard");
   const [mode, setMode] = useState<"in_person" | "virtual">(initialMode === "virtual" ? "virtual" : "in_person");
   const [calendar] = useState("lunar");
-  const [date, setDate] = useState(() => {
-    const d = new Date();
-    d.setDate(d.getDate() + 1);
-    return isoDateFromLocalDate(d);
-  });
-  const [time, setTime] = useState("10:00");
+  // Neither is filled in for the customer: a preset day was easily booked by mistake.
+  const [date, setDate] = useState("");
+  const [time, setTime] = useState("");
   const [address, setAddress] = useState("");
   const [city, setCity] = useState("");
   const [lat, setLat] = useState<number | null>(null);
   const [lng, setLng] = useState<number | null>(null);
   const [quote, setQuote] = useState<Quote | null>(null);
-  const [includeSamagri, setIncludeSamagri] = useState(false);
+  // What the customer switched on (kept in the draft). It only counts while the kit is on sale for this puja, so a
+  // draft from before the admin turned it off never adds the kit.
+  const [samagriChosen, setIncludeSamagri] = useState(false);
+  const samagriKitForSale = svc?.samagri_available !== false && svc?.samagri_kit_addon_enabled === true;
+  const includeSamagri = samagriChosen && samagriKitForSale;
   const [includeAlankaram, setIncludeAlankaram] = useState(false);
   const [includeFood, setIncludeFood] = useState(false);
   const [customerCountry, setCustomerCountry] = useState("IN");
@@ -201,7 +210,7 @@ export default function BookService() {
   const panchang = useQuery({
     queryKey: ["panchang", date, calendar],
     queryFn: () => apiClient.panchang(date, calendar) as Promise<Record<string, unknown>>,
-    enabled: step >= 2,
+    enabled: step >= 2 && Boolean(date),
   });
   useEffect(() => {
     if (!hydrated) return;
@@ -241,11 +250,11 @@ export default function BookService() {
     if (!slug || !hydrated || step < 2) return;
     const draft: BookingDraft = {
       idempotencyKey, step, pkg, mode, calendar, date, time, address, city, lat, lng,
-      includeSamagri, includeAlankaram, includeFood, customerCountry, customerTimezone,
+      includeSamagri: samagriChosen, includeAlankaram, includeFood, customerCountry, customerTimezone,
       instructions, recurring, recurringCount, selectedDates, doorNumber, landmark, locationSelection, newAddressLabel,
     };
     void AsyncStorage.setItem(`bseva.booking-draft.${slug}`, JSON.stringify(draft));
-  }, [slug, hydrated, idempotencyKey, step, pkg, mode, calendar, date, time, address, city, lat, lng, includeSamagri, includeAlankaram, includeFood, customerCountry, customerTimezone, instructions, recurring, recurringCount, selectedDates, doorNumber, landmark, locationSelection, newAddressLabel]);
+  }, [slug, hydrated, idempotencyKey, step, pkg, mode, calendar, date, time, address, city, lat, lng, samagriChosen, includeAlankaram, includeFood, customerCountry, customerTimezone, instructions, recurring, recurringCount, selectedDates, doorNumber, landmark, locationSelection, newAddressLabel]);
 
   const savedLocations = useMemo(() => addressesQ.data || [], [addressesQ.data]);
 
@@ -370,12 +379,23 @@ export default function BookService() {
   // Premium home pujas include the samagri kit at no extra cost where the puja offers a kit (same rule as the server).
   const premiumIncludesSamagri = mode !== "virtual" && showSamagri && samagriListPaise > 0;
   const samagriInPremium = pkg === "premium" && premiumIncludesSamagri;
+  const showSamagriOption = samagriInPremium || samagriKitForSale;
+  const hasAddons = showSamagriOption || alankaramOffered || showAlankaramComingSoon || showFood;
+  // No button until the puja's list has been reviewed (or when it could not be loaded).
+  const samagriList =
+    showSamagri && !samagriInPremium && samagriListQ.data?.verified && samagriListQ.data.items?.length
+      ? samagriListQ.data
+      : null;
   const foodPrice = Number(svc?.food_price_paise || (quote as Quote | null)?.foodListPrice || 0);
   const pujariCount =
     pkg === "premium"
       ? Number(svc?.premium_pujaris_required || svc?.pujaris_required || 2)
       : Number(svc?.standard_pujaris_required || svc?.pujaris_required || 1);
-  const durationMinutes = Number(svc?.duration_minutes || 0);
+  const durationMinutes = packageDurationMinutes(svc, pkg);
+  const durationLine = (key: "standard" | "premium") => {
+    const text = formatPujaDuration(lang, packageDurationMinutes(svc, key));
+    return text ? `\n${t("services.duration")}: ${text}` : "";
+  };
   const cancellationPolicy = (Array.isArray(legalQ.data) ? legalQ.data : []).find((p) => p.slug === "cancellation_policy");
 
   function restoreDraft(d: StoredDraft) {
@@ -437,7 +457,7 @@ export default function BookService() {
     }
     Alert.alert(
       t("booking.draftTitle"),
-      t("booking.draftBody", { date: formatDisplayDate(draftDate), time: draftTime }),
+      t("booking.draftBody", { date: formatDisplayDate(draftDate), time: formatSlotTime(draftTime) }),
       [
         { text: t("booking.draftStartOver"), onPress: startOver },
         {
@@ -452,21 +472,21 @@ export default function BookService() {
     );
   }, [storedDraft, svc?.id]);
 
-  // A new booking starts on the first date and time the puja's notice period allows. It was always "tomorrow
-  // 10:00", which a 48-hour puja does not allow: the calendar greyed the day out while it stayed selected.
-  const defaultSlotApplied = useRef(false);
-  useEffect(() => {
-    if (!hydrated || !svc || defaultSlotApplied.current) return;
-    defaultSlotApplied.current = true;
-    if (restoredDraft.current) return;
-    const slot = defaultBookingSlot(leadHours);
-    setDate(slot.date);
-    setTime(slot.time);
-  }, [hydrated, svc?.id, leadHours]);
-
   function formatPlusPrice(paise: number) {
     if (paise <= 0) return "—";
     return `+ ${rupees(paise)}`;
+  }
+
+  async function downloadSamagriList() {
+    if (!svc) return;
+    setSamagriBusy(true);
+    try {
+      await shareServiceSamagriList({ id: String(svc.id), slug: String(svc.slug || slug) });
+    } catch {
+      Alert.alert(t("mobile.samagriList"), t("web.booking.samagriDownloadFailed"));
+    } finally {
+      setSamagriBusy(false);
+    }
   }
 
   function requestAddon(kind: "samagri" | "alankaram" | "food", checked: boolean) {
@@ -523,12 +543,12 @@ export default function BookService() {
         mode,
         timezone: mode === "virtual" ? customerTimezone : undefined,
       }),
-    enabled: !!svc && step >= 2 && /^\d{2}:\d{2}/.test(time),
+    enabled: !!svc && step >= 2 && Boolean(date) && /^\d{2}:\d{2}/.test(time),
   });
+  // The puja's clock: India for a puja at home, the customer's own for a virtual one (as on the server).
+  const slotTimeZone = mode === "virtual" ? customerTimezone : "Asia/Kolkata";
   const leadBlocked =
-    startValidQ.isSuccess && startValidQ.data
-      ? !startValidQ.data.valid
-      : isBookingDateTimeBeforeLead(date, time, leadHours);
+    isSlotTooSoon(date, time, leadHours, slotTimeZone) || (startValidQ.isSuccess && startValidQ.data?.valid === false);
 
   useEffect(() => {
     if (availablePackages.length && !availablePackages.includes(pkg)) {
@@ -561,7 +581,7 @@ export default function BookService() {
       return false;
     }
     if (leadBlocked) {
-      focusField("date", leadText(leadHours));
+      focusField("time", leadText(leadHours));
       return false;
     }
     if (mode === "in_person") {
@@ -835,7 +855,10 @@ export default function BookService() {
                 selected={pkg === "standard"}
                 onPress={() => setPkg("standard")}
                 title={t("booking.standard")}
-                subtitle={t("booking.pujarisIncluded", { count: Number(svc.standard_pujaris_required || svc.pujaris_required || 1) })}
+                subtitle={
+                  t("booking.pujarisIncluded", { count: Number(svc.standard_pujaris_required || svc.pujaris_required || 1) }) +
+                  durationLine("standard")
+                }
                 right={svc.standard_price_paise ? rupees(svc.standard_price_paise) : undefined}
               />
             ) : null}
@@ -846,6 +869,7 @@ export default function BookService() {
                 title={t("booking.premium")}
                 subtitle={
                   t("booking.pujarisIncluded", { count: Number(svc.premium_pujaris_required || svc.pujaris_required || 2) }) +
+                  durationLine("premium") +
                   (premiumIncludesSamagri ? `\n${t("booking.premiumDescWithSamagri")}` : "")
                 }
                 right={rupees(svc.premium_price_paise)}
@@ -880,29 +904,26 @@ export default function BookService() {
                 {t("calendar.tithi")} {String(panchang.data.tithi || "—")} · {t("calendar.nakshatra")} {String(panchang.data.nakshatra || "—")} · {t("calendar.rahuKalam")} {String(panchang.data.rahukaalam || "—")}
               </AppText>
             ) : null}
-            <View onLayout={trackY("date")}>
-              <DatePickerField
-                value={date}
-                onChange={(iso) => {
-                  setDate(iso);
-                  clearFieldError("date", "time");
-                }}
-                leadHours={leadHours}
-                label={t("booking.selectDate")}
-                hint={leadText(leadHours)}
-                error={errorFor("date")}
-              />
-            </View>
-            <View onLayout={trackY("time")} style={{ gap: 6 }}>
-              <TimePicker
-                value={time.slice(0, 5)}
-                onChange={(hm) => {
-                  setTime(hm);
-                  clearFieldError("date", "time");
-                }}
-              />
-              {errorFor("time") ? <AppText variant="small" color={colors.destructive}>{errorFor("time")}</AppText> : null}
-            </View>
+            <DateTimeSlots
+              date={date}
+              time={time}
+              onDateChange={(iso) => {
+                setDate(iso);
+                clearFieldError("date", "time");
+              }}
+              onTimeChange={(hm) => {
+                setTime(hm);
+                clearFieldError("time");
+              }}
+              leadHours={leadHours}
+              timeZone={slotTimeZone}
+              durationMinutes={durationMinutes}
+              dateHint={leadText(leadHours)}
+              dateError={errorFor("date")}
+              timeError={errorFor("time")}
+              onDateLayout={trackY("date")}
+              onTimeLayout={trackY("time")}
+            />
             {mode === "virtual" ? (
               <>
                 <AppText variant="small">{t("booking.yourCountry")}</AppText>
@@ -1101,7 +1122,7 @@ export default function BookService() {
                 serviceName={svc.name}
                 requiresMuhurtham={Boolean(svc.requires_muhurta)}
                 feePaise={Number(svc.muhurta_fee_paise || 0)}
-                defaultDate={date}
+                defaultDate={date || defaultBookingSlot(leadHours).date}
                 defaultTime={time || "10:00"}
                 receipt={muhurtaReceipt}
                 onBooked={setMuhurtaReceipt}
@@ -1122,6 +1143,8 @@ export default function BookService() {
                 <PrimaryButton
                   title={t("mobile.next")}
                   loading={startValidQ.isFetching}
+                  // Lighter until a date and time are chosen; tapping it still says what is missing.
+                  faded={!date || !time}
                   onPress={async () => {
                     if (!validateStep2()) return;
                     await checkPhysicalAvailability();
@@ -1170,7 +1193,7 @@ export default function BookService() {
                 {t("booking.pujarisIncluded", { count: pujariCount })}
               </AppText>
               <AppText variant="small">
-                {t("booking.reviewDate")} {formatDisplayDate(date)} {time}
+                {t("booking.reviewDate")} {formatDisplayDate(date)} {formatSlotTime(time)}
                 {mode === "virtual" ? ` (${customerTimezone})` : ""}
               </AppText>
               {durationMinutes > 0 ? (
@@ -1215,9 +1238,25 @@ export default function BookService() {
                 </AppText>
               </View>
             </Card>
+            {samagriList ? (
+              <Card style={{ gap: 10 }}>
+                <AppText>{t("mobile.samagriList")}</AppText>
+                <AppText variant="small" color={colors.mutedForeground}>{t("booking.samagriListNote")}</AppText>
+                <PrimaryButton
+                  title={t("web.booking.downloadSamagri")}
+                  variant="outline"
+                  loading={samagriBusy}
+                  disabled={samagriBusy}
+                  onPress={() => void downloadSamagriList()}
+                />
+              </Card>
+            ) : null}
+            {hasAddons ? (
             <Card style={{ gap: 10 }}>
               <AppText>
-                {alankaramOffered || showAlankaramComingSoon
+                {!showSamagriOption
+                  ? t("booking.optionalAddons")
+                  : alankaramOffered || showAlankaramComingSoon
                   ? t("booking.samagriAlankaramOptional")
                   : t("booking.samagriOptional")}
               </AppText>
@@ -1247,7 +1286,7 @@ export default function BookService() {
                   </AppText>
                 </View>
               ) : null}
-              {showSamagri && !samagriInPremium ? (
+              {samagriKitForSale && !samagriInPremium ? (
                 <View
                   style={{
                     flexDirection: "row",
@@ -1358,6 +1397,7 @@ export default function BookService() {
                 </View>
               ) : null}
             </Card>
+            ) : null}
             {quote ? (
               <Card style={{ gap: 6 }}>
                 <AppText variant="small" color={colors.mutedForeground}>

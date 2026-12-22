@@ -1,4 +1,5 @@
 import { rupees } from "@bseva/config";
+import { formatPujaDuration, packageDurationMinutes } from "@bseva/locales";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { ScrollView, View } from "react-native";
 import { useQuery } from "@tanstack/react-query";
@@ -39,6 +40,14 @@ export default function ServiceDetail() {
       </Screen>
     );
   }
+  const durationLine = (pkg: string) => {
+    const duration = formatPujaDuration(lang, packageDurationMinutes(s, pkg));
+    return duration ? (
+      <AppText variant="small" color={colors.mutedForeground}>
+        {t("services.duration")}: {duration}
+      </AppText>
+    ) : null;
+  };
   return (
     <Screen>
       <ScreenHeader title={<PujaTitle name={s.name} onDark numberOfLines={1} />} back />
@@ -54,12 +63,14 @@ export default function ServiceDetail() {
             <AppText variant="price" color={colors.primary}>
               {rupees(s.standard_price_paise)}
             </AppText>
+            {durationLine("standard")}
             {s.premium_price_paise ? (
               <>
                 <AppText variant="small" style={{ marginTop: 8 }}>
                   {t("booking.premium")}
                 </AppText>
                 <AppText variant="price">{rupees(s.premium_price_paise)}</AppText>
+                {durationLine("premium")}
               </>
             ) : null}
           </Card>

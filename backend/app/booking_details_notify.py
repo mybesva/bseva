@@ -19,10 +19,12 @@ from urllib.parse import quote_plus
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.puja_duration import BOOKING_DURATION_SQL
+
 logger = logging.getLogger("bseva.booking_details_notify")
 
-_BOOKING_SQL = """
-    SELECT b.*, s.name AS service_name, s.duration_minutes,
+_BOOKING_SQL = f"""
+    SELECT b.*, s.name AS service_name, {BOOKING_DURATION_SQL} AS duration_minutes,
            cu.name AS customer_name, cu.email AS customer_email, cu.preferred_language AS customer_language,
            pu.name AS pujari_name, pu.email AS pujari_email
     FROM bookings b

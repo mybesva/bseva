@@ -63,7 +63,14 @@ def order_id_for(booking_number: str, attempt: int) -> str:
     return f"{booking_number}-{attempt}"[:45]
 
 
-def checkout_payload(pay: dict) -> dict:
+def pay_inside_app(db: Session, provider: str) -> bool:
+    """Should the B-Seva app open this payment inside the app (admin setting) instead of on the website?"""
+    from app.platform_config import get_setting
+
+    return provider == "cashfree" and get_setting(db, "pay_inside_app_enabled", False) is True
+
+
+def checkout_payload(db: Session, pay: dict) -> dict:
     provider = gateway(str(pay["provider"]))
     return {
         "provider": pay["provider"],
@@ -73,6 +80,7 @@ def checkout_payload(pay: dict) -> dict:
         "amount_paise": int(pay["amount_paise"]),
         "currency": pay["currency"],
         "expires_at": pay["expires_at"],
+        "in_app": pay_inside_app(db, str(pay["provider"])),
     }
 
 
@@ -184,13 +192,13 @@ def resume_checkout(db: Session, booking_id: str, customer: dict) -> dict:
         except CashfreeError:
             state = None
         if state is None or state.status == "active":
-            return checkout_payload(dict(latest))
+            return checkout_payload(db, dict(latest))
         apply_order_state(db, dict(latest), state)
         b = db.execute(text("SELECT * FROM bookings WHERE id = CAST(:id AS uuid)"), {"id": booking_id}).mappings().one()
         if b["payment_status"] == "paid":
             raise HTTPException(409, "This booking is already paid")
     attempt = int(latest["attempt_no"]) + 1 if latest else 1
-    return checkout_payload(open_order(db, dict(b), customer, attempt=attempt, expires_at=expires))
+    return checkout_payload(db, open_order(db, dict(b), customer, attempt=attempt, expires_at=expires))
 
 
 # ---------------------------------------------------------------- applying verified provider state
