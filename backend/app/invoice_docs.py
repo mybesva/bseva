@@ -20,6 +20,7 @@ from app.document_brand import (
     wrap_html_document,
 )
 from app.platform_config import get_setting
+from app.puja_duration import booking_duration_minutes
 
 logger = logging.getLogger("bseva.invoice")
 
@@ -251,13 +252,8 @@ def _service_snapshot(db: Session, booking: dict) -> tuple[str, int | None]:
     sid = booking.get("service_id")
     if not sid:
         return "Puja", None
-    row = db.execute(
-        text("SELECT name, duration_minutes FROM services WHERE id = CAST(:id AS uuid)"),
-        {"id": str(sid)},
-    ).mappings().first()
-    return str((row or {}).get("name") or "Puja"), (
-        int(row["duration_minutes"]) if row and row.get("duration_minutes") is not None else None
-    )
+    name = db.execute(text("SELECT name FROM services WHERE id = CAST(:id AS uuid)"), {"id": str(sid)}).scalar()
+    return str(name or "Puja"), booking_duration_minutes(db, booking.get("id"))
 
 
 def gateway_fee_label(name: Any) -> str:
@@ -695,20 +691,7 @@ def _invoice_duration_minutes(db: Session, inv: dict[str, Any], snap: dict[str, 
     bid = inv.get("booking_id") or snap.get("booking_id")
     if not bid:
         return None
-    booking_row = db.execute(
-        text(
-            """
-            SELECT s.duration_minutes
-            FROM bookings b
-            JOIN services s ON s.id = b.service_id
-            WHERE CAST(b.id AS text) = :id
-            """
-        ),
-        {"id": str(bid)},
-    ).first()
-    if booking_row and booking_row[0] is not None:
-        return int(booking_row[0])
-    return None
+    return booking_duration_minutes(db, bid)
 
 
 def _invoice_booking_mode(db: Session, inv: dict[str, Any], snap: dict[str, Any]) -> str:
@@ -922,7 +905,7 @@ def render_invoice_html(db: Session, inv: dict[str, Any]) -> str:
     {render_info_box("GST DETAILS", "<br/>".join(html.escape(x) for x in gst_detail_lines(snap, company))) if gst_invoice else ""}
   </div>
   <div class="bseva-doc-table-wrap">
-    <table class="bseva-doc-table">
+    <table class="bseva-doc-table{' bseva-doc-table-gst' if gst_invoice else ''}">
       <thead>
         <tr>
           {_GST_TABLE_HEAD if gst_invoice else _LEGACY_TABLE_HEAD}

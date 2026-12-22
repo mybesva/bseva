@@ -6,7 +6,7 @@ import { formatPujaTitleText } from "@bseva/locales";
 import { DateCalendar } from "@/components/DateCalendar";
 import { AppText, Card, ChoiceChips, ErrorBanner, Field, PrimaryButton } from "@/components/ui";
 import { apiClient } from "@/services/api";
-import { openChargeCheckout } from "@/services/onlinePayment";
+import { openChargeCheckout, useInAppPaymentClosed } from "@/services/onlinePayment";
 import { useAppTheme } from "@/theme/ThemeContext";
 import { useI18n } from "@/providers/I18nProvider";
 import { formatDisplayDate } from "@/utils/formatDate";
@@ -88,6 +88,8 @@ export function MuhurtaConsultation({
     });
     return () => sub.remove();
   }, [checkCharge]);
+  const recheckCharge = useCallback(() => void checkCharge(), [checkCharge]);
+  useInAppPaymentClosed(recheckCharge);
 
   async function confirm() {
     if (!date) {

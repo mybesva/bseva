@@ -533,6 +533,7 @@ def anonymise_user(db: Session, uid: str) -> dict:
         "DELETE FROM pujari_location_pings WHERE pujari_id = CAST(:id AS uuid)",
         "DELETE FROM pujari_profiles WHERE user_id = CAST(:id AS uuid)",
         "DELETE FROM fcm_device_tokens WHERE user_id = CAST(:id AS uuid)",
+        "DELETE FROM user_app_versions WHERE user_id = CAST(:id AS uuid)",
         "DELETE FROM notifications WHERE user_id = CAST(:id AS uuid)",
         "DELETE FROM security_challenges WHERE user_id = CAST(:id AS uuid)",
         "UPDATE ratings SET comment = NULL WHERE from_user_id = CAST(:id AS uuid)",

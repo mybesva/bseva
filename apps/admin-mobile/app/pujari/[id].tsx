@@ -27,6 +27,7 @@ import { useAdmin } from "@/providers/AdminProvider";
 import { useAuth } from "@/providers/AuthProvider";
 import { useI18n } from "@/providers/I18nProvider";
 import { apiClient } from "@/services/api";
+import { appVersionRows, type UserAppVersion } from "@/services/userAppVersions";
 import { downloadAuthorizedFile } from "@/utils/files";
 import { useAppTheme } from "@/theme/ThemeContext";
 
@@ -211,6 +212,8 @@ export default function AdminPujariDetail() {
   const profileRaw = (q.data as { profile?: Draft } | undefined)?.profile;
   const referralCode = (q.data as { referral_code?: string | null } | undefined)?.referral_code ?? null;
   const referrals = (q.data as { referrals?: Referrals } | undefined)?.referrals ?? null;
+  const appSeen = q.data as { app_versions?: UserAppVersion[]; app_version_unknown?: boolean } | undefined;
+  const appRows = appVersionRows(appSeen?.app_versions, appSeen?.app_version_unknown);
   const offerServices = offers.data?.services || [];
   const verifiedIds = useMemo(() => {
     if (verified) return verified;
@@ -318,6 +321,13 @@ export default function AdminPujariDetail() {
         <SuccessBanner message={success} />
         {canEdit ? <PrimaryButton title="Edit Profile" onPress={openEdit} /> : null}
         <PujariSummaryCard p={p} publicId={p.public_id} photoPath={`/admin/pujaris/${id}/photo`} />
+        {appRows.length ? (
+          <InfoSection title="App Version">
+            {appRows.map((r) => (
+              <InfoRow key={r.key} label={r.label} value={r.value} />
+            ))}
+          </InfoSection>
+        ) : null}
         {referrals && (referrals.referred_by || referrals.referred?.length) ? (
           <InfoSection title="Referrals">
             <InfoRow

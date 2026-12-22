@@ -27,8 +27,6 @@ import { pujariStartOpensText } from "@/lib/startCode";
 import {
   downloadSamagriListForBooking,
   printSamagriListForBooking,
-  shareSamagriListForBooking,
-  samagriExportLabels,
 } from "@/lib/downloadSamagriList";
 import { formatPujaDuration } from "@bseva/locales";
 import { hasBookingStarted, isExpiredBooking, isStartCodeOpen, pujariBookingDisplayStatus, startCodeOpensAt } from "@bseva/config";
@@ -170,7 +168,6 @@ export default function BookingDetailPanel({ bookingId, seed, role, onUpdated, c
   const [cancelReasonError, setCancelReasonError] = useState<string | null>(null);
   const [cancelPreview, setCancelPreview] = useState<any>(null);
   const [cancelLoading, setCancelLoading] = useState(false);
-  const samagriLabels = samagriExportLabels(t);
   // With the customer wallet off, "Pay pending booking" is paid online (Cashfree) instead of from the wallet.
   const [walletEnabled, setWalletEnabled] = useState(true);
 
@@ -342,8 +339,19 @@ export default function BookingDetailPanel({ bookingId, seed, role, onUpdated, c
   async function downloadSamagri() {
     try {
       setBusy(true);
-      await downloadSamagriListForBooking(bookingId, samagriLabels);
+      await downloadSamagriListForBooking(bookingId, booking?.booking_number);
       toast.success(t("web.booking.samagriDownloaded"));
+    } catch (e: any) {
+      toast.error(e?.message || t("web.booking.samagriDownloadFailed"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function printSamagri() {
+    try {
+      setBusy(true);
+      await printSamagriListForBooking(bookingId, t("web.preparation.popupBlocked"));
     } catch (e: any) {
       toast.error(e?.message || t("web.booking.samagriDownloadFailed"));
     } finally {
@@ -752,7 +760,7 @@ export default function BookingDetailPanel({ bookingId, seed, role, onUpdated, c
                 <Download className="h-4 w-4 mr-2" />
                 {t("web.booking.downloadSamagri")}
               </Button>
-              <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void printSamagriListForBooking(bookingId, samagriLabels)}>
+              <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void printSamagri()}>
                 <Printer className="h-4 w-4 mr-2" />
                 {t("web.preparation.print")}
               </Button>
@@ -801,7 +809,7 @@ export default function BookingDetailPanel({ bookingId, seed, role, onUpdated, c
             <Download className="h-4 w-4 mr-2" />
             {t("web.booking.downloadSamagri")}
           </Button>
-          <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void printSamagriListForBooking(bookingId, samagriLabels)}>
+          <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void printSamagri()}>
             <Printer className="h-4 w-4 mr-2" />
             {t("web.preparation.print")}
           </Button>

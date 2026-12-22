@@ -36,3 +36,9 @@ describe("hasAdminPermission", () => {
     expect(hasAdminPermission("customer", ["manage_admins"], "manage_admins")).toBe(false);
   });
 });
+
+describe("Head Pujari all pujas link", () => {
+  it("opens the same path in the app", () => {
+    expect(mapNotificationLinkToMobile("/pujari/head/bookings", "consumer")).toBe("/pujari/head/bookings");
+  });
+});

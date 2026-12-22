@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import AppVersionUsers from "@/components/admin/AppVersionUsers";
 import { api } from "@/lib/api";
 
 type Row = {
@@ -172,6 +173,7 @@ export default function AppVersionsCard() {
             </table>
           </div>
         )}
+        <AppVersionUsers />
       </CardContent>
     </Card>
   );

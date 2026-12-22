@@ -169,6 +169,9 @@ def booking_for_role(db: Session, booking: dict, user: dict) -> dict:
     if role in ("admin", "super_admin"):
         data["details_level"] = "full"
         data["pujari_details_visible"] = True
+        from app.head_bookings import head_who_assigned
+
+        data["assigned_by_head_name"] = head_who_assigned(db, data)
         _attach_invite_urls(db, data, reveal_meet=True)
         return _finish()
 

@@ -20,6 +20,10 @@ _DEFAULTS: dict[str, Any] = {
     # Note on the pujari's booking screen when the customer did not take B-Seva's Samagri/Alankaram kit.
     # Blank = the built-in translated text in the pujari's own language.
     "pujari_customer_arranges_samagri_text": "",
+    # Puja time slots customers choose from (they may also enter another time): first and last start, and the gap.
+    "booking_slot_start": "05:00",
+    "booking_slot_end": "20:30",
+    "booking_slot_minutes": 30,
     "pujari_settlement_days": 3,
     "reschedule_enabled": True,
     "reschedule_cutoff_hours": 48,
@@ -42,6 +46,9 @@ _DEFAULTS: dict[str, Any] = {
     # or wallet rewards). Pujari wallets are not affected. Not set (None) = automatic: off wherever an online gateway
     # is configured, on only where there is none (app.customer_wallet). A Super Admin may set it either way.
     "customer_wallet_enabled": None,
+    # B-Seva app: open Cashfree's payment page inside the app instead of on the website. Turn on only after the app
+    # names are approved in the Cashfree dashboard (live payments are refused otherwise). Older apps ignore it.
+    "pay_inside_app_enabled": False,
     # Bank payouts go only to pujari bank / UPI details verified with Cashfree Secure ID (Super Admin only).
     "payout_require_verified_details": True,
     "loyalty_pujari_puja_count": 10,

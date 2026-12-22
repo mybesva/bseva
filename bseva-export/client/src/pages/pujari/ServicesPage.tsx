@@ -9,6 +9,7 @@ import { api, rupees } from "@/lib/api";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/i18n/I18nProvider";
+import { formatPackageDurations } from "@bseva/locales";
 import { PujaTitle } from "@/components/PujaTitle";
 
 type CatalogService = {
@@ -20,6 +21,8 @@ type CatalogService = {
   dakshina_paise: number;
   /** Share on a Premium booking; null when the puja has no Premium price. */
   premium_dakshina_paise?: number | null;
+  duration_minutes?: number | null;
+  premium_duration_minutes?: number | null;
   applied: boolean;
   section_slugs?: string[];
   categories?: { slug?: string; name?: string }[];
@@ -36,7 +39,7 @@ type OffersPayload = {
 };
 
 export default function PujariServicesPage() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const { active: onboardingActive } = usePujariOnboardingGate("services");
   const [walkthroughErrors, setWalkthroughErrors] = useState<Record<string, string>>({});
   const [data, setData] = useState<OffersPayload | null>(null);
@@ -254,6 +257,11 @@ export default function PujariServicesPage() {
                             })}
                           </p>
                         </div>
+                        {s.duration_minutes ? (
+                          <p className="text-xs text-muted-foreground">
+                            {t("services.duration")}: {formatPackageDurations(lang, s.duration_minutes, s.premium_duration_minutes)}
+                          </p>
+                        ) : null}
                         {s.short_description ? (
                           <p className="text-xs text-muted-foreground line-clamp-2">{s.short_description}</p>
                         ) : null}

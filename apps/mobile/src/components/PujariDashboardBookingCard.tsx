@@ -1,6 +1,6 @@
 import { isExpiredBooking, pujariBookingDisplayStatus, rupees } from "@bseva/config";
 import type { Booking } from "@bseva/types";
-import { formatTime } from "@bseva/locales";
+import { formatPujaDuration, formatTime } from "@bseva/locales";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { useState } from "react";
@@ -91,6 +91,22 @@ function BookingMetaBadge({ label, tone = "neutral" }: { label: string; tone?: "
   );
 }
 
+/** How long the booked package takes. */
+function DurationRow({ booking }: { booking: Booking }) {
+  const { t, lang } = useI18n();
+  const { colors } = useAppTheme();
+  const duration = formatPujaDuration(lang, booking.duration_minutes);
+  if (!duration) return null;
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+      <Ionicons name="time-outline" size={14} color={colors.mutedForeground} />
+      <AppText variant="small" color={colors.mutedForeground} style={{ flexShrink: 1 }}>
+        {t("services.duration")}: {duration}
+      </AppText>
+    </View>
+  );
+}
+
 function FeaturedBookingCard({ booking }: { booking: Booking }) {
   const [otpOpen, setOtpOpen] = useState(false);
   const router = useRouter();
@@ -133,6 +149,7 @@ function FeaturedBookingCard({ booking }: { booking: Booking }) {
             {timeLabel ? `, ${timeLabel}` : ""}
           </AppText>
         </View>
+        <DurationRow booking={booking} />
         {location ? (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
             <Ionicons name="location-outline" size={14} color={colors.mutedForeground} />
@@ -229,6 +246,7 @@ function RequestBookingCard({ booking }: { booking: Booking }) {
             {timeLabel ? `, ${timeLabel}` : ""}
           </AppText>
         </View>
+        <DurationRow booking={booking} />
         {location ? (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
             <Ionicons name="location-outline" size={13} color={colors.mutedForeground} />
@@ -290,6 +308,7 @@ function CompactBookingCard({ booking }: { booking: Booking }) {
               {formatHumanDate(booking.booking_date)}
               {booking.start_time ? ` · ${formatTime(booking.start_time, lang)}` : ""}
             </AppText>
+            <DurationRow booking={booking} />
             {location ? (
               <AppText variant="small" color={colors.mutedForeground} numberOfLines={1}>
                 {location}

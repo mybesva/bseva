@@ -1,7 +1,7 @@
 """Booking start validation — same lead-time rules as POST /bookings.
 
-Web uses a free time input; mobile uses any HH:MM. This module validates a
-proposed start without exposing pujari identities or imposing slot grids.
+Customers pick a time slot or enter any other HH:MM (older apps send any HH:MM), so
+the slots are a display setting only: a proposed start is never refused for not being one.
 """
 from __future__ import annotations
 
@@ -113,3 +113,41 @@ def validate_booking_start(
         "buffer_hours": pujari_schedule_buffer_hours(db) if db is not None else 0,
         "timezone": tz if mode_norm == "virtual" else "Asia/Kolkata",
     }
+
+
+SLOT_GAPS = (15, 30, 60, 120)
+
+
+def booking_slot_settings(db: Session) -> dict:
+    """The time slots the booking screens show; the defaults when the saved values do not make a list."""
+    from app.platform_config import _DEFAULTS, get_setting
+
+    keys = ("booking_slot_start", "booking_slot_end", "booking_slot_minutes")
+    for read in (lambda k: get_setting(db, k), _DEFAULTS.get):
+        try:
+            first, last, gap = (read(k) for k in keys)
+            start, end, minutes = parse_start_time(str(first)), parse_start_time(str(last)), int(gap)
+        except (TypeError, ValueError):
+            continue
+        if start <= end and minutes in SLOT_GAPS:
+            break
+    return {"start": start.strftime("%H:%M"), "end": end.strftime("%H:%M"), "minutes": minutes}
+
+
+def check_slot_setting(db: Session, key: str, value: object) -> str | int:
+    """A slot setting as it is stored; ValueError with the reason when it cannot be used."""
+    if key == "booking_slot_minutes":
+        try:
+            gap = int(str(value))
+        except ValueError:
+            gap = 0
+        if gap not in SLOT_GAPS:
+            raise ValueError("The gap between slots must be 15, 30, 60 or 120 minutes")
+        return gap
+    chosen = parse_start_time(str(value or ""))
+    current = booking_slot_settings(db)
+    if key == "booking_slot_start" and chosen > parse_start_time(current["end"]):
+        raise ValueError("The first slot must be before the last slot")
+    if key == "booking_slot_end" and chosen < parse_start_time(current["start"]):
+        raise ValueError("The last slot must be after the first slot")
+    return chosen.strftime("%H:%M")

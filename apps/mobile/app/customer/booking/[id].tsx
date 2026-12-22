@@ -6,11 +6,10 @@ import type { Booking, BookingPreparation, PreparationItem } from "@bseva/types"
 import { normalizePreparationSections, PREPARATION_SECTION_KEYS } from "@bseva/types";
 import { formatPujaDuration } from "@bseva/locales";
 import * as Location from "expo-location";
-import * as FileSystem from "expo-file-system";
-import * as Sharing from "expo-sharing";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { Alert, Linking, Pressable, ScrollView, Share, StyleSheet, View } from "react-native";
+import { shareBookingSamagriList } from "@/utils/samagriListShare";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { LegalAcceptRow } from "@/components/LegalAcceptRow";
 import { ScreenHeader } from "@/components/ScreenHeader";
@@ -114,11 +113,6 @@ function prepItemParts(item: PreparationItem): { name: string; qty: string } {
   return { name, qty: String(item.quantity_text || fromLabel || fallback) };
 }
 
-function prepItemLabel(item: PreparationItem) {
-  const { name, qty } = prepItemParts(item);
-  return qty ? `${name} — ${qty}` : name;
-}
-
 export default function BookingDetail() {
   const { id, returnTo } = useLocalSearchParams<{ id: string; returnTo?: string }>();
   const { user } = useAuth();
@@ -147,6 +141,12 @@ export default function BookingDetail() {
       if (id) void refreshBookingQueries(qc, id, { lists: false });
     }, [id, qc]),
   );
+  const config = useQuery({
+    queryKey: ["public-config"],
+    queryFn: () => apiClient.publicConfig(),
+    enabled: pujariRole,
+  });
+  const [samagriBusy, setSamagriBusy] = useState(false);
   const prep = useQuery({ queryKey: ["prep", id], queryFn: () => apiClient.bookingPreparation(id), enabled: !!id });
   const paymentConfigQ = useQuery({ queryKey: ["payment-config"], queryFn: () => apiClient.paymentConfig() });
   const walletEnabled = paymentConfigQ.data?.wallet_enabled !== false;
@@ -308,36 +308,14 @@ export default function BookingDetail() {
     }
   }
 
-  async function sharePreparation() {
-    const preparation = prep.data as BookingPreparation | undefined;
-    if (!preparation) return;
-    const sections = normalizePreparationSections(preparation);
-    const lines = [
-      t("app.name"),
-      t("app.tagline"),
-      b!.service_name || t("mobile.samagriList"),
-      b!.booking_number ? `${t("mobile.bookingTitle")}: ${b!.booking_number}` : "",
-      "",
-    ];
-    if (typeof preparation.kit_note === "string" && preparation.kit_note) lines.push(preparation.kit_note, "");
-    for (const key of PREPARATION_SECTION_KEYS) {
-      const items = sections[key];
-      if (!items.length) continue;
-      lines.push(t(`web.preparation.section.${key}`));
-      for (const item of items) lines.push(`• ${prepItemLabel(item)}${item.notes ? ` — ${item.notes}` : ""}`);
-      lines.push("");
-    }
-    if (!preparation.verified && !prepPendingOver(b!.status)) lines.push(preparation.pending_message || t("web.preparation.pending"));
+  async function shareSamagriPdf() {
+    setSamagriBusy(true);
     try {
-      const uri = `${FileSystem.cacheDirectory}samagri-${b!.booking_number || b!.id}.txt`;
-      await FileSystem.writeAsStringAsync(uri, lines.filter(Boolean).join("\n"));
-      if (await Sharing.isAvailableAsync()) {
-        await Sharing.shareAsync(uri, { mimeType: "text/plain", dialogTitle: t("mobile.samagriList") });
-      } else {
-        await Share.share({ message: lines.filter(Boolean).join("\n") });
-      }
+      await shareBookingSamagriList({ id: String(b!.id), booking_number: b!.booking_number });
     } catch {
-      Alert.alert(t("mobile.samagriList"), t("web.booking.shareFailed"));
+      Alert.alert(t("mobile.samagriList"), t("web.booking.samagriDownloadFailed"));
+    } finally {
+      setSamagriBusy(false);
     }
   }
 
@@ -375,6 +353,9 @@ export default function BookingDetail() {
   const preparation = prep.data as BookingPreparation | undefined;
   const prepSections = normalizePreparationSections(preparation);
   const selections = preparation?.selections || preparation?.selected_addons || [];
+  // Nothing for the pujari to bring: only say so, as on the pujari website, instead of the customer's own list.
+  const customerArranges =
+    pujari && !prepSections.included_bseva.length && !selections.some((item) => item.selected);
 
   return (
     <Screen>
@@ -523,7 +504,14 @@ export default function BookingDetail() {
           <LiveTrackCard bookingId={b.id} role="customer" />
         ) : null}
 
-        {preparation ? (
+        {preparation && customerArranges ? (
+          <Card style={{ gap: 8 }}>
+            <AppText variant="h3">{t("mobile.preparation")}</AppText>
+            <AppText>
+              {String(config.data?.pujari_customer_arranges_samagri_text || "").trim() || t("web.booking.customerArranges")}
+            </AppText>
+          </Card>
+        ) : preparation ? (
           <Card style={{ gap: 8 }}>
             <AppText variant="h3">{t("mobile.preparation")}</AppText>
             {selections.some((item) => item.selected) ? (
@@ -578,7 +566,15 @@ export default function BookingDetail() {
             {!preparation.verified && preparation.pending_message && !prepPendingOver(b.status) ? (
               <AppText variant="small" color={colors.mutedForeground}>{preparation.pending_message}</AppText>
             ) : null}
-            <PrimaryButton title={`${t("mobile.share")} / ${t("web.preparation.print")}`} variant="outline" onPress={() => void sharePreparation()} />
+            {preparation.verified ? (
+              <PrimaryButton
+                title={t("web.booking.downloadSamagri")}
+                variant="outline"
+                loading={samagriBusy}
+                disabled={samagriBusy}
+                onPress={() => void shareSamagriPdf()}
+              />
+            ) : null}
           </Card>
         ) : null}
 
@@ -604,13 +600,18 @@ export default function BookingDetail() {
             title={
               busyAction === "pay"
                 ? t("mobile.processing")
-                : walletEnabled
+                : walletEnabled && b.status !== "awaiting_payment"
                   ? t("mobile.payWallet")
                   : t("pay.charge.payOnline", { amount: rupees(Number(b.total_paise)) })
             }
             loading={busyAction === "pay"}
             disabled={busy}
             onPress={() => {
+              // A new booking whose online payment was not finished: its own payment screen can continue it.
+              if (b.status === "awaiting_payment") {
+                router.push(`/customer/payment/${b.id}`);
+                return;
+              }
               let checkout: ChargeCheckout | null | undefined;
               void run(
                 "pay",
@@ -638,6 +639,8 @@ export default function BookingDetail() {
         {!pujari && !datePassed && !customerStarted ? (
           <RescheduleSection
             bookingId={b.id}
+            timeZone={b.mode === "virtual" && b.customer_timezone ? String(b.customer_timezone) : undefined}
+            durationMinutes={b.duration_minutes}
             onChanged={() => void refreshBookingQueries(qc, id)}
           />
         ) : null}

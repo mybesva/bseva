@@ -26,6 +26,7 @@ export default function PujariMore() {
     { href: "/pujari/profile", label: t("mobile.profile"), icon: "person-outline" as const },
     ...(profile.data?.is_head_pujari
       ? [
+          { href: "/pujari/head/bookings", label: t("nav.allPujas"), icon: "list-outline" as const },
           { href: "/pujari/head/pujaris", label: t("nav.pujariDirectory"), icon: "people-outline" as const },
           { href: "/pujari/head/ratings", label: t("nav.headRatings"), icon: "star-outline" as const },
         ]

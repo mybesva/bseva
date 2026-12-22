@@ -29,6 +29,7 @@ import { nextSort, personLocation, SortableHead, StaticHead, type SortDir } from
 import { PREFERRED_LANGUAGES } from "@/lib/languages";
 import { AdminPager, DEFAULT_PAGE_SIZE, parsePage, parsePageSize } from "@/components/AdminPager";
 import { useAdminCan } from "@/hooks/useAdminPermissions";
+import { AppVersionFilter, AppVersionInfo } from "@/components/admin/AppVersionInfo";
 import { ReferralCountChip, ReferredByCell } from "@/components/admin/Referrals";
 
 const emptyForm = { name: "", email: "", phone: "", password: "", location: "" };
@@ -48,27 +49,31 @@ export default function CustomersPage() {
   const [, setLocation] = useLocation();
   const params = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
   const statusFilter = params.get("status") || "all";
+  const appFilter = params.get("app") || "all";
   const sortBy = params.get("sort") || "created_at";
   const sortDir = (params.get("dir") === "asc" ? "asc" : "desc") as SortDir;
   const pageSize = parsePageSize(params.get("size"));
   const urlPage = parsePage(params.get("page"));
   const [q, setQ] = useState(params.get("q") || "");
 
-  function updateFilters(next: { status?: string; q?: string; sort?: string; dir?: SortDir; page?: number; size?: number }) {
+  function updateFilters(next: { status?: string; app?: string; q?: string; sort?: string; dir?: SortDir; page?: number; size?: number }) {
     const sp = new URLSearchParams();
     const st = next.status ?? statusFilter;
+    const appVersion = next.app ?? appFilter;
     const query = next.q ?? q;
     const sort = next.sort ?? sortBy;
     const dir = next.dir ?? sortDir;
     const size = next.size ?? pageSize;
     const resetPage =
       next.status !== undefined ||
+      next.app !== undefined ||
       next.q !== undefined ||
       next.sort !== undefined ||
       next.dir !== undefined ||
       next.size !== undefined;
     const p = next.page ?? (resetPage ? 1 : urlPage);
     if (st && st !== "all") sp.set("status", st);
+    if (appVersion !== "all") sp.set("app", appVersion);
     if (query.trim()) sp.set("q", query.trim());
     if (sort && sort !== "created_at") sp.set("sort", sort);
     if (dir && dir !== "desc") sp.set("dir", dir);
@@ -86,6 +91,7 @@ export default function CustomersPage() {
     const qs = new URLSearchParams({ role: "customer", page: String(p), page_size: String(pageSize) });
     if (statusFilter === "blocked") qs.set("blocked", "true");
     if (statusFilter === "active") qs.set("blocked", "false");
+    if (appFilter !== "all") qs.set("app_version", appFilter);
     const qParam = (params.get("q") || "").trim();
     if (qParam) qs.set("q", qParam);
     if (sortBy) qs.set("sort", sortBy);
@@ -230,6 +236,7 @@ export default function CustomersPage() {
             </SelectContent>
           </Select>
         </div>
+        <AppVersionFilter value={appFilter} onChange={(app) => updateFilters({ app })} />
         <div className="flex gap-2 flex-1 min-w-[12.5rem]">
           <Input
             placeholder="Search ID, name, email, phone, location"
@@ -264,6 +271,7 @@ export default function CustomersPage() {
             <SortableHead label="Phone" column="phone" sortBy={sortBy} sortDir={sortDir} onSort={(c) => updateFilters(nextSort(sortBy, sortDir, c))} />
             <SortableHead label="Location" column="location" sortBy={sortBy} sortDir={sortDir} onSort={(c) => updateFilters(nextSort(sortBy, sortDir, c))} />
             <SortableHead label="Language" column="language" sortBy={sortBy} sortDir={sortDir} onSort={(c) => updateFilters(nextSort(sortBy, sortDir, c))} />
+            <StaticHead label="App Version" />
             <SortableHead label="Status" column="status" sortBy={sortBy} sortDir={sortDir} onSort={(c) => updateFilters(nextSort(sortBy, sortDir, c))} />
             <StaticHead />
           </TableRow>
@@ -312,6 +320,9 @@ export default function CustomersPage() {
                     </option>
                   ))}
                 </select>
+              </TableCell>
+              <TableCell>
+                <AppVersionInfo versions={u.app_versions} unknown={u.app_version_unknown} />
               </TableCell>
               <TableCell>
                 <Badge variant={u.blocked ? "destructive" : "secondary"}>{u.blocked ? "Blocked" : "Active"}</Badge>

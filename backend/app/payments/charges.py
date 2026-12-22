@@ -62,7 +62,9 @@ def return_url(payment_id: str) -> str:
     return f"{settings.public_app_url.rstrip('/')}/payment/return?payment_id={payment_id}"
 
 
-def checkout_payload(pay: dict) -> dict:
+def checkout_payload(db: Session, pay: dict) -> dict:
+    from app.payments.service import pay_inside_app
+
     provider = gateway(str(pay["provider"]))
     return {
         "payment_id": str(_meta(pay).get("group") or pay["id"]),
@@ -73,6 +75,7 @@ def checkout_payload(pay: dict) -> dict:
         "amount_paise": int(pay["amount_paise"]),
         "currency": pay["currency"],
         "expires_at": pay["expires_at"],
+        "in_app": pay_inside_app(db, str(pay["provider"])),
     }
 
 
@@ -183,7 +186,7 @@ def start_charge(
         db, purpose=purpose, customer=customer, amount_paise=amount_paise, subject_id=subject_id,
         booking_id=booking_id, meta=m, reference=reference, attempt=1, expires_at=expires,
     )
-    return checkout_payload(pay)
+    return checkout_payload(db, pay)
 
 
 def start_reschedule_charge(db: Session, quote: dict, customer: dict, *, new_date: date, new_time: time) -> dict:
@@ -253,7 +256,7 @@ def resume_charge(db: Session, payment_id: str, customer: dict) -> dict:
         except CashfreeError:
             state = None
         if state is None or state.status == "active":
-            return checkout_payload(latest)
+            return checkout_payload(db, latest)
         # The open attempt finished at the provider: apply it (commits) and decide again from fresh rows.
         refresh_charge(db, latest)
         rows = _load_group(db, payment_id, customer, lock=True)
@@ -276,7 +279,7 @@ def resume_charge(db: Session, payment_id: str, customer: dict) -> dict:
         attempt=int(latest["attempt_no"]) + 1,
         expires_at=expires,
     )
-    return checkout_payload(pay)
+    return checkout_payload(db, pay)
 
 
 def _customer(db: Session, user_id: str) -> dict:

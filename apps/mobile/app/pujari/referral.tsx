@@ -6,6 +6,7 @@ import { AppText, Card, LoadingBlock, PrimaryButton, Screen } from "@/components
 import { apiClient } from "@/services/api";
 import { translatedTokenLabel } from "@bseva/config";
 import { useI18n } from "@/providers/I18nProvider";
+import { referralShareMessage } from "@/utils/referralShare";
 
 type ReferralRow = { name?: string; status?: string };
 
@@ -46,7 +47,7 @@ export default function PujariReferral() {
             title={t("rewards.share")}
             onPress={async () => {
               if (!code) return;
-              await Share.share({ message: t("mobile.referralShare", { code }) });
+              await Share.share({ message: referralShareMessage(t("mobile.referralShare", { code }), code, "pujari") });
             }}
           />
         </Card>

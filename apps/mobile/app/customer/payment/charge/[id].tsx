@@ -7,7 +7,7 @@ import { ScreenHeader } from "@/components/ScreenHeader";
 import { AppText, Card, ErrorBanner, LoadingBlock, PrimaryButton, Screen } from "@/components/ui";
 import { useI18n } from "@/providers/I18nProvider";
 import { apiClient } from "@/services/api";
-import { openChargeCheckout } from "@/services/onlinePayment";
+import { openChargeCheckout, useInAppPaymentClosed } from "@/services/onlinePayment";
 import { useAppTheme } from "@/theme/ThemeContext";
 
 // Result of an online charge (reschedule fee, Muhurtham consultation, Seva registration, later-date booking pay).
@@ -35,6 +35,7 @@ export default function ChargeStatusScreen() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const polls = useRef(0);
+  const [round, setRound] = useState(0);
 
   const check = useCallback(async () => {
     if (!id) return;
@@ -69,7 +70,16 @@ export default function ChargeStatusScreen() {
       if (timer) clearTimeout(timer);
       sub.remove();
     };
-  }, [check]);
+  }, [check, round]);
+
+  // Checking may have run out while the customer was still on the payment page: start it again.
+  const recheckNow = useCallback(() => {
+    // Never leave the earlier "did not go through" (and its pay button) up while the new result is on its way.
+    setView((v) => (v === "failed" || v === "pending" ? "checking" : v));
+    polls.current = 0;
+    setRound((n) => n + 1);
+  }, []);
+  useInAppPaymentClosed(recheckNow);
 
   useEffect(() => {
     if (FINAL.includes(view)) polls.current = POLL_LIMIT;

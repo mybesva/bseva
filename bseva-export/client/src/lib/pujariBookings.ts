@@ -14,6 +14,8 @@ export type PujariBookingRow = {
     bookingNumber: string;
     bookingDate: Date | string | null;
     bookingTime: string | null;
+    /** The booked package's duration. */
+    durationMinutes?: number | null;
     location: string;
     city: string | null;
     status: string;
@@ -52,6 +54,7 @@ export function mapApiBooking(b: any): PujariBookingRow {
       bookingNumber: b.booking_number,
       bookingDate: b.booking_date,
       bookingTime: b.start_time,
+      durationMinutes: b.duration_minutes ? Number(b.duration_minutes) : null,
       location: b.location_label,
       city: b.location_label,
       status: b.status,

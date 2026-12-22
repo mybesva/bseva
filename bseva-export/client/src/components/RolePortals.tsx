@@ -13,6 +13,7 @@ import {
   Clock,
   Landmark,
   Sparkles,
+  ClipboardList,
   ListChecks,
   Star,
   Gift,
@@ -59,6 +60,7 @@ const customerNav: NavItem[] = [
 const pujariNav: NavItem[] = [
   { labelKey: "nav.dashboard", href: "/pujari", icon: LayoutDashboard },
   { labelKey: "nav.bookings", href: "/pujari/bookings", icon: Calendar },
+  { labelKey: "nav.allPujas", href: "/pujari/head/bookings", icon: ClipboardList },
   { labelKey: "nav.availability", href: "/pujari/availability", icon: Clock },
   { labelKey: "pujari.serviceOffers", href: "/pujari/services", icon: ListChecks },
   { labelKey: "nav.earnings", href: "/pujari/earnings", icon: Wallet },
@@ -74,7 +76,7 @@ const pujariNav: NavItem[] = [
   { labelKey: "nav.about", href: "/about", icon: Info },
 ];
 
-const HEAD_ONLY_LINKS = new Set(["/pujari/head-ratings", "/pujari/head/pujaris"]);
+const HEAD_ONLY_LINKS = new Set(["/pujari/head/bookings", "/pujari/head-ratings", "/pujari/head/pujaris"]);
 
 function PortalShell({
   role,

@@ -16,6 +16,7 @@ from app.document_brand import (
 )
 from app.invoice_docs import company_snapshot, format_duration_minutes, paise_inr
 from app.preparation import checklist_groups, checklist_item_label, get_booking_preparation
+from app.puja_duration import BOOKING_DURATION_SQL
 
 def receipt_pdf_filename(booking_number: str) -> str:
     safe = re.sub(r"[^A-Za-z0-9.-]+", "_", str(booking_number or "receipt")).strip("_")
@@ -27,10 +28,10 @@ def _load_booking_row(db: Session, booking_id: str) -> dict[str, Any] | None:
     try:
         row = db.execute(
             text(
-                """
+                f"""
                 SELECT b.*, cu.name AS customer_name, cu.phone AS customer_phone, cu.email AS customer_email,
                        pu.name AS pujari_name, pu.phone AS pujari_phone, s.name AS service_name,
-                       s.duration_minutes
+                       {BOOKING_DURATION_SQL} AS duration_minutes
                 FROM bookings b
                 JOIN users cu ON cu.id = b.customer_id
                 LEFT JOIN users pu ON pu.id = b.pujari_id
@@ -46,10 +47,10 @@ def _load_booking_row(db: Session, booking_id: str) -> dict[str, Any] | None:
         return _with_booking_duration(dict(row))
     row = db.execute(
         text(
-            """
+            f"""
             SELECT b.*, cu.name AS customer_name, cu.phone AS customer_phone, cu.email AS customer_email,
                    pu.name AS pujari_name, pu.phone AS pujari_phone, s.name AS service_name,
-                   s.duration_minutes
+                   {BOOKING_DURATION_SQL} AS duration_minutes
             FROM bookings b
             JOIN users cu ON cu.id = b.customer_id
             LEFT JOIN users pu ON pu.id = b.pujari_id

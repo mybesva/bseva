@@ -76,6 +76,7 @@ export function PrimaryButton({
   onPress,
   disabled,
   loading,
+  faded,
   variant = "primary",
   icon,
 }: {
@@ -83,6 +84,8 @@ export function PrimaryButton({
   onPress?: () => void;
   disabled?: boolean;
   loading?: boolean;
+  /** Looks inactive but can still be tapped, to say what is missing. */
+  faded?: boolean;
   variant?: "primary" | "outline" | "ghost" | "navy";
   /** Optional Ionicons name shown before the title. */
   icon?: keyof typeof Ionicons.glyphMap;
@@ -114,7 +117,7 @@ export function PrimaryButton({
         minHeight: 48,
         alignItems: "center",
         justifyContent: "center",
-        opacity: disabled || loading ? 0.55 : pressed ? 0.85 : 1,
+        opacity: disabled || loading || faded ? 0.55 : pressed ? 0.85 : 1,
       })}
     >
       {loading ? (

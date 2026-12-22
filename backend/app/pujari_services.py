@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.platform_config import get_setting
 from app.pricing import DEFAULT_DAKSHINA_SHARE_PERCENT, dakshina_fixed_paise, dakshina_share_percent
+from app.puja_duration import package_duration_minutes
 
 logger = logging.getLogger(__name__)
 
@@ -168,6 +169,7 @@ def list_catalog_services_for_offers(db: Session) -> list[dict]:
                 SELECT id, name, slug, short_description, description, category, required_level,
                        basic_price_paise, standard_price_paise, premium_price_paise,
                        main_puja_price_paise, duration_minutes, active, pricing_status,
+                       (to_jsonb(services) ->> 'premium_duration_minutes')::int AS premium_duration_minutes,
                        display_order, dakshina_share_percent,
                        (to_jsonb(services) ->> 'dakshina_amount_paise')::int AS dakshina_amount_paise,
                        (to_jsonb(services) ->> 'premium_dakshina_amount_paise')::int AS premium_dakshina_amount_paise,
@@ -308,6 +310,8 @@ def _service_row_payload(db: Session, s: dict, applied_ids: set[str]) -> dict:
         "slug": s.get("slug"),
         "short_description": s.get("short_description") or s.get("description"),
         "duration_minutes": s.get("duration_minutes"),
+        # Only when Premium is offered; the same as Standard unless the admin set its own.
+        "premium_duration_minutes": package_duration_minutes(s, "premium") if s.get("premium_price_paise") else None,
         "standard_price_paise": int(s.get("standard_price_paise") or 0),
         "catalog_price_paise": base if base > 0 else DEFAULT_CATALOG_BASE_PAISE,
         "dakshina_paise": dakshina_paise_for_service(db, s),

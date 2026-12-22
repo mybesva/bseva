@@ -33,10 +33,13 @@ import {
 import { useAdmin } from "@/providers/AdminProvider";
 import { useI18n } from "@/providers/I18nProvider";
 import { apiClient } from "@/services/api";
+import { appVersionRows, type UserAppVersion } from "@/services/userAppVersions";
 import { useAppTheme } from "@/theme/ThemeContext";
 import { PullToRefresh } from "@/components/PullToRefresh";
 
 type CustomerRow = {
+  app_versions?: UserAppVersion[];
+  app_version_unknown?: boolean;
   id: string;
   public_id?: string;
   name?: string;
@@ -153,6 +156,11 @@ function CustomerManageModal({
             <AppText variant="small" color={colors.mutedForeground} style={{ fontFamily: "monospace", marginTop: 4 }}>
               {customer.public_id || "—"}
             </AppText>
+            {appVersionRows(customer.app_versions, customer.app_version_unknown).map((r) => (
+              <AppText key={r.key} variant="small" color={colors.mutedForeground} style={{ marginTop: 4 }}>
+                {r.label}: {r.value}
+              </AppText>
+            ))}
             <AppText variant="small" color={colors.mutedForeground} style={{ marginTop: 4 }}>
               {customer.email || "—"}
             </AppText>

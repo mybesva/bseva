@@ -368,6 +368,17 @@ export {
   isCalendarDayBeforeLead,
   isCalendarDayDisabled,
 } from "./bookingLeadTime";
+export {
+  DEFAULT_BOOKING_SLOTS,
+  bookingEndTime,
+  bookingSlotGroups,
+  formatSlotDate,
+  formatSlotTime,
+  isSlotTooSoon,
+  normalizeBookingSlots,
+  type BookingSlotConfig,
+  type BookingSlotPeriod,
+} from "./bookingSlots";
 export { isDeathRelatedService } from "./serviceCategories";
 export {
   DEFAULT_SEVA_SERVICE_TYPE,
@@ -514,3 +525,4 @@ export * from "./legal";
 
 // Missing pujari profile fields -> translated names (web, app and admin).
 export { isPujariFieldMissing, PUJARI_MISSING_LABEL_KEYS, pujariMissingLabelKeys } from "./pujariMissing";
+export * from "./headBookings";
