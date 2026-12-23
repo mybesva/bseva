@@ -14,11 +14,14 @@ export type UserAppVersion = {
   outdated: boolean;
 };
 
+/** A phone on an app released before version tracking: it never tells us its version, only when it was opened. */
+export type OldAppPhone = { platform: "ios" | "android"; last_opened_at: string | null };
+
 export const APP_VERSION_FILTERS = [
   { value: "all", label: "All" },
   { value: "latest", label: "Latest version" },
   { value: "old", label: "Old version" },
-  { value: "unknown", label: "Not known" },
+  { value: "unknown", label: "Old app (no version)" },
 ];
 
 const phoneName = (platform: string) => (platform === "ios" ? "iPhone" : "Android");
@@ -27,9 +30,14 @@ function lastOpened(iso: string | null) {
   return iso ? new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "—";
 }
 
+/** "Old app, last opened 4 Dec". Only the last 30 days are listed, so the year is not needed. */
+export function oldAppText(iso?: string | null) {
+  return iso ? `Old app, last opened ${new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}` : "Old app";
+}
+
 /** The app version a customer or pujari has on each phone, from what their app last reported. */
-export function AppVersionInfo({ versions, unknown }: { versions?: UserAppVersion[]; unknown?: boolean }) {
-  if (!versions?.length && !unknown) return <span className="text-muted-foreground">—</span>;
+export function AppVersionInfo({ versions, oldPhones }: { versions?: UserAppVersion[]; oldPhones?: OldAppPhone[] }) {
+  if (!versions?.length && !oldPhones?.length) return <span className="text-muted-foreground">—</span>;
   return (
     <div className="space-y-1.5 whitespace-nowrap text-sm">
       {(versions || []).map((v) => (
@@ -48,11 +56,11 @@ export function AppVersionInfo({ versions, unknown }: { versions?: UserAppVersio
           </div>
         </div>
       ))}
-      {unknown ? (
-        <div className="text-xs text-muted-foreground" title="Uses an app released before version tracking">
-          {versions?.length ? "Other phone: not known" : "Not known (older app)"}
+      {(oldPhones || []).map((p) => (
+        <div key={p.platform} className="text-xs text-muted-foreground" title="This app is too old to send its version">
+          {phoneName(p.platform)}: {oldAppText(p.last_opened_at)}
         </div>
-      ) : null}
+      ))}
     </div>
   );
 }

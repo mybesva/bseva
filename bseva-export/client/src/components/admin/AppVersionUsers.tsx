@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "wouter";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
+import { oldAppText } from "@/components/admin/AppVersionInfo";
 import { adminPath } from "@/const";
 import { api } from "@/lib/api";
 
@@ -14,6 +15,7 @@ type Row = {
   total: number;
   updated: number;
   unknown: number;
+  unknown_last_opened_at?: string | null;
   versions: { version: string; users: number; outdated: boolean }[];
 };
 
@@ -40,8 +42,9 @@ export default function AppVersionUsers() {
     <div className="mt-6 border-t pt-4" data-testid="app-version-users">
       <h3 className="font-semibold">Users On Each Version</h3>
       <p className="mb-3 text-sm text-muted-foreground">
-        Signed-in users who opened the app in the last {data?.days ?? 30} days. <strong>Not known</strong> means an app released
-        before this tracking; it is counted only when the phone receives our notifications.
+        Signed-in users who opened the app in the last {data?.days ?? 30} days. <strong>Old app</strong> means the user has not
+        updated yet: that app is too old to send its version. The date is when any of those users last opened it. It is counted
+        only when the phone receives our notifications.
       </p>
       {!data ? (
         <p className="text-sm text-muted-foreground">Loading…</p>
@@ -52,7 +55,7 @@ export default function AppVersionUsers() {
           {rows.map((r) => {
             const lines = [
               ...r.versions.map((v) => ({ name: v.version, users: v.users, old: v.outdated, filter: v.outdated ? "old" : "latest" }) as const),
-              ...(r.unknown ? [{ name: "Not known", users: r.unknown, old: false, filter: "unknown" } as const] : []),
+              ...(r.unknown ? [{ name: oldAppText(r.unknown_last_opened_at), users: r.unknown, old: false, filter: "unknown" } as const] : []),
             ];
             return (
               <div key={r.key} className="rounded-lg border p-3" data-testid={`app-version-users-${r.key}`}>

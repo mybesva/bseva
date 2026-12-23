@@ -7,6 +7,11 @@ type Dict = Record<string, string>;
 // Hindi in Marathi/Kannada/Tamil (copied from Hindi in mobileCoverage). `_one` keys are the singular forms
 // ("1 booking"); the key without the suffix is used for every other count.
 const en: Dict = {
+  "pujari.booking.samagriIncluded": "Samagri Included",
+  "pujari.booking.bringWithYou": "You Need to Bring With You",
+  "pujari.booking.premiumBring": "This is a Premium puja. You need to bring the samagri.",
+  "pujari.booking.kitBring": "The customer chose the samagri kit. You need to bring the samagri.",
+  "pujari.booking.alsoIncluded": "Also included: {{items}}",
   "seva.filter.pujaBookings": "Puja Bookings",
   "seva.filter.groupPuja": "Group Puja",
   "mobile.pujaBooking": "Puja Booking",
@@ -19,6 +24,11 @@ const en: Dict = {
 };
 
 const hi: Dict = {
+  "pujari.booking.samagriIncluded": "सामग्री शामिल है",
+  "pujari.booking.bringWithYou": "आपको साथ लाना है",
+  "pujari.booking.premiumBring": "यह प्रीमियम पूजा है। सामग्री आपको लानी है।",
+  "pujari.booking.kitBring": "ग्राहक ने सामग्री किट चुनी है। सामग्री आपको लानी है।",
+  "pujari.booking.alsoIncluded": "यह भी शामिल है: {{items}}",
   "seva.filter.pujaBookings": "पूजा बुकिंग",
   "seva.filter.groupPuja": "सामूहिक पूजा",
   "mobile.pujaBooking": "पूजा बुकिंग",
@@ -59,6 +69,11 @@ const hi: Dict = {
 };
 
 const te: Dict = {
+  "pujari.booking.samagriIncluded": "సామగ్రి చేర్చబడింది",
+  "pujari.booking.bringWithYou": "మీరు వెంట తీసుకురావాల్సినవి",
+  "pujari.booking.premiumBring": "ఇది ప్రీమియం పూజ. సామగ్రి మీరే తీసుకురావాలి.",
+  "pujari.booking.kitBring": "కస్టమర్ సామగ్రి కిట్ ఎంచుకున్నారు. సామగ్రి మీరే తీసుకురావాలి.",
+  "pujari.booking.alsoIncluded": "ఇవి కూడా ఉన్నాయి: {{items}}",
   "seva.filter.pujaBookings": "పూజ బుకింగ్‌లు",
   "seva.filter.groupPuja": "సామూహిక పూజ",
   "mobile.pujaBooking": "పూజ బుకింగ్",
@@ -99,6 +114,13 @@ const te: Dict = {
 };
 
 const mr: Dict = {
+  "pujari.booking.samagriIncluded": "सामग्री समाविष्ट आहे",
+  "pujari.booking.bringWithYou": "तुम्हाला सोबत आणायचे आहे",
+  "pujari.booking.premiumBring": "ही प्रीमियम पूजा आहे. सामग्री तुम्हाला आणायची आहे.",
+  "pujari.booking.kitBring": "ग्राहकाने सामग्री किट निवडले आहे. सामग्री तुम्हाला आणायची आहे.",
+  "pujari.booking.alsoIncluded": "हे देखील समाविष्ट आहे: {{items}}",
+  "mobile.samagri": "सामग्री",
+  "mobile.alankaram": "अलंकरण",
   "seva.filter.pujaBookings": "पूजा बुकिंग",
   "seva.filter.groupPuja": "सामूहिक पूजा",
   "mobile.pujaBooking": "पूजा बुकिंग",
@@ -153,6 +175,12 @@ const mr: Dict = {
 };
 
 const kn: Dict = {
+  "pujari.booking.samagriIncluded": "ಸಾಮಗ್ರಿ ಒಳಗೊಂಡಿದೆ",
+  "pujari.booking.bringWithYou": "ನೀವು ಜೊತೆಗೆ ತರಬೇಕಾದವು",
+  "pujari.booking.premiumBring": "ಇದು ಪ್ರೀಮಿಯಂ ಪೂಜೆ. ಸಾಮಗ್ರಿಯನ್ನು ನೀವೇ ತರಬೇಕು.",
+  "pujari.booking.kitBring": "ಗ್ರಾಹಕರು ಸಾಮಗ್ರಿ ಕಿಟ್ ಆಯ್ಕೆ ಮಾಡಿದ್ದಾರೆ. ಸಾಮಗ್ರಿಯನ್ನು ನೀವೇ ತರಬೇಕು.",
+  "pujari.booking.alsoIncluded": "ಇವೂ ಸೇರಿವೆ: {{items}}",
+  "mobile.alankaram": "ಅಲಂಕಾರ",
   "seva.filter.pujaBookings": "ಪೂಜಾ ಬುಕಿಂಗ್‌ಗಳು",
   "seva.filter.groupPuja": "ಸಾಮೂಹಿಕ ಪೂಜೆ",
   "mobile.pujaBooking": "ಪೂಜಾ ಬುಕಿಂಗ್",
@@ -215,6 +243,12 @@ const kn: Dict = {
 };
 
 const ta: Dict = {
+  "pujari.booking.samagriIncluded": "சாமகிரி சேர்க்கப்பட்டுள்ளது",
+  "pujari.booking.bringWithYou": "நீங்கள் உடன் கொண்டு வர வேண்டியவை",
+  "pujari.booking.premiumBring": "இது பிரீமியம் பூஜை. சாமகிரியை நீங்களே கொண்டு வர வேண்டும்.",
+  "pujari.booking.kitBring": "வாடிக்கையாளர் சாமகிரி கிட்டைத் தேர்ந்தெடுத்துள்ளார். சாமகிரியை நீங்களே கொண்டு வர வேண்டும்.",
+  "pujari.booking.alsoIncluded": "இவையும் சேர்க்கப்பட்டுள்ளன: {{items}}",
+  "mobile.alankaram": "அலங்காரம்",
   "seva.filter.pujaBookings": "பூஜை முன்பதிவுகள்",
   "seva.filter.groupPuja": "கூட்டுப் பூஜை",
   "mobile.pujaBooking": "பூஜை முன்பதிவு",
@@ -277,6 +311,11 @@ const ta: Dict = {
 };
 
 const ml: Dict = {
+  "pujari.booking.samagriIncluded": "സാമഗ്രി ഉൾപ്പെടുന്നു",
+  "pujari.booking.bringWithYou": "നിങ്ങൾ കൂടെ കൊണ്ടുവരേണ്ടവ",
+  "pujari.booking.premiumBring": "ഇത് പ്രീമിയം പൂജയാണ്. സാമഗ്രി നിങ്ങൾ കൊണ്ടുവരണം.",
+  "pujari.booking.kitBring": "ഉപഭോക്താവ് സാമഗ്രി കിറ്റ് തിരഞ്ഞെടുത്തു. സാമഗ്രി നിങ്ങൾ കൊണ്ടുവരണം.",
+  "pujari.booking.alsoIncluded": "ഇവയും ഉൾപ്പെടുന്നു: {{items}}",
   "seva.filter.pujaBookings": "പൂജ ബുക്കിംഗുകൾ",
   "seva.filter.groupPuja": "സമൂഹ പൂജ",
   "mobile.pujaBooking": "പൂജ ബുക്കിംഗ്",

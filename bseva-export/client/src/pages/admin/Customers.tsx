@@ -322,7 +322,7 @@ export default function CustomersPage() {
                 </select>
               </TableCell>
               <TableCell>
-                <AppVersionInfo versions={u.app_versions} unknown={u.app_version_unknown} />
+                <AppVersionInfo versions={u.app_versions} oldPhones={u.app_version_unknown_phones} />
               </TableCell>
               <TableCell>
                 <Badge variant={u.blocked ? "destructive" : "secondary"}>{u.blocked ? "Blocked" : "Active"}</Badge>

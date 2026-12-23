@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app import rate_limit
 from app.audit import write_audit
+from app.booking_visibility import area_only, pujari_details_open
 from app.db import get_db
 from app.deps import current_user
 from app.domain import row_dict
@@ -417,6 +418,10 @@ def _serialize(db: Session, ticket: dict, user: dict) -> dict:
     d["reopen_until"] = until
     if _admin(user):
         return d
+    b = d["booking"]
+    if b and user.get("role") in ("pujari", "head_pujari") and not pujari_details_open(db, b):
+        # Before the details open, the chat shows the pujari the area only, like the booking page.
+        b["location_label"], b["address"] = area_only(b.get("location_label") or b.get("address")), None
     return sanitize_ticket_for_user(d)
 
 

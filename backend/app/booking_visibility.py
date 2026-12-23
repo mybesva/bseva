@@ -15,8 +15,23 @@ def pujari_hours_before_full(db: Session) -> float:
     return float(get_setting(db, "pujari_full_booking_details_before_hours", 20))
 
 
+def area_only(location_label: str | None) -> str | None:
+    """The last part of an address (the area), which a pujari sees before the full details open."""
+    return str(location_label).split(",")[-1].strip() if location_label else location_label
+
+
 def can_pujari_see_full(db: Session, booking_date: date, start: time) -> bool:
     return hours_until(booking_date, start) <= pujari_hours_before_full(db)
+
+
+def pujari_details_open(db: Session, booking: dict) -> bool:
+    """booking_for_role's rule for a booking summary (booking_status, and dates as sent to the apps)."""
+    if booking.get("booking_status") in ("in_progress", "completed", "cancelled"):
+        return True
+    day, start = booking.get("booking_date"), booking.get("start_time")
+    if not day or not start:
+        return False
+    return can_pujari_see_full(db, date.fromisoformat(str(day)[:10]), time.fromisoformat(str(start)))
 
 
 # What the customer pays and how. The pujari sees only their own amount (pujari_payable_paise) and the
@@ -237,7 +252,11 @@ def booking_for_role(db: Session, booking: dict, user: dict) -> dict:
             data["pujari_details_visible"] = True
             data["location_unlock_hours"] = int(pujari_hours_before_full(db))
             raw_name = str(data.get("customer_name") or "").strip()
-            if raw_name:
+            if not within_window:
+                # No customer name before the details window, also when the booking is cancelled before it.
+                data.pop("customer_name", None)
+                data.pop("customer_display_name", None)
+            elif raw_name:
                 parts = [p for p in raw_name.split() if p]
                 if len(parts) == 1:
                     data["customer_name"] = parts[0][0].upper() + "." if parts[0] else "Customer"
@@ -254,8 +273,7 @@ def booking_for_role(db: Session, booking: dict, user: dict) -> dict:
                 ):
                     data.pop(k, None)
                 if data.get("location_label"):
-                    parts = str(data["location_label"]).split(",")
-                    data["location_label"] = parts[-1].strip() if parts else data["location_label"]
+                    data["location_label"] = area_only(data["location_label"])
                     data["location_area"] = data["location_label"]
             if invited:
                 data["pujari_accept_required"] = True

@@ -118,12 +118,13 @@ def _sections(view: dict[str, Any], names: dict[str, str], *, for_pujari: bool) 
     secs = view.get("sections") or {}
     kit = bool(view.get("samagri_purchased"))
     if for_pujari:
-        included = ("Bring with You", "The customer chose the B-Seva Samagri Kit" if kit else "Included in this booking")
-        own = ("Customer Keeps Ready" if kit else RECOMMENDED, "Arranged by the customer before the puja")
-    else:
-        included = ("Included in Your Booking", "Your pujari brings these for the puja")
-        own = ("From Your Home", "Keep these ready before the pujari arrives") if kit else (
-            RECOMMENDED, "We recommend keeping these ready before the pujari arrives")
+        # Only what the pujari brings: the customer's own list is not theirs to arrange.
+        rows = _rows(secs.get(SECTION_INCLUDED) or [], names)
+        subtitle = "The customer chose the B-Seva Samagri Kit" if kit else "Included in this booking"
+        return [{"title": "You Need to Bring With You", "subtitle": subtitle, "rows": rows}] if rows else []
+    included = ("Included in Your Booking", "Your pujari brings these for the puja")
+    own = ("From Your Home", "Keep these ready before the pujari arrives") if kit else (
+        RECOMMENDED, "We recommend keeping these ready before the pujari arrives")
     layout = (
         (SECTION_INCLUDED, included),
         (SECTION_CUSTOMER, own),
@@ -132,7 +133,7 @@ def _sections(view: dict[str, Any], names: dict[str, str], *, for_pujari: bool) 
         (SECTION_OPTIONAL, ("Optional Items", "Good to have, not compulsory")),
     )
     out: list[dict[str, Any]] = []
-    if kit and not for_pujari:
+    if kit:
         # The customer has nothing to do for the kit, so it is one line, as on the booking page. Other add-ons stay listed.
         out.append({"title": "B-Seva Samagri Kit", "subtitle": "Your pujari will bring the complete kit", "rows": []})
         secs = {**secs, SECTION_INCLUDED: [
@@ -337,7 +338,7 @@ def service_samagri_pdf(db: Session, service_id: str) -> tuple[str, bytes] | Non
 
 
 def booking_samagri_pdf(db: Session, booking: dict[str, Any], *, for_pujari: bool) -> tuple[str, bytes] | None:
-    """For a booking: what B-Seva brings and what the customer keeps ready, as fixed when it was booked."""
+    """For a booking: what the pujari brings and, for the customer, what they keep ready, as fixed when booked."""
     view = get_booking_preparation(db, str(booking["id"]))
     if not view.get("verified"):
         return None

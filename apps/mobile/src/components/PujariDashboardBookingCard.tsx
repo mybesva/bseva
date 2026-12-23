@@ -7,6 +7,7 @@ import { useState } from "react";
 import { Pressable, View } from "react-native";
 import { PujaThumb } from "@/components/PujaImage";
 import { PujaTitle } from "@/components/PujaTitle";
+import { PujariBookingBadges } from "@/components/PujariBookingBadges";
 import { StartOpensNote, StartOtpSheet } from "@/components/StartOtpSheet";
 import { CompleteOtpInline } from "@/components/CompleteOtpPanel";
 import { AppText, Card, PrimaryButton, StatusBadge } from "@/components/ui";
@@ -78,19 +79,6 @@ function CompactAction({
   );
 }
 
-function BookingMetaBadge({ label, tone = "neutral" }: { label: string; tone?: "neutral" | "accent" | "premium" }) {
-  const { colors } = useAppTheme();
-  const bg = tone === "accent" ? "#FFF0E0" : tone === "premium" ? "#F0EBF8" : colors.secondary;
-  const fg = tone === "accent" ? "#FF7A00" : tone === "premium" ? "#6B4FA0" : colors.mutedForeground;
-  return (
-    <View style={{ backgroundColor: bg, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3 }}>
-      <AppText variant="small" color={fg} style={{ fontSize: 10, fontWeight: "700" }}>
-        {label}
-      </AppText>
-    </View>
-  );
-}
-
 /** How long the booked package takes. */
 function DurationRow({ booking }: { booking: Booking }) {
   const { t, lang } = useI18n();
@@ -121,8 +109,6 @@ function FeaturedBookingCard({ booking }: { booking: Booking }) {
   const dateLabel = formatHumanDate(booking.booking_date);
   const timeLabel = formatTime(booking.start_time, lang);
   const serviceRef = booking.service_slug || booking.service_id || booking.service_name || "";
-  const isVirtual = String(booking.mode || "").toLowerCase() === "virtual";
-  const packageType = String(booking.package_type || "").toLowerCase();
 
   return (
     <Card style={{ padding: 14, gap: 10, borderColor: colors.border }}>
@@ -133,10 +119,7 @@ function FeaturedBookingCard({ booking }: { booking: Booking }) {
           <PujaTitle name={booking.service_name} variant="h3" style={{ fontWeight: "700" }} numberOfLines={2} />
           <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
             <StatusBadge status={shownStatus(booking)} />
-            {booking.samagri_requested ? <BookingMetaBadge label={t("pujari.dashboard.samagriSelected")} tone="accent" /> : null}
-            {isVirtual ? <BookingMetaBadge label={t("mobile.virtual")} /> : null}
-            {!isVirtual ? <BookingMetaBadge label={t("mobile.inPerson")} /> : null}
-            {packageType === "premium" ? <BookingMetaBadge label={t("mobile.premium")} tone="premium" /> : null}
+            <PujariBookingBadges booking={booking} />
           </View>
         </View>
       </View>
@@ -209,9 +192,6 @@ function RequestBookingCard({ booking }: { booking: Booking }) {
   const dateLabel = formatHumanDate(booking.booking_date);
   const timeLabel = formatTime(booking.start_time, lang);
   const serviceRef = booking.service_slug || booking.service_id || booking.service_name || "";
-  const isVirtual = String(booking.mode || "").toLowerCase() === "virtual";
-  const packageType = String(booking.package_type || "").toLowerCase();
-  const extraPujaris = Number(booking.additional_pujaris_required ?? 0);
 
   return (
     <Card style={{ padding: 12, gap: 8, borderColor: colors.border }}>
@@ -223,16 +203,7 @@ function RequestBookingCard({ booking }: { booking: Booking }) {
             <PujaTitle name={booking.service_name} variant="h3" style={{ fontWeight: "700" }} numberOfLines={2} />
             <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 4 }}>
               <StatusBadge status={shownStatus(booking)} />
-              {booking.samagri_requested ? (
-                <BookingMetaBadge label={t("pujari.dashboard.samagriSelected")} tone="accent" />
-              ) : null}
-              {isVirtual ? <BookingMetaBadge label={t("mobile.virtual")} /> : null}
-              {!isVirtual ? <BookingMetaBadge label={t("mobile.inPerson")} /> : null}
-              {packageType === "premium" ? <BookingMetaBadge label={t("mobile.premium")} tone="premium" /> : null}
-              {packageType === "standard" ? <BookingMetaBadge label={t("mobile.standard")} /> : null}
-              {extraPujaris > 0 ? (
-                <BookingMetaBadge label={t("pujari.dashboard.pujarisRequired", { count: String(extraPujaris + 1) })} />
-              ) : null}
+              <PujariBookingBadges booking={booking} showStandard />
             </View>
           </View>
         </View>

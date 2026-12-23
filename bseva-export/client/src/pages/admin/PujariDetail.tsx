@@ -29,7 +29,7 @@ import { formatDisplayDateTime } from "@/lib/formatDate";
 import { notifyBadgesChanged } from "@/components/NotificationBell";
 import { useAdminCan } from "@/hooks/useAdminPermissions";
 import PayoutDetailsVerification from "@/components/admin/PayoutDetailsVerification";
-import { AppVersionInfo, type UserAppVersion } from "@/components/admin/AppVersionInfo";
+import { AppVersionInfo, type OldAppPhone, type UserAppVersion } from "@/components/admin/AppVersionInfo";
 import { ReferralsPanel, type ReferralDetails } from "@/components/admin/Referrals";
 import PujariPhoto from "@/components/admin/PujariPhoto";
 
@@ -165,7 +165,7 @@ export default function PujariDetailPage({ headView = false }: { headView?: bool
   const [rejectionReason, setRejectionReason] = useState("");
   const [uploading, setUploading] = useState<string | null>(null);
   const [serviceOffers, setServiceOffers] = useState<any>(null);
-  const [appVersions, setAppVersions] = useState<{ versions: UserAppVersion[]; unknown: boolean } | null>(null);
+  const [appVersions, setAppVersions] = useState<{ versions: UserAppVersion[]; oldPhones?: OldAppPhone[] } | null>(null);
   const [offersBusy, setOffersBusy] = useState(false);
   const [verifiedDraft, setVerifiedDraft] = useState<Set<string>>(new Set());
   const [serviceQ, setServiceQ] = useState("");
@@ -182,7 +182,7 @@ export default function PujariDetailPage({ headView = false }: { headView?: bool
         referral_code: string | null;
         referrals?: ReferralDetails;
         app_versions?: UserAppVersion[];
-        app_version_unknown?: boolean;
+        app_version_unknown_phones?: OldAppPhone[];
       }>(`${apiBase}/${id}`);
       setProfile(data.profile);
       setDraft({ ...data.profile });
@@ -190,7 +190,7 @@ export default function PujariDetailPage({ headView = false }: { headView?: bool
       setHistory(data.verification_history || []);
       setReferralCode(data.referral_code);
       setReferrals(data.referrals ?? null);
-      setAppVersions(data.app_versions ? { versions: data.app_versions, unknown: Boolean(data.app_version_unknown) } : null);
+      setAppVersions(data.app_versions ? { versions: data.app_versions, oldPhones: data.app_version_unknown_phones } : null);
       setVerifyLevel(Number(data.profile?.approved_level || data.profile?.requested_level || 2));
       setRejectionReason(data.profile?.rejection_reason || "");
       try {
@@ -950,7 +950,7 @@ export default function PujariDetailPage({ headView = false }: { headView?: bool
             <Field label="Onboarding Step">{profile.onboarding_step}</Field>
             {appVersions ? (
               <Field label="App Version">
-                <AppVersionInfo versions={appVersions.versions} unknown={appVersions.unknown} />
+                <AppVersionInfo versions={appVersions.versions} oldPhones={appVersions.oldPhones} />
               </Field>
             ) : null}
             {(p.upi_id || p.bank_holder_name || p.bank_ifsc || p.bank_account_last4) && (

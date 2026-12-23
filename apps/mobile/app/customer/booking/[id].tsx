@@ -9,11 +9,13 @@ import * as Location from "expo-location";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { Alert, Linking, Pressable, ScrollView, Share, StyleSheet, View } from "react-native";
-import { shareBookingSamagriList } from "@/utils/samagriListShare";
+import { SamagriPdfButtons } from "@/components/SamagriPdfButtons";
+import { bookingSamagriPdf } from "@/utils/samagriListPdf";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { LegalAcceptRow } from "@/components/LegalAcceptRow";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { PujaTitle } from "@/components/PujaTitle";
+import { PujariBookingBadges, PujariTeamNotice } from "@/components/PujariBookingBadges";
 import { BookingContactSupport } from "@/components/customer/BookingContactSupport";
 import { RescheduleSection } from "@/components/customer/RescheduleSection";
 import { LiveTrackCard } from "@/components/LiveTrackCard";
@@ -146,7 +148,6 @@ export default function BookingDetail() {
     queryFn: () => apiClient.publicConfig(),
     enabled: pujariRole,
   });
-  const [samagriBusy, setSamagriBusy] = useState(false);
   const prep = useQuery({ queryKey: ["prep", id], queryFn: () => apiClient.bookingPreparation(id), enabled: !!id });
   const paymentConfigQ = useQuery({ queryKey: ["payment-config"], queryFn: () => apiClient.paymentConfig() });
   const walletEnabled = paymentConfigQ.data?.wallet_enabled !== false;
@@ -308,17 +309,6 @@ export default function BookingDetail() {
     }
   }
 
-  async function shareSamagriPdf() {
-    setSamagriBusy(true);
-    try {
-      await shareBookingSamagriList({ id: String(b!.id), booking_number: b!.booking_number });
-    } catch {
-      Alert.alert(t("mobile.samagriList"), t("web.booking.samagriDownloadFailed"));
-    } finally {
-      setSamagriBusy(false);
-    }
-  }
-
   if (q.isLoading) {
     return (
       <Screen>
@@ -357,6 +347,10 @@ export default function BookingDetail() {
   const customerArranges =
     pujari && !prepSections.included_bseva.length && !selections.some((item) => item.selected);
 
+  // For the pujari, in plain words: they bring the samagri, plus any other extra the customer took.
+  const pujariBrings = selections.some((item) => item.selected && item.key === "samagri") && prepSections.included_bseva.length > 0;
+  const otherExtras = selections.filter((item) => item.selected && item.key !== "samagri");
+
   return (
     <Screen>
       <ScreenHeader title={b.booking_number || t("mobile.bookingTitle")} back onBack={goBackToList} />
@@ -365,9 +359,11 @@ export default function BookingDetail() {
         <Card style={{ gap: 8 }}>
           {/* Full width for the puja name so long names wrap between words; status goes underneath. */}
           <PujaTitle name={b.service_name} variant="h2" />
-          <View style={{ alignSelf: "flex-start" }}>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
             <StatusBadge status={displayStatus} />
+            {pujari ? <PujariBookingBadges booking={b} showStandard /> : null}
           </View>
+          {pujari ? <PujariTeamNotice booking={b} /> : null}
           <AppText>{formatDisplaySlot(b.booking_date, b.start_time)}</AppText>
           {b.duration_minutes ? <AppText>{t("web.booking.pujaDuration")}: {formatPujaDuration(lang, b.duration_minutes)}</AppText> : null}
           <AppText color={colors.mutedForeground}>{formatDisplayAddress(b.location_label || b.address)}</AppText>
@@ -514,7 +510,18 @@ export default function BookingDetail() {
         ) : preparation ? (
           <Card style={{ gap: 8 }}>
             <AppText variant="h3">{t("mobile.preparation")}</AppText>
-            {selections.some((item) => item.selected) ? (
+            {pujari ? (
+              <>
+                {pujariBrings ? (
+                  <AppText>{t(b.package_type === "premium" ? "pujari.booking.premiumBring" : "pujari.booking.kitBring")}</AppText>
+                ) : null}
+                {otherExtras.length ? (
+                  <AppText>
+                    {t("pujari.booking.alsoIncluded", { items: otherExtras.map((item) => t(`booking.${item.key}`)).join(", ") })}
+                  </AppText>
+                ) : null}
+              </>
+            ) : selections.some((item) => item.selected) ? (
               <AppText variant="small">
                 {t("web.preparation.selections")}: {selections.filter((item) => item.selected).map((item) => item.label || item.key).join(" · ")}
               </AppText>
@@ -528,7 +535,7 @@ export default function BookingDetail() {
               prepSections[section]?.length ? (
                 <View key={section} style={{ marginTop: 6 }}>
                   <AppText variant="h3" style={{ marginBottom: 4 }}>
-                    {t(`web.preparation.section.${section}`)}
+                    {t(pujari && section === "included_bseva" ? "pujari.booking.bringWithYou" : `web.preparation.section.${section}`)}
                   </AppText>
                   {prepSections[section].map((item, index) => {
                     const { name, qty } = prepItemParts(item);
@@ -566,14 +573,8 @@ export default function BookingDetail() {
             {!preparation.verified && preparation.pending_message && !prepPendingOver(b.status) ? (
               <AppText variant="small" color={colors.mutedForeground}>{preparation.pending_message}</AppText>
             ) : null}
-            {preparation.verified ? (
-              <PrimaryButton
-                title={t("web.booking.downloadSamagri")}
-                variant="outline"
-                loading={samagriBusy}
-                disabled={samagriBusy}
-                onPress={() => void shareSamagriPdf()}
-              />
+            {preparation.verified && (!pujari || prepSections.included_bseva.length) ? (
+              <SamagriPdfButtons pdf={bookingSamagriPdf({ id: String(b.id), booking_number: b.booking_number })} />
             ) : null}
           </Card>
         ) : null}

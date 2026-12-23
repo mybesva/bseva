@@ -11,6 +11,7 @@ import { landingRedesign } from "./resources/landingRedesign";
 import { customerLoginPage } from "./resources/customerLoginPage";
 import { pujariLoginPage } from "./resources/pujariLoginPage";
 import { aboutPage } from "./resources/aboutPage";
+import { aboutApp } from "./resources/aboutApp";
 import { contactPage } from "./resources/contactPage";
 import { servicesPageRedesign } from "./resources/servicesPageRedesign";
 import { mobileWelcome } from "./resources/mobileWelcome";
@@ -112,6 +113,7 @@ function localeDict(lang: Exclude<Lang, "en">, locale: Record<string, string>): 
     ...customerLoginPage[lang],
     ...pujariLoginPage[lang],
     ...aboutPage[lang],
+    ...aboutApp[lang],
     ...contactPage[lang],
     ...servicesPageRedesign[lang],
     ...mobileWelcome[lang],

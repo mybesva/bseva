@@ -99,11 +99,6 @@ export function AboutScreenContent() {
 
       <View style={{ gap: spacing.sm }}>
         <AppText variant="h3">{t("about.valuesTitle")}</AppText>
-        {t("about.valuesDesc") ? (
-          <AppText variant="small" color={colors.mutedForeground}>
-            {t("about.valuesDesc")}
-          </AppText>
-        ) : null}
         {values.map((v) => (
           <Card key={v.title} style={{ gap: 4 }}>
             <AppText variant="h3" style={{ fontSize: 16 }}>

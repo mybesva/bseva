@@ -18,8 +18,10 @@ def _view(kit):
 def test_headings_follow_the_kit_and_the_reader():
     titles = lambda kit, pujari: [s["title"] for s in sp._sections(_view(kit), {}, for_pujari=pujari)]  # noqa: E731
     assert titles(True, False) == ["B-Seva Samagri Kit", "From Your Home"]
-    assert titles(False, False) == titles(False, True) == ["Recommended Samagri List"]
-    assert titles(True, True) == ["Bring with You", "Customer Keeps Ready"]
+    assert titles(False, False) == ["Recommended Samagri List"]
+    # The pujari sees only what they bring, never the customer's own list.
+    assert titles(True, True) == ["You Need to Bring With You"]
+    assert titles(False, True) == []
 
 
 def test_the_list_is_in_english():

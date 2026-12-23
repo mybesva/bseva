@@ -27,7 +27,7 @@ import { useAdmin } from "@/providers/AdminProvider";
 import { useAuth } from "@/providers/AuthProvider";
 import { useI18n } from "@/providers/I18nProvider";
 import { apiClient } from "@/services/api";
-import { appVersionRows, type UserAppVersion } from "@/services/userAppVersions";
+import { appVersionRows, type OldAppPhone, type UserAppVersion } from "@/services/userAppVersions";
 import { downloadAuthorizedFile } from "@/utils/files";
 import { useAppTheme } from "@/theme/ThemeContext";
 
@@ -212,8 +212,8 @@ export default function AdminPujariDetail() {
   const profileRaw = (q.data as { profile?: Draft } | undefined)?.profile;
   const referralCode = (q.data as { referral_code?: string | null } | undefined)?.referral_code ?? null;
   const referrals = (q.data as { referrals?: Referrals } | undefined)?.referrals ?? null;
-  const appSeen = q.data as { app_versions?: UserAppVersion[]; app_version_unknown?: boolean } | undefined;
-  const appRows = appVersionRows(appSeen?.app_versions, appSeen?.app_version_unknown);
+  const appSeen = q.data as { app_versions?: UserAppVersion[]; app_version_unknown_phones?: OldAppPhone[] } | undefined;
+  const appRows = appVersionRows(appSeen?.app_versions, appSeen?.app_version_unknown_phones);
   const offerServices = offers.data?.services || [];
   const verifiedIds = useMemo(() => {
     if (verified) return verified;
