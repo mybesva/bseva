@@ -102,11 +102,13 @@ def _user_versions(row, latest: dict[str, str]) -> dict:
 
 
 def attach_app_versions(db: Session, items: list[dict]) -> list[dict]:
-    """Add app_versions (last opened first) and app_version_unknown to each user row."""
+    """Add app_versions (last opened first) and app_version_unknown to each user row, with the phones that are
+    on an app too old to report (app_version_unknown_phones: platform and when it was last opened)."""
     ids = [str(i["id"]) for i in items if i.get("id")]
     for item in items:
         item["app_versions"] = []
         item["app_version_unknown"] = False
+        item["app_version_unknown_phones"] = []
     if not ids:
         return items
     by_id = {str(i["id"]): i for i in items if i.get("id")}
@@ -121,13 +123,18 @@ def attach_app_versions(db: Session, items: list[dict]) -> list[dict]:
         by_id[str(row["user_id"])]["app_versions"].append(_user_versions(row, latest))
     unknown = db.execute(
         text(
-            f"""SELECT DISTINCT t.user_id FROM fcm_device_tokens t
-                WHERE t.user_id = ANY(CAST(:ids AS uuid[])) AND {_UNREPORTED_PHONE}"""
+            f"""SELECT t.user_id, t.platform, MAX(t.updated_at) AS opened_at FROM fcm_device_tokens t
+                WHERE t.user_id = ANY(CAST(:ids AS uuid[])) AND {_UNREPORTED_PHONE}
+                GROUP BY t.user_id, t.platform ORDER BY opened_at DESC"""
         ),
         {"ids": ids},
     ).all()
-    for (uid,) in unknown:
-        by_id[str(uid)]["app_version_unknown"] = True
+    for uid, platform, opened_at in unknown:
+        item = by_id[str(uid)]
+        item["app_version_unknown"] = True
+        item["app_version_unknown_phones"].append(
+            {"platform": platform, "last_opened_at": opened_at.isoformat() if opened_at else None}
+        )
     return items
 
 
@@ -166,17 +173,21 @@ def summary(db: Session) -> dict:
     for app in scope_apps():
         kinds.setdefault(app.removesuffix("_qa"), app)
     unknown: dict[str, int] = {}
+    unknown_opened: dict[str, str] = {}
     for row in db.execute(
         text(
             f"""SELECT CASE WHEN u.role = 'customer' THEN 'customer'
                             WHEN u.role IN ('pujari', 'head_pujari') THEN 'pujari' ELSE 'admin' END AS kind,
-                       t.platform, COUNT(DISTINCT t.user_id) AS n
+                       t.platform, COUNT(DISTINCT t.user_id) AS n, MAX(t.updated_at) AS opened_at
                 FROM fcm_device_tokens t JOIN users u ON u.id = t.user_id
                 WHERE {_UNREPORTED_PHONE} GROUP BY 1, 2"""
         )
     ).mappings().all():
         if row["kind"] in kinds:
-            unknown[_key(kinds[row["kind"]], row["platform"])] = int(row["n"])
+            k = _key(kinds[row["kind"]], row["platform"])
+            unknown[k] = int(row["n"])
+            if row["opened_at"]:
+                unknown_opened[k] = row["opened_at"].isoformat()
     rows = []
     for app in scope_apps():
         for platform in PLATFORMS:
@@ -188,6 +199,7 @@ def summary(db: Session) -> dict:
                 "total": sum(n for _, n in versions) + unknown.get(k, 0),
                 "updated": sum(n for v, n in versions if newest and compare_versions(v, newest) >= 0),
                 "unknown": unknown.get(k, 0),
+                "unknown_last_opened_at": unknown_opened.get(k),
                 "versions": [
                     {"version": v, "users": n, "outdated": bool(newest) and compare_versions(v, newest) < 0}
                     for v, n in versions

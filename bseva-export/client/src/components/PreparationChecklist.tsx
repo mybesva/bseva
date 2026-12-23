@@ -24,29 +24,42 @@ export default function PreparationChecklist({
   title,
   interactive = false,
   compact = false,
+  packageType,
 }: {
   preparation?: PreparationView | null;
   title?: string;
   /** Customer booking recap is read-only by default (no checkboxes). */
   interactive?: boolean;
   compact?: boolean;
+  /** Pujari view: the booked package, named in the line that says they bring the samagri. */
+  packageType?: string | null;
 }) {
   const { t } = useI18n();
   const resolvedTitle = title || t("web.preparation.title");
   const [checked, setChecked] = useState<Record<string, boolean>>({});
   const selections = preparation?.selections || preparation?.selected_addons || [];
 
+  const forPujari = preparation?.audience === "pujari";
+
   const sections = useMemo(() => {
     if (!preparation?.verified) return [];
     const normalized = normalizePreparationSections(preparation);
     return PREPARATION_SECTION_KEYS.map((key) => ({
       key,
-      title: t(`web.preparation.section.${key}`),
+      title: t(
+        forPujari && key === "included_bseva"
+          ? "pujari.booking.bringWithYou"
+          : `web.preparation.section.${key}`,
+      ),
       items: normalized[key],
     })).filter((s) => s.items.length > 0);
-  }, [preparation, t]);
+  }, [preparation, forPujari, t]);
 
   if (!preparation) return null;
+
+  const pujariBrings =
+    selections.some((s) => s.selected && s.key === "samagri") && sections.some((s) => s.key === "included_bseva");
+  const otherExtras = selections.filter((s) => s.selected && s.key !== "samagri");
 
   if (!preparation.verified) {
     return (
@@ -80,7 +93,18 @@ export default function PreparationChecklist({
         </div>
       )}
 
-      {selections.some((selection) => selection.selected) ? (
+      {forPujari ? (
+        pujariBrings || otherExtras.length ? (
+          <div className="rounded-md bg-secondary/30 px-3 py-2 text-sm font-medium space-y-1">
+            {pujariBrings ? (
+              <p>{t(packageType === "premium" ? "pujari.booking.premiumBring" : "pujari.booking.kitBring")}</p>
+            ) : null}
+            {otherExtras.length ? (
+              <p>{t("pujari.booking.alsoIncluded", { items: otherExtras.map((s) => t(`booking.${s.key}`)).join(", ") })}</p>
+            ) : null}
+          </div>
+        ) : null
+      ) : selections.some((selection) => selection.selected) ? (
         <div className="rounded-md bg-secondary/30 px-3 py-2 text-sm">
           <span className="font-semibold">{t("web.preparation.selections")}: </span>
           {selections

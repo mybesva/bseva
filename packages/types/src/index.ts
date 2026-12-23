@@ -149,6 +149,8 @@ export type BookingPreparation = {
   selected_addons?: Array<{ key?: string; label?: string; selected?: boolean; provider?: string }>;
   sections?: Record<string, PreparationItem[]>;
   items?: PreparationItem[];
+  /** Who the list is written for: a pujari gets only what they bring. */
+  audience?: "customer" | "pujari";
   /** Customer view only: the Samagri Kit was chosen, and the note saying the Pujari brings it. */
   kit_selected?: boolean;
   kit_note?: string | null;

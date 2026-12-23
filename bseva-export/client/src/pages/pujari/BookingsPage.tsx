@@ -274,7 +274,7 @@ export default function PujariBookingsPage() {
                           ) : null}
                           {row.booking.samagriRequested ? (
                             <Badge className="bg-orange-100 text-orange-900 border-orange-200 text-[0.625rem] uppercase tracking-wide">
-                              {t("web.pujariBookings.samagriSelected")}
+                              {t(row.booking.tier === "premium" ? "pujari.booking.samagriIncluded" : "web.pujariBookings.samagriSelected")}
                             </Badge>
                           ) : null}
                         </div>

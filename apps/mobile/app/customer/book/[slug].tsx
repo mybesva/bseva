@@ -39,7 +39,8 @@ import { useAppTheme } from "@/theme/ThemeContext";
 import { useAuth } from "@/providers/AuthProvider";
 import { useI18n } from "@/providers/I18nProvider";
 import { formatDisplayDate } from "@/utils/formatDate";
-import { shareServiceSamagriList } from "@/utils/samagriListShare";
+import { SamagriPdfButtons } from "@/components/SamagriPdfButtons";
+import { serviceSamagriPdf } from "@/utils/samagriListPdf";
 
 type BookingDraft = {
   idempotencyKey: string;
@@ -150,7 +151,6 @@ export default function BookService() {
     enabled: Boolean(svc?.id),
   });
   const [step, setStep] = useState(1);
-  const [samagriBusy, setSamagriBusy] = useState(false);
   const [pkg, setPkg] = useState<CustomerBookablePackage>("standard");
   const [mode, setMode] = useState<"in_person" | "virtual">(initialMode === "virtual" ? "virtual" : "in_person");
   const [calendar] = useState("lunar");
@@ -475,18 +475,6 @@ export default function BookService() {
   function formatPlusPrice(paise: number) {
     if (paise <= 0) return "—";
     return `+ ${rupees(paise)}`;
-  }
-
-  async function downloadSamagriList() {
-    if (!svc) return;
-    setSamagriBusy(true);
-    try {
-      await shareServiceSamagriList({ id: String(svc.id), slug: String(svc.slug || slug) });
-    } catch {
-      Alert.alert(t("mobile.samagriList"), t("web.booking.samagriDownloadFailed"));
-    } finally {
-      setSamagriBusy(false);
-    }
   }
 
   function requestAddon(kind: "samagri" | "alankaram" | "food", checked: boolean) {
@@ -1242,13 +1230,7 @@ export default function BookService() {
               <Card style={{ gap: 10 }}>
                 <AppText>{t("mobile.samagriList")}</AppText>
                 <AppText variant="small" color={colors.mutedForeground}>{t("booking.samagriListNote")}</AppText>
-                <PrimaryButton
-                  title={t("web.booking.downloadSamagri")}
-                  variant="outline"
-                  loading={samagriBusy}
-                  disabled={samagriBusy}
-                  onPress={() => void downloadSamagriList()}
-                />
+                {svc ? <SamagriPdfButtons pdf={serviceSamagriPdf({ id: String(svc.id), slug: String(svc.slug || slug) })} /> : null}
               </Card>
             ) : null}
             {hasAddons ? (

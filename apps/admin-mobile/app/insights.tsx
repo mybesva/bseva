@@ -7,7 +7,8 @@ import { AppText, Card, ChoiceChips, EmptyState, ErrorBanner, LoadingBlock, Prim
 import { useAuth } from "@/providers/AuthProvider";
 import { apiClient } from "@/services/api";
 import { useAppTheme } from "@/theme/ThemeContext";
-import { downloadAuthorizedFile, shareBase64File } from "@/utils/files";
+import { cacheAuthorizedPdf, downloadAuthorizedPdf, shareCachedPdf } from "@/utils/documentPdf";
+import { shareBase64File } from "@/utils/files";
 
 /** Rendered generically from the server payload, so new sections or metrics need no app update. */
 type Fmt = "number" | "currency_paise" | "percent" | "rating" | "text";
@@ -164,7 +165,7 @@ export default function AdminInsights() {
   const [state, setState] = useState("");
   const [city, setCity] = useState("");
   const [tab, setTab] = useState("");
-  const [busy, setBusy] = useState<"" | "pdf" | "xlsx" | "refresh">("");
+  const [busy, setBusy] = useState<"" | "pdf" | "share" | "xlsx" | "refresh">("");
   const isSuper = user?.role === "super_admin";
 
   const query = useMemo(() => {
@@ -200,13 +201,22 @@ export default function AdminInsights() {
     }
   }
 
-  async function pdf() {
+  /** Download saves the report on the phone; Share opens the phone's share sheet. */
+  async function pdf(action: "pdf" | "share") {
     if (!data) return;
-    setBusy("pdf");
+    setBusy(action);
+    const path = `/api/v1/admin/insights/report.pdf?${query}`;
+    const fileName = `B-Seva-Insights-${data.period.start}-to-${data.period.end}.pdf`;
     try {
-      await downloadAuthorizedFile(`/admin/insights/report.pdf?${query}`, `B-Seva-Insights-${data.period.start}-to-${data.period.end}.pdf`, "application/pdf");
+      if (action === "share") {
+        await shareCachedPdf(await cacheAuthorizedPdf(path, fileName));
+      } else {
+        const saved = await downloadAuthorizedPdf(path, fileName);
+        // "shared": no folder was picked, so the share sheet opened instead (nothing to confirm).
+        if (saved.method === "saved") Alert.alert("Insights", "Report saved on this device");
+      }
     } catch (e: unknown) {
-      Alert.alert("Insights", e instanceof Error ? e.message : "Download failed");
+      Alert.alert("Insights", e instanceof Error ? e.message : action === "share" ? "Share failed" : "Download failed");
     } finally {
       setBusy("");
     }
@@ -274,9 +284,10 @@ export default function AdminInsights() {
           </AppText>
           <PrimaryButton title={busy === "refresh" ? "Refreshing…" : "Refresh"} variant="outline" onPress={() => void refresh()} disabled={!!busy} />
         </View>
+        <PrimaryButton title={busy === "pdf" ? "Preparing…" : "Download PDF"} onPress={() => void pdf("pdf")} disabled={!data || !!busy} />
         <View style={{ flexDirection: "row", gap: 8 }}>
           <View style={{ flex: 1 }}>
-            <PrimaryButton title={busy === "pdf" ? "Preparing…" : "Download PDF"} onPress={() => void pdf()} disabled={!data || !!busy} />
+            <PrimaryButton title={busy === "share" ? "Preparing…" : "Share PDF"} variant="outline" onPress={() => void pdf("share")} disabled={!data || !!busy} />
           </View>
           <View style={{ flex: 1 }}>
             <PrimaryButton title={busy === "xlsx" ? "Preparing…" : "Share Excel"} variant="navy" onPress={() => void excel()} disabled={!data || !!busy} />

@@ -291,7 +291,7 @@ function PujariDashboardContent() {
                 <PujaTitle name={row.pujaType.name} className="min-w-0" nameClassName="truncate" />
                 {row.booking.samagriRequested ? (
                   <Badge className="bg-orange-100 text-orange-900 border-orange-200 text-[0.625rem] uppercase tracking-wide">
-                    Samagri Selected
+                    {t(row.booking.tier === "premium" ? "pujari.booking.samagriIncluded" : "web.pujariBookings.samagriSelected")}
                   </Badge>
                 ) : null}
               </div>

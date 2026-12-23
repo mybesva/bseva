@@ -241,7 +241,7 @@ function PujariRow({
       </TableCell>
       {!readOnly ? (
         <TableCell>
-          <AppVersionInfo versions={u.app_versions} unknown={u.app_version_unknown} />
+          <AppVersionInfo versions={u.app_versions} oldPhones={u.app_version_unknown_phones} />
         </TableCell>
       ) : null}
       <TableCell>

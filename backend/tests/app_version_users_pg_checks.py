@@ -85,18 +85,24 @@ assert {"New", "Old", "Two Phones", "Gone", "Silent"} <= set(everyone)
 seen = everyone["New"]["app_versions"][0]
 assert (seen["version"], seen["build"], seen["os_version"], seen["outdated"]) == ("1.0.10", "21", "35", False), seen
 assert everyone["Old"]["app_versions"][0]["outdated"] and everyone["Silent"]["app_version_unknown"]
+old_phone = everyone["Silent"]["app_version_unknown_phones"]
+assert [p["platform"] for p in old_phone] == ["android"] and old_phone[0]["last_opened_at"], old_phone
+assert everyone["New"]["app_version_unknown_phones"] == []
 assert not everyone["New"]["app_version_unknown"] and everyone["Gone"]["app_versions"]
 
 pujaris = client.get("/api/v1/admin/pujaris", headers=boss, params={"app_version": "latest"}).json()
 assert [p["name"] for p in pujaris["items"]] == ["Guru"], pujaris  # no store check: the newest version seen counts
 detail = client.get(f"/api/v1/admin/pujaris/{guru}", headers=boss)
 assert detail.status_code == 200 and detail.json()["app_versions"][0]["version"] == "1.0.4", detail.text
+assert detail.json()["app_version_unknown_phones"] == []
 
 out = client.get("/api/v1/admin/app-versions/users", headers=boss)
 assert out.status_code == 200, out.text
 rows = {r["key"]: r for r in out.json()["rows"]}
 android = rows["customer:android"]
 assert (android["total"], android["updated"], android["unknown"]) == (4, 2, 1), android
+assert android["unknown_last_opened_at"] == old_phone[0]["last_opened_at"], android
+assert rows["admin:ios"]["unknown_last_opened_at"] is None
 assert [(v["version"], v["users"], v["outdated"]) for v in android["versions"]] == [("1.0.10", 2, False), ("1.0.9", 1, True)]
 assert rows["customer:ios"]["versions"][0]["outdated"] and rows["admin:ios"]["total"] == 0
 assert client.get("/api/v1/admin/app-versions/users", headers=new_auth).status_code == 403

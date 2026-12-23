@@ -96,7 +96,7 @@ def get_pujari_detail(
         from app.app_version_users import attach_app_versions
 
         seen = attach_app_versions(db, [{"id": pujari_id}])[0]
-        app_versions = {"app_versions": seen["app_versions"], "app_version_unknown": seen["app_version_unknown"]}
+        app_versions = {k: seen[k] for k in ("app_versions", "app_version_unknown", "app_version_unknown_phones")}
     docs = db.execute(
         text(
             """

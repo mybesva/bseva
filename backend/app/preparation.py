@@ -433,6 +433,23 @@ def customer_preparation_view(preparation: dict[str, Any] | None) -> dict[str, A
     return out
 
 
+def pujari_preparation_view(preparation: dict[str, Any] | None) -> dict[str, Any] | None:
+    """What the pujari is shown: only what they bring. The customer's own list ("what you need to arrange") is
+    written to the customer, so it is left out."""
+    if not preparation:
+        return preparation
+    included = list((preparation.get("sections") or {}).get(SECTION_INCLUDED) or [])
+    out = dict(preparation)
+    out["audience"] = "pujari"
+    out["sections"] = {SECTION_INCLUDED: included}
+    out["items"] = included
+    out["customer_arranged"] = []
+    # These notes speak to the customer too ("Your assigned Pujari may confirm…").
+    for key in ("preparation_notes", "special_instructions", "venue_notes", "prasadam_notes", "disclaimer"):
+        out[key] = None
+    return out
+
+
 def checklist_item_label(item: dict[str, Any]) -> str:
     label = str(item.get("label") or item.get("name") or "Item")
     if item.get("optional") and item.get("section") != SECTION_OPTIONAL:

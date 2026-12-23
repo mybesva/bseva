@@ -135,9 +135,12 @@ def get_booking(booking_id: str, user=Depends(current_user), db: Session = Depen
     except Exception:
         data["samagri"] = []
     try:
-        from app.preparation import get_booking_preparation
+        from app.preparation import SECTION_INCLUDED, get_booking_preparation, pujari_preparation_view
 
         data["preparation"] = get_booking_preparation(db, str(row["id"]))
+        if user.get("role") in ("pujari", "head_pujari"):
+            data["preparation"] = pujari_preparation_view(data["preparation"])
+            data["samagri"] = [i for i in data["samagri"] if i.get("section") == SECTION_INCLUDED]
     except Exception:
         data["preparation"] = None
     # The viewer's own rating for this booking (per person, not booking-wide): none / rated / skipped
@@ -193,12 +196,15 @@ def booking_preparation(booking_id: str, user=Depends(current_user), db: Session
         booking_for_role(db, dict(row), user)
     except PermissionError:
         raise HTTPException(403, "Not allowed")
-    from app.preparation import customer_preparation_view, get_booking_preparation
+    from app.preparation import customer_preparation_view, get_booking_preparation, pujari_preparation_view
 
     prep = get_booking_preparation(db, str(row["id"]))
-    # Customers see the recommended list or the kit note + what to keep ready; the pujari and admins see all of it.
+    # Customers see the recommended list or the kit note + what to keep ready; the pujari only what they bring;
+    # admins all of it.
     if str(user.get("id")) == str(row.get("customer_id")) and user.get("role") == "customer":
         return customer_preparation_view(prep)
+    if user.get("role") in ("pujari", "head_pujari"):
+        return pujari_preparation_view(prep)
     return prep
 
 
