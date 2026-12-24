@@ -166,6 +166,7 @@ export default function Book() {
             forceVirtualOnly={forceVirtualOnly}
             serviceVirtualAvailable={pujaType.virtual_available !== false}
             durationMinutes={pujaType.duration_minutes}
+            premiumDurationMinutes={pujaType.premium_duration_minutes}
             bookingLeadHours={
               pujaType.booking_lead_hours != null ? Number(pujaType.booking_lead_hours) : 48
             }
@@ -180,6 +181,7 @@ export default function Book() {
               alankaram: pujaType.alankaram_price_paise,
               food: pujaType.food_price_paise,
               samagriAvailable: pujaType.samagri_available !== false,
+              samagriKitAddon: Boolean(pujaType.samagri_kit_addon_enabled),
               alankaramAvailable: Boolean(pujaType.alankaram_available),
               foodAvailable: Boolean(pujaType.food_available),
             }}

@@ -1,4 +1,4 @@
-import { filterPujariRoles } from "@bseva/config";
+import { filterPujariRoles, formatSlotTime } from "@bseva/config";
 import { useEffect, useMemo, useState } from "react";
 import AdminLayout from "@/components/AdminLayout";
 import { Button } from "@/components/ui/button";
@@ -69,6 +69,12 @@ const SETTING_GROUPS: { id: string; title: string; description?: string }[] = [
     { id: "invoices", title: "Invoices", description: "Company, GST, numbering, SAC/HSN, and invoice notes. Used on new invoices only — issued invoices stay unchanged." },
 ];
 
+// Every half hour of the day, for the first and last puja time slot.
+const SLOT_TIME_OPTIONS = Array.from({ length: 48 }, (_, i) => {
+  const value = `${String(Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`;
+  return { value, label: formatSlotTime(value) };
+});
+
 const PLATFORM_KEYS: PlatformKey[] = [
   { key: "bseva_whatsapp_number", label: "WhatsApp Number (Digits, with Country Code)", type: "string", group: "contact" },
   {
@@ -120,7 +126,29 @@ const PLATFORM_KEYS: PlatformKey[] = [
     label: "Pujari Note When Customer Arranges Samagri",
     type: "string",
     group: "booking",
-    hint: "Shown to the pujari on a booking without B-Seva's Samagri or Alankaram. Leave blank to use the standard text in the pujari's language: “The customer will arrange the puja items (samagri).” Text entered here is shown as typed, in every language.",
+    hint: "Shown to the pujari on a booking without B-Seva's Samagri or Alankaram. Leave blank to use the standard text in the pujari's language: “Samagri will be arranged by the customer. You don't need to bring it.” Text entered here is shown as typed, in every language.",
+  },
+  {
+    key: "booking_slot_start",
+    label: "First Puja Time Slot",
+    type: "string",
+    group: "booking",
+    options: SLOT_TIME_OPTIONS,
+    hint: "Default 5:00 AM. Customers choose from these slots when booking or rescheduling, or enter their own time.",
+  },
+  { key: "booking_slot_end", label: "Last Puja Time Slot", type: "string", group: "booking", options: SLOT_TIME_OPTIONS, hint: "Default 8:30 PM." },
+  {
+    key: "booking_slot_minutes",
+    label: "Gap Between Time Slots",
+    type: "string",
+    group: "booking",
+    options: [
+      { value: "15", label: "15 minutes" },
+      { value: "30", label: "30 minutes" },
+      { value: "60", label: "1 hour" },
+      { value: "120", label: "2 hours" },
+    ],
+    hint: "Default 30 minutes.",
   },
   { key: "puja_start_otp_before_minutes", label: "Start OTP Available Minutes Before Start", type: "number", group: "booking", hint: "Default 15." },
   {
@@ -222,6 +250,13 @@ const PLATFORM_KEYS: PlatformKey[] = [
     ],
     hint:
       "Which gateway's fee name and % are added to bookings. Auto uses the gateway that actually collects payments (Cashfree when it is configured). Cashfree or Razorpay always uses that entry below.",
+  },
+  {
+    key: "pay_inside_app_enabled",
+    label: "Pay Inside The App",
+    type: "boolean",
+    group: "payments",
+    hint: "When on, the B-Seva app opens Cashfree’s payment page inside the app. When off, it opens the website. Turn on only after com.bseva.app is approved in the Cashfree dashboard (Developers → Whitelisting). Older app versions always use the website.",
   },
   { key: "cashfree_fee_name", label: "Cashfree Fee Name (on invoices)", type: "string", group: "payments", hint: "Default Cashfree." },
   {

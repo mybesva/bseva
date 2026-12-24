@@ -1199,6 +1199,27 @@ def _set_setting(key: str, value) -> None:
         "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value", k=key, v=json.dumps(value))
 
 
+def check_pay_inside_app_setting_reaches_the_app():
+    """The admin switch travels with each checkout: off unless turned on, for bookings and other charges alike."""
+    from app.payments import charges, service
+
+    enable_cashfree()
+    out = online_booking()
+    expect(out["payment"]["in_app"] is False, f"on by default {out['payment']}")
+    row = one("SELECT * FROM payments WHERE provider_order_id = :o", o=out["payment"]["order_id"])
+    try:
+        _set_setting("pay_inside_app_enabled", True)
+        again = call("POST", f"/payments/bookings/{out['id']}/checkout", CUSTOMER)
+        expect(again.status_code == 200 and again.json()["in_app"] is True, f"resume {again.text[:200]}")
+        expect(again.json()["order_id"] == out["payment"]["order_id"], "a new order was opened")
+        db = _db()
+        expect(charges.checkout_payload(db, dict(row))["in_app"] is True, "charge checkout")
+        expect(service.pay_inside_app(db, "razorpay") is False, "only Cashfree has the in-app page")
+        db.close()
+    finally:
+        _set_setting("pay_inside_app_enabled", False)
+
+
 def check_gateway_fee_setting_applies_to_new_bookings_only():
     svc = prepare_catalogue()
     set_wallet(CUSTOMER, 5_000_000)

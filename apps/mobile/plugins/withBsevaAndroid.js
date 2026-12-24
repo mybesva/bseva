@@ -17,6 +17,7 @@ const {
   withDangerousMod,
   withGradleProperties,
   withMainActivity,
+  withProjectBuildGradle,
 } = require("expo/config-plugins");
 
 function replaceOrThrow(source, from, to) {
@@ -107,6 +108,11 @@ const VARIANT_SCHEME = `// Own URL scheme per app, used by AndroidManifest andro
 def bsevaScheme = (bsevaApp == 'pujari' ? 'bsevapujari' : 'bseva') + (bsevaQa ? 'qa' : '')
 
 `;
+
+// Cashfree's kit uses androidx.browser 1.10.0, which needs Android Gradle plugin 8.9.1; Expo 53 / RN 0.79 bring 8.8.2.
+// Forcing an older androidx.browser builds, but the app then crashes when the payment page opens. Remove with a newer Expo.
+const AGP_CLASSPATH = "classpath('com.android.tools.build:gradle')";
+const AGP_CLASSPATH_PINNED = "classpath('com.android.tools.build:gradle:8.9.1')";
 
 const SCHEME_APPLICATION_ID = "        applicationId bsevaApplicationId\n";
 
@@ -199,6 +205,16 @@ module.exports = function withBsevaAndroid(config, { keyName, variants = false }
   });
 
   if (variants) {
+    config = withProjectBuildGradle(config, (cfg) => {
+      if (!cfg.modResults.contents.includes(AGP_CLASSPATH_PINNED)) {
+        if (!cfg.modResults.contents.includes(AGP_CLASSPATH)) {
+          throw new Error("withBsevaAndroid: Android Gradle plugin classpath not found in android/build.gradle");
+        }
+        cfg.modResults.contents = cfg.modResults.contents.replace(AGP_CLASSPATH, AGP_CLASSPATH_PINNED);
+      }
+      return cfg;
+    });
+
     config = withAndroidManifest(config, (cfg) => {
       cfg.modResults = setVariantScheme(cfg.modResults, cfg.scheme);
       return cfg;

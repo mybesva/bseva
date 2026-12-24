@@ -41,6 +41,7 @@ from app.routers import (
     whatsapp_webhook,
 )
 from app.routers import app_versions as app_versions_router
+from app.routers import head_bookings
 
 
 logger = logging.getLogger("bseva.api")
@@ -91,6 +92,7 @@ app.include_router(pujari.router, prefix="/api/v1")
 app.include_router(lifecycle.router, prefix="/api/v1")
 app.include_router(consultations.router, prefix="/api/v1")
 app.include_router(ops.router, prefix="/api/v1")
+app.include_router(head_bookings.router, prefix="/api/v1")
 app.include_router(reports.router, prefix="/api/v1")
 app.include_router(admin_insights.router, prefix="/api/v1")
 app.include_router(promos.router, prefix="/api/v1")

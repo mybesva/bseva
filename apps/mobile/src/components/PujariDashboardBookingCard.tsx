@@ -1,12 +1,13 @@
 import { isExpiredBooking, pujariBookingDisplayStatus, rupees } from "@bseva/config";
 import type { Booking } from "@bseva/types";
-import { formatTime } from "@bseva/locales";
+import { formatPujaDuration, formatTime } from "@bseva/locales";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 import { PujaThumb } from "@/components/PujaImage";
 import { PujaTitle } from "@/components/PujaTitle";
+import { PujariBookingBadges } from "@/components/PujariBookingBadges";
 import { StartOpensNote, StartOtpSheet } from "@/components/StartOtpSheet";
 import { CompleteOtpInline } from "@/components/CompleteOtpPanel";
 import { AppText, Card, PrimaryButton, StatusBadge } from "@/components/ui";
@@ -78,14 +79,17 @@ function CompactAction({
   );
 }
 
-function BookingMetaBadge({ label, tone = "neutral" }: { label: string; tone?: "neutral" | "accent" | "premium" }) {
+/** How long the booked package takes. */
+function DurationRow({ booking }: { booking: Booking }) {
+  const { t, lang } = useI18n();
   const { colors } = useAppTheme();
-  const bg = tone === "accent" ? "#FFF0E0" : tone === "premium" ? "#F0EBF8" : colors.secondary;
-  const fg = tone === "accent" ? "#FF7A00" : tone === "premium" ? "#6B4FA0" : colors.mutedForeground;
+  const duration = formatPujaDuration(lang, booking.duration_minutes);
+  if (!duration) return null;
   return (
-    <View style={{ backgroundColor: bg, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3 }}>
-      <AppText variant="small" color={fg} style={{ fontSize: 10, fontWeight: "700" }}>
-        {label}
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+      <Ionicons name="time-outline" size={14} color={colors.mutedForeground} />
+      <AppText variant="small" color={colors.mutedForeground} style={{ flexShrink: 1 }}>
+        {t("services.duration")}: {duration}
       </AppText>
     </View>
   );
@@ -105,8 +109,6 @@ function FeaturedBookingCard({ booking }: { booking: Booking }) {
   const dateLabel = formatHumanDate(booking.booking_date);
   const timeLabel = formatTime(booking.start_time, lang);
   const serviceRef = booking.service_slug || booking.service_id || booking.service_name || "";
-  const isVirtual = String(booking.mode || "").toLowerCase() === "virtual";
-  const packageType = String(booking.package_type || "").toLowerCase();
 
   return (
     <Card style={{ padding: 14, gap: 10, borderColor: colors.border }}>
@@ -117,10 +119,7 @@ function FeaturedBookingCard({ booking }: { booking: Booking }) {
           <PujaTitle name={booking.service_name} variant="h3" style={{ fontWeight: "700" }} numberOfLines={2} />
           <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
             <StatusBadge status={shownStatus(booking)} />
-            {booking.samagri_requested ? <BookingMetaBadge label={t("pujari.dashboard.samagriSelected")} tone="accent" /> : null}
-            {isVirtual ? <BookingMetaBadge label={t("mobile.virtual")} /> : null}
-            {!isVirtual ? <BookingMetaBadge label={t("mobile.inPerson")} /> : null}
-            {packageType === "premium" ? <BookingMetaBadge label={t("mobile.premium")} tone="premium" /> : null}
+            <PujariBookingBadges booking={booking} />
           </View>
         </View>
       </View>
@@ -133,6 +132,7 @@ function FeaturedBookingCard({ booking }: { booking: Booking }) {
             {timeLabel ? `, ${timeLabel}` : ""}
           </AppText>
         </View>
+        <DurationRow booking={booking} />
         {location ? (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
             <Ionicons name="location-outline" size={14} color={colors.mutedForeground} />
@@ -192,9 +192,6 @@ function RequestBookingCard({ booking }: { booking: Booking }) {
   const dateLabel = formatHumanDate(booking.booking_date);
   const timeLabel = formatTime(booking.start_time, lang);
   const serviceRef = booking.service_slug || booking.service_id || booking.service_name || "";
-  const isVirtual = String(booking.mode || "").toLowerCase() === "virtual";
-  const packageType = String(booking.package_type || "").toLowerCase();
-  const extraPujaris = Number(booking.additional_pujaris_required ?? 0);
 
   return (
     <Card style={{ padding: 12, gap: 8, borderColor: colors.border }}>
@@ -206,16 +203,7 @@ function RequestBookingCard({ booking }: { booking: Booking }) {
             <PujaTitle name={booking.service_name} variant="h3" style={{ fontWeight: "700" }} numberOfLines={2} />
             <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 4 }}>
               <StatusBadge status={shownStatus(booking)} />
-              {booking.samagri_requested ? (
-                <BookingMetaBadge label={t("pujari.dashboard.samagriSelected")} tone="accent" />
-              ) : null}
-              {isVirtual ? <BookingMetaBadge label={t("mobile.virtual")} /> : null}
-              {!isVirtual ? <BookingMetaBadge label={t("mobile.inPerson")} /> : null}
-              {packageType === "premium" ? <BookingMetaBadge label={t("mobile.premium")} tone="premium" /> : null}
-              {packageType === "standard" ? <BookingMetaBadge label={t("mobile.standard")} /> : null}
-              {extraPujaris > 0 ? (
-                <BookingMetaBadge label={t("pujari.dashboard.pujarisRequired", { count: String(extraPujaris + 1) })} />
-              ) : null}
+              <PujariBookingBadges booking={booking} showStandard />
             </View>
           </View>
         </View>
@@ -229,6 +217,7 @@ function RequestBookingCard({ booking }: { booking: Booking }) {
             {timeLabel ? `, ${timeLabel}` : ""}
           </AppText>
         </View>
+        <DurationRow booking={booking} />
         {location ? (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
             <Ionicons name="location-outline" size={13} color={colors.mutedForeground} />
@@ -290,6 +279,7 @@ function CompactBookingCard({ booking }: { booking: Booking }) {
               {formatHumanDate(booking.booking_date)}
               {booking.start_time ? ` · ${formatTime(booking.start_time, lang)}` : ""}
             </AppText>
+            <DurationRow booking={booking} />
             {location ? (
               <AppText variant="small" color={colors.mutedForeground} numberOfLines={1}>
                 {location}

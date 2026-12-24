@@ -15,6 +15,7 @@ from app.booking_state import set_booking_status
 from app.domain import apply_wallet
 from app.i18n import coded_http
 from app.platform_config import get_setting
+from app.puja_duration import package_duration_minutes
 from app.timezones import IST_ZONE, ist_date_time, to_utc
 
 logger = logging.getLogger(__name__)
@@ -189,10 +190,10 @@ def reschedule_summary(db: Session, booking: dict[str, Any]) -> dict[str, Any]:
 def _new_slot(db: Session, booking: dict[str, Any], new_date: date, new_time: time) -> dict[str, Any]:
     """Same slot and notice rules as a new booking, whichever timezone the customer booked in."""
     service = db.execute(
-        text("SELECT duration_minutes, booking_lead_hours FROM services WHERE id = CAST(:id AS uuid)"),
+        text("SELECT duration_minutes, premium_duration_minutes, booking_lead_hours FROM services WHERE id = CAST(:id AS uuid)"),
         {"id": str(booking["service_id"])},
     ).mappings().one()
-    duration = int(service["duration_minutes"] or 90)
+    duration = package_duration_minutes(service, booking.get("package_type"))
     lead = int(service["booking_lead_hours"]) if service["booking_lead_hours"] else 48
     start_at_utc = None
     ist_day, start = new_date, new_time
@@ -495,6 +496,9 @@ def apply_reschedule(db: Session, quote: dict[str, Any], user: dict, *, paid_onl
             _send_notifications(
                 db, moved, old_label=old_label, new_label=new_label, invited=invited, service_name=service_name
             )
+            from app.head_bookings import notify_heads_need_pujari
+
+            notify_heads_need_pujari(db, moved, invited=invited)
     except Exception:
         logger.exception("reschedule_notifications_failed booking=%s", booking_id)
 

@@ -35,6 +35,8 @@ export type CheckoutSession = {
   amount_paise: number;
   currency: string;
   expires_at?: string;
+  /** The app opens the payment page inside the app (admin setting) instead of on the website. */
+  in_app?: boolean;
 };
 
 export type PaymentStatus = {
@@ -1059,6 +1061,11 @@ export function createApiClient(opts: ApiClientOptions) {
         method: "POST",
         body: JSON.stringify({ token }),
       });
+    },
+
+    /** Which version of the app the signed-in user has, so Admin can see who has updated. */
+    reportAppVersion(body: { bundle_id: string; platform: string; version: string; build?: string | null; os_version?: string | null }) {
+      return api("/app-version/report", { method: "POST", body: JSON.stringify(body) });
     },
 
     sendTestPush() {

@@ -4,12 +4,14 @@ import { useRouter } from "expo-router";
 import { useEffect } from "react";
 import { useAuth } from "@/providers/AuthProvider";
 import { useI18n } from "@/providers/I18nProvider";
+import { useReportAppVersion } from "@/services/appVersionReport";
 import { notificationLink, registerPushToken } from "@/services/push";
 
 export function SessionEffects() {
   const { user, isAuthenticated } = useAuth();
   const { lang, setLang } = useI18n();
   const router = useRouter();
+  useReportAppVersion(user?.id);
 
   useEffect(() => {
     const pref = user?.preferred_language;

@@ -6,15 +6,16 @@ import type { Booking, BookingPreparation, PreparationItem } from "@bseva/types"
 import { normalizePreparationSections, PREPARATION_SECTION_KEYS } from "@bseva/types";
 import { formatPujaDuration } from "@bseva/locales";
 import * as Location from "expo-location";
-import * as FileSystem from "expo-file-system";
-import * as Sharing from "expo-sharing";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { Alert, Linking, Pressable, ScrollView, Share, StyleSheet, View } from "react-native";
+import { SamagriPdfButtons } from "@/components/SamagriPdfButtons";
+import { bookingSamagriPdf } from "@/utils/samagriListPdf";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { LegalAcceptRow } from "@/components/LegalAcceptRow";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { PujaTitle } from "@/components/PujaTitle";
+import { PujariBookingBadges, PujariTeamNotice } from "@/components/PujariBookingBadges";
 import { BookingContactSupport } from "@/components/customer/BookingContactSupport";
 import { RescheduleSection } from "@/components/customer/RescheduleSection";
 import { LiveTrackCard } from "@/components/LiveTrackCard";
@@ -114,11 +115,6 @@ function prepItemParts(item: PreparationItem): { name: string; qty: string } {
   return { name, qty: String(item.quantity_text || fromLabel || fallback) };
 }
 
-function prepItemLabel(item: PreparationItem) {
-  const { name, qty } = prepItemParts(item);
-  return qty ? `${name} — ${qty}` : name;
-}
-
 export default function BookingDetail() {
   const { id, returnTo } = useLocalSearchParams<{ id: string; returnTo?: string }>();
   const { user } = useAuth();
@@ -147,6 +143,11 @@ export default function BookingDetail() {
       if (id) void refreshBookingQueries(qc, id, { lists: false });
     }, [id, qc]),
   );
+  const config = useQuery({
+    queryKey: ["public-config"],
+    queryFn: () => apiClient.publicConfig(),
+    enabled: pujariRole,
+  });
   const prep = useQuery({ queryKey: ["prep", id], queryFn: () => apiClient.bookingPreparation(id), enabled: !!id });
   const paymentConfigQ = useQuery({ queryKey: ["payment-config"], queryFn: () => apiClient.paymentConfig() });
   const walletEnabled = paymentConfigQ.data?.wallet_enabled !== false;
@@ -308,39 +309,6 @@ export default function BookingDetail() {
     }
   }
 
-  async function sharePreparation() {
-    const preparation = prep.data as BookingPreparation | undefined;
-    if (!preparation) return;
-    const sections = normalizePreparationSections(preparation);
-    const lines = [
-      t("app.name"),
-      t("app.tagline"),
-      b!.service_name || t("mobile.samagriList"),
-      b!.booking_number ? `${t("mobile.bookingTitle")}: ${b!.booking_number}` : "",
-      "",
-    ];
-    if (typeof preparation.kit_note === "string" && preparation.kit_note) lines.push(preparation.kit_note, "");
-    for (const key of PREPARATION_SECTION_KEYS) {
-      const items = sections[key];
-      if (!items.length) continue;
-      lines.push(t(`web.preparation.section.${key}`));
-      for (const item of items) lines.push(`• ${prepItemLabel(item)}${item.notes ? ` — ${item.notes}` : ""}`);
-      lines.push("");
-    }
-    if (!preparation.verified && !prepPendingOver(b!.status)) lines.push(preparation.pending_message || t("web.preparation.pending"));
-    try {
-      const uri = `${FileSystem.cacheDirectory}samagri-${b!.booking_number || b!.id}.txt`;
-      await FileSystem.writeAsStringAsync(uri, lines.filter(Boolean).join("\n"));
-      if (await Sharing.isAvailableAsync()) {
-        await Sharing.shareAsync(uri, { mimeType: "text/plain", dialogTitle: t("mobile.samagriList") });
-      } else {
-        await Share.share({ message: lines.filter(Boolean).join("\n") });
-      }
-    } catch {
-      Alert.alert(t("mobile.samagriList"), t("web.booking.shareFailed"));
-    }
-  }
-
   if (q.isLoading) {
     return (
       <Screen>
@@ -375,6 +343,13 @@ export default function BookingDetail() {
   const preparation = prep.data as BookingPreparation | undefined;
   const prepSections = normalizePreparationSections(preparation);
   const selections = preparation?.selections || preparation?.selected_addons || [];
+  // Nothing for the pujari to bring: only say so, as on the pujari website, instead of the customer's own list.
+  const customerArranges =
+    pujari && !prepSections.included_bseva.length && !selections.some((item) => item.selected);
+
+  // For the pujari, in plain words: they bring the samagri, plus any other extra the customer took.
+  const pujariBrings = selections.some((item) => item.selected && item.key === "samagri") && prepSections.included_bseva.length > 0;
+  const otherExtras = selections.filter((item) => item.selected && item.key !== "samagri");
 
   return (
     <Screen>
@@ -384,9 +359,11 @@ export default function BookingDetail() {
         <Card style={{ gap: 8 }}>
           {/* Full width for the puja name so long names wrap between words; status goes underneath. */}
           <PujaTitle name={b.service_name} variant="h2" />
-          <View style={{ alignSelf: "flex-start" }}>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
             <StatusBadge status={displayStatus} />
+            {pujari ? <PujariBookingBadges booking={b} showStandard /> : null}
           </View>
+          {pujari ? <PujariTeamNotice booking={b} /> : null}
           <AppText>{formatDisplaySlot(b.booking_date, b.start_time)}</AppText>
           {b.duration_minutes ? <AppText>{t("web.booking.pujaDuration")}: {formatPujaDuration(lang, b.duration_minutes)}</AppText> : null}
           <AppText color={colors.mutedForeground}>{formatDisplayAddress(b.location_label || b.address)}</AppText>
@@ -523,10 +500,28 @@ export default function BookingDetail() {
           <LiveTrackCard bookingId={b.id} role="customer" />
         ) : null}
 
-        {preparation ? (
+        {preparation && customerArranges ? (
           <Card style={{ gap: 8 }}>
             <AppText variant="h3">{t("mobile.preparation")}</AppText>
-            {selections.some((item) => item.selected) ? (
+            <AppText>
+              {String(config.data?.pujari_customer_arranges_samagri_text || "").trim() || t("web.booking.customerArranges")}
+            </AppText>
+          </Card>
+        ) : preparation ? (
+          <Card style={{ gap: 8 }}>
+            <AppText variant="h3">{t("mobile.preparation")}</AppText>
+            {pujari ? (
+              <>
+                {pujariBrings ? (
+                  <AppText>{t(b.package_type === "premium" ? "pujari.booking.premiumBring" : "pujari.booking.kitBring")}</AppText>
+                ) : null}
+                {otherExtras.length ? (
+                  <AppText>
+                    {t("pujari.booking.alsoIncluded", { items: otherExtras.map((item) => t(`booking.${item.key}`)).join(", ") })}
+                  </AppText>
+                ) : null}
+              </>
+            ) : selections.some((item) => item.selected) ? (
               <AppText variant="small">
                 {t("web.preparation.selections")}: {selections.filter((item) => item.selected).map((item) => item.label || item.key).join(" · ")}
               </AppText>
@@ -540,7 +535,7 @@ export default function BookingDetail() {
               prepSections[section]?.length ? (
                 <View key={section} style={{ marginTop: 6 }}>
                   <AppText variant="h3" style={{ marginBottom: 4 }}>
-                    {t(`web.preparation.section.${section}`)}
+                    {t(pujari && section === "included_bseva" ? "pujari.booking.bringWithYou" : `web.preparation.section.${section}`)}
                   </AppText>
                   {prepSections[section].map((item, index) => {
                     const { name, qty } = prepItemParts(item);
@@ -578,7 +573,9 @@ export default function BookingDetail() {
             {!preparation.verified && preparation.pending_message && !prepPendingOver(b.status) ? (
               <AppText variant="small" color={colors.mutedForeground}>{preparation.pending_message}</AppText>
             ) : null}
-            <PrimaryButton title={`${t("mobile.share")} / ${t("web.preparation.print")}`} variant="outline" onPress={() => void sharePreparation()} />
+            {preparation.verified && (!pujari || prepSections.included_bseva.length) ? (
+              <SamagriPdfButtons pdf={bookingSamagriPdf({ id: String(b.id), booking_number: b.booking_number })} />
+            ) : null}
           </Card>
         ) : null}
 
@@ -604,13 +601,18 @@ export default function BookingDetail() {
             title={
               busyAction === "pay"
                 ? t("mobile.processing")
-                : walletEnabled
+                : walletEnabled && b.status !== "awaiting_payment"
                   ? t("mobile.payWallet")
                   : t("pay.charge.payOnline", { amount: rupees(Number(b.total_paise)) })
             }
             loading={busyAction === "pay"}
             disabled={busy}
             onPress={() => {
+              // A new booking whose online payment was not finished: its own payment screen can continue it.
+              if (b.status === "awaiting_payment") {
+                router.push(`/customer/payment/${b.id}`);
+                return;
+              }
               let checkout: ChargeCheckout | null | undefined;
               void run(
                 "pay",
@@ -638,6 +640,8 @@ export default function BookingDetail() {
         {!pujari && !datePassed && !customerStarted ? (
           <RescheduleSection
             bookingId={b.id}
+            timeZone={b.mode === "virtual" && b.customer_timezone ? String(b.customer_timezone) : undefined}
+            durationMinutes={b.duration_minutes}
             onChanged={() => void refreshBookingQueries(qc, id)}
           />
         ) : null}

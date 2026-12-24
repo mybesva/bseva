@@ -50,14 +50,15 @@ export default function About() {
           }}
         />
 
-        <div className="relative z-10 mx-auto flex h-[27.5rem] w-full max-w-[120rem] items-center px-5 sm:h-[28.75rem] sm:px-8 lg:h-[clamp(350px,26.6vw,500px)] lg:px-[7.2%]">
+        <div className="relative z-10 mx-auto flex h-[27.5rem] w-full max-w-[120rem] items-center px-5 sm:h-[28.75rem] sm:px-8 lg:h-auto lg:min-h-[clamp(350px,26.6vw,500px)] lg:px-[7.2%] lg:py-12">
           <div className="w-full max-w-[40rem] lg:max-w-[58%]">
             <p className="inline-flex rounded-full border border-white/25 bg-white/[0.06] px-3.5 py-1 text-[0.75rem] font-bold uppercase tracking-[0.14em] text-[#FF7A00] lg:px-[1em] lg:py-[0.3em] lg:text-[clamp(13px,0.95vw,16px)]">
               {t("ab.eyebrow")}
             </p>
-            <h1 id="about-hero-title" className="mt-5 font-sans text-[clamp(2rem,6vw,2.5rem)] font-extrabold leading-[1.1] tracking-[-0.02em] lg:mt-[1.15vw] lg:text-[clamp(44px,4vw,72px)] lg:leading-[1.08]">
-              <span className="block text-white lg:whitespace-nowrap">{t("ab.hero1")}</span>
-              <span className="block text-[#FF7A00] lg:whitespace-nowrap">{t("ab.hero2")}</span>
+            {/* Longer languages wrap to two lines so the title stays off the photo; the banner grows to fit */}
+            <h1 id="about-hero-title" className="mt-5 lg:w-[51vw] font-sans text-[clamp(2rem,6vw,2.5rem)] font-extrabold leading-[1.1] tracking-[-0.02em] lg:mt-[1.15vw] lg:text-[clamp(44px,4vw,72px)] lg:leading-[1.08]">
+              <span className="block text-white">{t("ab.hero1")}</span>
+              <span className="block text-[#FF7A00]">{t("ab.hero2")}</span>
             </h1>
             <p className="mt-5 max-w-[34rem] text-[1.0625rem] font-medium leading-[1.6] text-white/90 antialiased lg:mt-[1.35vw] lg:max-w-none lg:whitespace-pre-line lg:text-[clamp(16px,1.3vw,22px)] lg:leading-[1.65]">
               {t("ab.heroDesc")}

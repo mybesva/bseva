@@ -460,6 +460,7 @@ def list_users(
     role: str | None = None,
     blocked: bool | None = None,
     q: str | None = None,
+    app_version: str | None = None,
     sort_by: str | None = Query(None, alias="sort"),
     sort_dir: str | None = Query(None, alias="dir"),
     page: int = Query(1, ge=1),
@@ -502,6 +503,11 @@ def list_users(
         sql += like
         count_sql += like
         params["q"] = f"%{q}%"
+    from app.app_version_users import attach_app_versions, filter_sql
+
+    on_version = filter_sql(db, app_version, params)
+    sql += on_version
+    count_sql += on_version
     total = int(db.execute(text(count_sql), params).scalar() or 0)
     params["lim"] = page_size
     params["off"] = (page - 1) * page_size
@@ -512,6 +518,7 @@ def list_users(
         from app.referrals_admin import attach_referral_summary
 
         attach_referral_summary(db, items, "customer" if role == "customer" else "pujari")
+    attach_app_versions(db, items)
     return {
         "items": items,
         "total": total,
@@ -745,6 +752,7 @@ def list_pujaris(
     status: str | None = None,
     blocked: bool | None = None,
     q: str | None = None,
+    app_version: str | None = None,
     sort_by: str | None = Query(None, alias="sort"),
     sort_dir: str | None = Query(None, alias="dir"),
     page: int = Query(1, ge=1),
@@ -773,6 +781,9 @@ def list_pujaris(
     if q:
         base_where += " AND (u.name ILIKE :q OR u.email ILIKE :q OR u.phone ILIKE :q OR u.public_id ILIKE :q OR p.location_label ILIKE :q OR p.city ILIKE :q)"
         params["q"] = f"%{q}%"
+    from app.app_version_users import attach_app_versions, filter_sql
+
+    base_where += filter_sql(db, app_version, params)
     total = int(
         db.execute(
             text(f"SELECT COUNT(*) FROM users u JOIN pujari_profiles p ON p.user_id = u.id {base_where}"),
@@ -803,6 +814,8 @@ def list_pujaris(
     from app.referrals_admin import attach_referral_summary
 
     attach_referral_summary(db, items, "pujari")
+    if user["role"] != "head_pujari":
+        attach_app_versions(db, items)
     return {
         "items": items,
         "total": total,
@@ -1040,10 +1053,10 @@ def create_service(body: ServiceIn, user=Depends(require_permission("manage_serv
               samagri_provider, alankaram_provider, food_provider,
               dakshina_share_percent, dakshina_amount_paise, premium_dakshina_amount_paise, premium_dakshina_share_percent,
               muhurta_consultation_enabled, muhurta_fee_paise, requires_muhurta,
-              duration_minutes, pujaris_required,
+              duration_minutes, premium_duration_minutes, pujaris_required,
               basic_pujaris_required, standard_pujaris_required, premium_pujaris_required,
               virtual_available, active,
-              samagri_available, alankaram_available, food_available,
+              samagri_available, samagri_kit_addon_enabled, alankaram_available, food_available,
               image_path, image_url, search_aliases,
               is_popular, is_featured_home, is_seasonal, display_order, homepage_rank, pricing_status
             ) VALUES (
@@ -1057,8 +1070,8 @@ def create_service(body: ServiceIn, user=Depends(require_permission("manage_serv
               :samp, :alanp, :foodp,
               :dak, :dak_amt, :dak_prm, :dak_prm_pct,
               :muh_en, :muh_fee, :req_muh,
-              :dur, :pujn, :pujn_basic, :pujn_std, :pujn_prm, :virt, :act,
-              :sam_av, :alan_av, :food_av,
+              :dur, :dur_prm, :pujn, :pujn_basic, :pujn_std, :pujn_prm, :virt, :act,
+              :sam_av, :sam_kit, :alan_av, :food_av,
               :img_p, :img_u, CAST(:aliases AS jsonb),
               :pop, :feat, :season, :ord, :rank, :pst
             )
@@ -1114,6 +1127,7 @@ def create_service(body: ServiceIn, user=Depends(require_permission("manage_serv
             "muh_fee": int(body.muhurta_fee_paise or 0),
             "req_muh": bool(body.requires_muhurta),
             "dur": body.duration_minutes,
+            "dur_prm": body.premium_duration_minutes,
             "pujn": body.pujaris_required or 1,
             "pujn_basic": body.basic_pujaris_required,
             "pujn_std": body.standard_pujaris_required,
@@ -1121,6 +1135,7 @@ def create_service(body: ServiceIn, user=Depends(require_permission("manage_serv
             "virt": body.virtual_available,
             "act": active,
             "sam_av": bool(body.samagri_available) if body.samagri_available is not None else True,
+            "sam_kit": bool(body.samagri_kit_addon_enabled),
             "alan_av": bool(body.alankaram_available),
             "food_av": bool(body.food_available),
             "img_p": body.image_path,
@@ -1207,10 +1222,12 @@ def update_service(service_id: str, body: ServiceIn, user=Depends(require_permis
               premium_dakshina_share_percent=:dak_prm_pct,
               muhurta_consultation_enabled=:muh_en, muhurta_fee_paise=:muh_fee, requires_muhurta=:req_muh,
               duration_minutes=:dur, pujaris_required=:pujn,
+              premium_duration_minutes=CASE WHEN :dur_prm_sent THEN CAST(:dur_prm AS integer) ELSE premium_duration_minutes END,
               basic_pujaris_required=:pujn_basic, standard_pujaris_required=:pujn_std,
               premium_pujaris_required=:pujn_prm,
               virtual_available=:virt, active=:act,
               samagri_available=:sam_av, alankaram_available=:alan_av, food_available=:food_av,
+              samagri_kit_addon_enabled=COALESCE(CAST(:sam_kit AS boolean), samagri_kit_addon_enabled),
               image_path=:img_p, image_url=:img_u, search_aliases=CAST(:aliases AS jsonb),
               is_popular=:pop, is_featured_home=:feat, is_seasonal=:season,
               display_order=:ord, homepage_rank=:rank, pricing_status=:pst,
@@ -1268,6 +1285,8 @@ def update_service(service_id: str, body: ServiceIn, user=Depends(require_permis
             "muh_fee": int(body.muhurta_fee_paise or 0),
             "req_muh": bool(body.requires_muhurta),
             "dur": body.duration_minutes,
+            "dur_prm": body.premium_duration_minutes,
+            "dur_prm_sent": "premium_duration_minutes" in body.model_fields_set,
             "pujn": body.pujaris_required or 1,
             "pujn_basic": body.basic_pujaris_required,
             "pujn_std": body.standard_pujaris_required,
@@ -1275,6 +1294,7 @@ def update_service(service_id: str, body: ServiceIn, user=Depends(require_permis
             "virt": body.virtual_available,
             "act": active,
             "sam_av": bool(body.samagri_available) if body.samagri_available is not None else True,
+            "sam_kit": body.samagri_kit_addon_enabled,
             "alan_av": bool(body.alankaram_available),
             "food_av": bool(body.food_available),
             "img_p": body.image_path,

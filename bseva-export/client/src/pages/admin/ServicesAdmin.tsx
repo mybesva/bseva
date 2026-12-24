@@ -27,6 +27,7 @@ import { Badge } from "@/components/ui/badge";
 import { adminServiceActivationError, buildAdminServicePayload, uniqueServiceSlug, type AdminServiceForm } from "@bseva/config";
 import { copyTextSafely } from "@/lib/browserActions";
 import { SamagriItemPicker } from "@/components/admin/SamagriItemPicker";
+import { SamagriKitAddonSwitch } from "@/components/admin/SamagriKitAddonSwitch";
 import { ServiceSamagriEditor } from "@/components/admin/ServiceSamagriEditor";
 import { LeadHoursControl } from "@/components/admin/LeadHoursControl";
 import { api, rupees, apiBase, getToken } from "@/lib/api";
@@ -126,6 +127,7 @@ const emptyForm = {
   premium_dakshina_share_percent: null as number | null,
   requires_muhurta: false,
   duration_minutes: 90,
+  premium_duration_minutes: null as number | null,
   pujaris_required: 1,
   basic_pujaris_required: null as number | null,
   standard_pujaris_required: null as number | null,
@@ -133,6 +135,7 @@ const emptyForm = {
   virtual_available: false,
   active: false,
   samagri_available: true,
+  samagri_kit_addon_enabled: false,
   alankaram_available: false,
   food_available: false,
   image_path: "",
@@ -359,6 +362,7 @@ export default function ServicesAdmin() {
         s.premium_dakshina_share_percent != null ? Number(s.premium_dakshina_share_percent) : null,
       requires_muhurta: Boolean(s.requires_muhurta),
       duration_minutes: s.duration_minutes || 90,
+      premium_duration_minutes: s.premium_duration_minutes ? Number(s.premium_duration_minutes) : null,
       pujaris_required: s.pujaris_required || 1,
       basic_pujaris_required: s.basic_pujaris_required != null ? Number(s.basic_pujaris_required) : null,
       standard_pujaris_required:
@@ -368,6 +372,7 @@ export default function ServicesAdmin() {
       virtual_available: s.virtual_available !== false,
       active: s.active !== false,
       samagri_available: s.samagri_available !== false,
+      samagri_kit_addon_enabled: Boolean(s.samagri_kit_addon_enabled),
       alankaram_available: Boolean(s.alankaram_available),
       food_available: Boolean(s.food_available),
       image_path: s.image_path || "",
@@ -1448,7 +1453,7 @@ export default function ServicesAdmin() {
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="yes">Yes — customer can add Samagri</SelectItem>
+                        <SelectItem value="yes">Yes — list for customers, kit with Premium</SelectItem>
                         <SelectItem value="no">No — hide on booking</SelectItem>
                       </SelectContent>
                     </Select>
@@ -1481,6 +1486,14 @@ export default function ServicesAdmin() {
                     </p>
                   </div>
                 </div>
+                <SamagriKitAddonSwitch
+                  id="addon-samagri-kit"
+                  pujaName={form.name.trim()}
+                  checked={form.samagri_kit_addon_enabled}
+                  samagriOffered={form.samagri_available}
+                  pricePaise={Number(form.samagri_price_paise) || 0}
+                  onChange={(on) => setForm((f) => ({ ...f, samagri_kit_addon_enabled: on }))}
+                />
                 {form.samagri_available && Number(form.samagri_price_paise) <= 0 && (
                   <p className="text-xs text-amber-700 pl-6">Set a price above ₹0 so it appears on booking.</p>
                 )}
@@ -1588,7 +1601,7 @@ export default function ServicesAdmin() {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               <div className="space-y-2">
                 <Label htmlFor="service-level">Required Pujari Level</Label>
                 <Select
@@ -1609,7 +1622,7 @@ export default function ServicesAdmin() {
                 </Select>
               </div>
               <div className="space-y-2">
-                <Label htmlFor="service-duration">Duration (Minutes)</Label>
+                <Label htmlFor="service-duration">Standard Duration (Minutes)</Label>
                 <Input
                   id="service-duration"
                   type="number"
@@ -1618,6 +1631,22 @@ export default function ServicesAdmin() {
                   onChange={(e) => setForm({ ...form, duration_minutes: Number(e.target.value) })}
                   required
                 />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="service-premium-duration">Premium Duration (Minutes)</Label>
+                <Input
+                  id="service-premium-duration"
+                  type="number"
+                  min={15}
+                  value={form.premium_duration_minutes ?? ""}
+                  placeholder={`Same as Standard (${form.duration_minutes || 90})`}
+                  onChange={(e) =>
+                    setForm({ ...form, premium_duration_minutes: e.target.value === "" ? null : Number(e.target.value) })
+                  }
+                />
+                <p className="text-xs text-muted-foreground">
+                  Leave blank if Premium takes the same time. Existing bookings keep their time.
+                </p>
               </div>
             </div>
 
@@ -1694,7 +1723,8 @@ export default function ServicesAdmin() {
             <div className="rounded-lg border border-orange-200 bg-orange-50/40 p-3 space-y-3">
               <p className="text-sm font-medium">Customer booking — Samagri kit</p>
               <p className="text-xs text-muted-foreground">
-                Controls the optional Samagri checkbox on booking. Leave price at ₹0 to use the platform default
+                Premium at home includes the kit; other bookings get the samagri list to download, and can buy the
+                kit only if you turn that on below. Leave price at ₹0 to use the platform default
                 (Admin → Settings → Default Samagri kit price).
               </p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1743,6 +1773,14 @@ export default function ServicesAdmin() {
                   Using platform default until you enter a price here and save.
                 </p>
               )}
+              <SamagriKitAddonSwitch
+                id="samagri-tab-kit"
+                pujaName={form.name.trim()}
+                checked={form.samagri_kit_addon_enabled}
+                samagriOffered={form.samagri_available}
+                pricePaise={Number(form.samagri_price_paise) || 0}
+                onChange={(on) => setForm((f) => ({ ...f, samagri_kit_addon_enabled: on }))}
+              />
             </div>
             {editId ? (
               <ServiceSamagriEditor
@@ -1801,8 +1839,8 @@ export default function ServicesAdmin() {
             <TableHead className="sticky top-0 z-20 bg-card border-b">Name</TableHead>
             <TableHead className="sticky top-0 z-20 bg-card border-b">Categories</TableHead>
             <TableHead className="sticky top-0 z-20 bg-card border-b">Standard</TableHead>
+            <TableHead className="sticky top-0 z-20 bg-card border-b">Premium</TableHead>
             <TableHead className="sticky top-0 z-20 bg-card border-b">Samagri</TableHead>
-            <TableHead className="sticky top-0 z-20 bg-card border-b">Samagri Cost (₹)</TableHead>
             <TableHead className="sticky top-0 z-20 bg-card border-b">Alankaram</TableHead>
             <TableHead className="sticky top-0 z-20 bg-card border-b">Status</TableHead>
             <TableHead className="sticky top-0 z-20 bg-card border-b">Featured</TableHead>
@@ -1864,6 +1902,9 @@ export default function ServicesAdmin() {
                       {s.standard_price_paise != null ? rupees(s.standard_price_paise) : "—"}
                     </TableCell>
                     <TableCell>
+                      {Number(s.premium_price_paise) > 0 ? rupees(s.premium_price_paise) : "—"}
+                    </TableCell>
+                    <TableCell>
                       <Badge
                         variant="outline"
                         className={
@@ -1874,17 +1915,6 @@ export default function ServicesAdmin() {
                       >
                         {s.samagri_available ? "Yes" : "No"}
                       </Badge>
-                    </TableCell>
-                    <TableCell className="text-sm whitespace-nowrap">
-                      {!s.samagri_available ? (
-                        "—"
-                      ) : Number(s.samagri_price_paise) > 0 ? (
-                        rupees(Number(s.samagri_price_paise))
-                      ) : (
-                        <span className="text-muted-foreground" title="Platform Default on Booking">
-                          Default
-                        </span>
-                      )}
                     </TableCell>
                     <TableCell>
                       <Badge

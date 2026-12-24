@@ -31,6 +31,14 @@ describe("offerableBookingDraft", () => {
   });
 });
 
+describe("offerableBookingDraft when the page is only reopening", () => {
+  it("keeps a draft without a date or time, but not one whose start is too soon", () => {
+    expect(offerableBookingDraft(draft({ bookingDate: null, bookingTime: "" }), 48, now, true)).not.toBeNull();
+    expect(offerableBookingDraft(draft({ bookingDate: "2026-12-20", bookingTime: "" }), 48, now, true)).not.toBeNull();
+    expect(offerableBookingDraft(draft({ bookingDate: "2026-12-17", bookingTime: "10:00" }), 48, now, true)).toBeNull();
+  });
+});
+
 describe("isBookableSlot", () => {
   it("follows the notice period like booking create", () => {
     expect(isBookableSlot("2026-12-18", "14:00", 48, now)).toBe(true);

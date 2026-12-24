@@ -1,3 +1,4 @@
+import { formatPackageDurations } from "@bseva/locales";
 import { useEffect, useState } from "react";
 import Layout from "@/components/Layout";
 import { Button } from "@/components/ui/button";
@@ -38,6 +39,7 @@ type Svc = {
   location_notes?: string;
   whats_included?: string;
   duration_minutes?: number;
+  premium_duration_minutes?: number | null;
   pujaris_required?: number;
   priests_min?: number;
   priests_max?: number;
@@ -222,7 +224,13 @@ export default function ServiceDetail() {
               )}
 
               <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
-                <Meta label={t("services.duration")} value={svc.duration_minutes ? t("service.minutes", { count: svc.duration_minutes }) : "—"} />
+                <Meta label={t("services.duration")} value={
+                    formatPackageDurations(
+                      lang,
+                      svc.duration_minutes,
+                      svc.premium_price_paise ? svc.premium_duration_minutes : null
+                    ) || "—"
+                  } />
                 <Meta
                   label={t("services.priests")}
                   value={

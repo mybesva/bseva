@@ -32,6 +32,8 @@ export function offerableBookingDraft(
   raw: string | null | undefined,
   leadHours: number,
   now: Date = new Date(),
+  /** Also keep one whose date or time is not chosen yet (the page is only reopening, e.g. in another language). */
+  allowUnchosen = false,
 ): BookingDraft | null {
   if (!raw) return null;
   let parsed: unknown;
@@ -44,6 +46,7 @@ export function offerableBookingDraft(
   const draft = parsed as BookingDraft;
   if (!(Number(draft.currentStep) >= DRAFT_FROM_STEP)) return null;
   const time = String(draft.bookingTime || "").slice(0, 5);
+  if (allowUnchosen && (!draft.bookingDate || !time)) return draft;
   return isBookableSlot(String(draft.bookingDate || ""), time, leadHours, now) ? draft : null;
 }
 

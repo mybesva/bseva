@@ -1,17 +1,16 @@
 import { useEffect, useState } from "react";
 import { CheckCircle2, History, Star, Wallet } from "lucide-react";
 import { useLocation } from "wouter";
+import { formatSlotTime, isSlotTooSoon } from "@bseva/config";
+import DateTimeSlots from "@/components/DateTimeSlots";
 import { Button } from "@/components/ui/button";
-import { Calendar } from "@/components/ui/calendar";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { api, rupees } from "@/lib/api";
 import { paymentConfig, startChargeCheckoutIfRequired, type ChargeRequired } from "@/lib/cashfreeCheckout";
 import { useI18n } from "@/i18n/I18nProvider";
-import { isCalendarDayDisabled } from "@/lib/bookingLeadTime";
-import { formatDisplayDateTime, formatDisplaySlot } from "@/lib/formatDate";
+import { bookingLeadText } from "@/lib/bookingLeadTime";
+import { formatDisplayDate, formatDisplayDateTime } from "@/lib/formatDate";
 import { format } from "date-fns";
 import { toast } from "sonner";
 
@@ -45,27 +44,30 @@ type Summary = {
   history: HistoryRow[];
 };
 
-const slot = (date: string, time: string) => formatDisplaySlot(date, time.slice(0, 5));
+const slot = (date: string, time: string) => `${formatDisplayDate(date)} ${formatSlotTime(time)}`;
 
 export default function RescheduleCard({
   bookingId,
   customerTimezone,
   virtual,
+  durationMinutes,
   onChanged,
 }: {
   bookingId: string;
   customerTimezone?: string | null;
   virtual: boolean;
+  durationMinutes?: number | null;
   onChanged: () => void | Promise<void>;
 }) {
   const { t } = useI18n();
+  const timeZone = virtual && customerTimezone ? customerTimezone : "Asia/Kolkata";
   const [, setLocation] = useLocation();
   // With the customer wallet off, a rescheduling charge is paid online (Cashfree) before the booking moves.
   const [walletEnabled, setWalletEnabled] = useState(true);
   const [info, setInfo] = useState<Summary | null>(null);
   const [step, setStep] = useState<"closed" | "slot" | "pay" | "done">("closed");
   const [date, setDate] = useState<Date | undefined>();
-  const [time, setTime] = useState("10:00");
+  const [time, setTime] = useState("");
   const [saving, setSaving] = useState(false);
   const [doneMessage, setDoneMessage] = useState("");
 
@@ -109,6 +111,7 @@ export default function RescheduleCard({
       );
       setStep("done");
       setDate(undefined);
+      setTime("");
       await Promise.all([load(), onChanged()]);
     } catch (e: any) {
       toast.error(e.message);
@@ -184,7 +187,7 @@ export default function RescheduleCard({
       </CardContent>
 
       <Dialog open={step !== "closed"} onOpenChange={(next) => !next && !saving && setStep("closed")}>
-        <DialogContent>
+        <DialogContent className={step === "slot" ? "max-h-[90vh] overflow-y-auto sm:max-w-4xl" : undefined}>
           {step === "slot" ? (
             <>
               <DialogHeader>
@@ -195,25 +198,30 @@ export default function RescheduleCard({
                   Your booking and payment stay the same. The current pujari is released and the puja goes out to
                   available pujaris for the new time.
                 </p>
-                <Calendar
-                  mode="single"
-                  selected={date}
-                  onSelect={setDate}
-                  disabled={(day) => isCalendarDayDisabled(day, info.lead_hours)}
-                  className="mx-auto rounded-md border"
+                <DateTimeSlots
+                  date={date}
+                  time={time}
+                  onDateChange={setDate}
+                  onTimeChange={setTime}
+                  leadHours={info.lead_hours}
+                  timeZone={timeZone}
+                  durationMinutes={durationMinutes}
                 />
-                <div className="space-y-1">
-                  <Label htmlFor="reschedule-time">
-                    New start time{virtual && customerTimezone ? ` (${customerTimezone})` : ""}
-                  </Label>
-                  <Input id="reschedule-time" type="time" value={time} onChange={(e) => setTime(e.target.value)} />
-                </div>
               </div>
               <DialogFooter>
                 <Button variant="outline" onClick={() => setStep("closed")}>
                   Cancel
                 </Button>
-                <Button onClick={() => setStep("pay")} disabled={!date || !time}>
+                <Button
+                  onClick={() => {
+                    if (date && isSlotTooSoon(format(date, "yyyy-MM-dd"), time, info.lead_hours, timeZone)) {
+                      toast.error(bookingLeadText(info.lead_hours, t));
+                      return;
+                    }
+                    setStep("pay");
+                  }}
+                  disabled={!date || !time}
+                >
                   Continue
                 </Button>
               </DialogFooter>

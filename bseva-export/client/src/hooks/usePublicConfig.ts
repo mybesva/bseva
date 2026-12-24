@@ -8,6 +8,8 @@ export type PublicConfig = {
   /** Admin wording for the pujari booking note when the customer arranges the samagri. Blank = translated default. */
   pujari_customer_arranges_samagri_text?: string;
   customer_timezones?: { id: string; label: string }[];
+  /** Puja time slots on the booking and reschedule screens (admin setting). Missing = older API: the defaults. */
+  booking_slots?: { start: string; end: string; minutes: number };
   bseva_whatsapp_number: string;
   support_phone?: string;
   support_email?: string;

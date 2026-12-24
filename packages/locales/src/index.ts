@@ -11,6 +11,7 @@ import { landingRedesign } from "./resources/landingRedesign";
 import { customerLoginPage } from "./resources/customerLoginPage";
 import { pujariLoginPage } from "./resources/pujariLoginPage";
 import { aboutPage } from "./resources/aboutPage";
+import { aboutApp } from "./resources/aboutApp";
 import { contactPage } from "./resources/contactPage";
 import { servicesPageRedesign } from "./resources/servicesPageRedesign";
 import { mobileWelcome } from "./resources/mobileWelcome";
@@ -25,6 +26,8 @@ import { mlCustomer } from "./resources/mlCustomer";
 import { mlCatalog } from "./resources/mlCatalog";
 import { sevaLocales } from "./resources/seva";
 import { paymentLocales } from "./resources/payments";
+import { bookingSlotsLocales } from "./resources/bookingSlots";
+import { headBookingsLocales } from "./resources/headBookings";
 import { bookingWizardLocales } from "./resources/bookingWizard";
 import { headRatingLocales } from "./resources/headRatings";
 import { bookingLifecycleLocales } from "./resources/bookingLifecycle";
@@ -89,6 +92,8 @@ const base: Record<string, string> = {
   ...sevaLocales.en,
   ...paymentLocales.en,
   ...bookingWizardLocales.en,
+  ...bookingSlotsLocales.en,
+  ...headBookingsLocales.en,
   ...headRatingLocales.en,
   ...bookingLifecycleLocales.en,
   ...mobileScreenLocales.en,
@@ -108,11 +113,14 @@ function localeDict(lang: Exclude<Lang, "en">, locale: Record<string, string>): 
     ...customerLoginPage[lang],
     ...pujariLoginPage[lang],
     ...aboutPage[lang],
+    ...aboutApp[lang],
     ...contactPage[lang],
     ...servicesPageRedesign[lang],
     ...mobileWelcome[lang],
     ...gapTranslations[lang],
     ...bookingWizardLocales[lang],
+    ...bookingSlotsLocales[lang],
+    ...headBookingsLocales[lang],
     ...headRatingLocales[lang],
     ...bookingLifecycleLocales[lang],
     ...mobileScreenLocales[lang],
@@ -156,6 +164,26 @@ export function formatPujaDuration(lang: Lang | string, minutes: number | null |
   if (hours) parts.push(translate(lang, "web.booking.durationHours", { count: hours }));
   if (mins) parts.push(translate(lang, "web.booking.durationMinutes", { count: mins }));
   return parts.join(" ");
+}
+
+/** Minutes for the chosen package: Premium can have its own duration; without one it takes as long as Standard. */
+export function packageDurationMinutes(
+  service: { duration_minutes?: number | null; premium_duration_minutes?: number | null } | null | undefined,
+  pkg: string
+): number {
+  const own = pkg === "premium" ? Number(service?.premium_duration_minutes) || 0 : 0;
+  return own || Number(service?.duration_minutes) || 0;
+}
+
+/** A puja's duration, giving both when Premium differs: "2 Hours Standard · 3 Hours Premium". */
+export function formatPackageDurations(
+  lang: Lang | string,
+  standardMinutes: number | null | undefined,
+  premiumMinutes: number | null | undefined
+): string {
+  const standard = formatPujaDuration(lang, standardMinutes);
+  if (!standard || !premiumMinutes || Number(premiumMinutes) === Number(standardMinutes)) return standard;
+  return `${standard} ${translate(lang, "booking.standard")} · ${formatPujaDuration(lang, premiumMinutes)} ${translate(lang, "booking.premium")}`;
 }
 
 export { LANG_LABELS as labels };

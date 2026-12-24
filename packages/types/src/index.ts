@@ -37,6 +37,8 @@ export type CatalogService = {
   premium_price_paise?: number | null;
   basic_price_paise?: number | null;
   duration_minutes?: number;
+  /** Premium bookings; null = same as duration_minutes. */
+  premium_duration_minutes?: number | null;
   virtual_available?: boolean;
   bookable?: boolean;
   is_featured_home?: boolean;
@@ -47,6 +49,8 @@ export type CatalogService = {
   alankaram_price_paise?: number | null;
   food_price_paise?: number | null;
   samagri_available?: boolean;
+  /** Customers can buy the samagri kit on Standard/virtual bookings (per puja, off by default). */
+  samagri_kit_addon_enabled?: boolean;
   alankaram_available?: boolean;
   food_available?: boolean;
   death_related?: boolean;
@@ -145,6 +149,8 @@ export type BookingPreparation = {
   selected_addons?: Array<{ key?: string; label?: string; selected?: boolean; provider?: string }>;
   sections?: Record<string, PreparationItem[]>;
   items?: PreparationItem[];
+  /** Who the list is written for: a pujari gets only what they bring. */
+  audience?: "customer" | "pujari";
   /** Customer view only: the Samagri Kit was chosen, and the note saying the Pujari brings it. */
   kit_selected?: boolean;
   kit_note?: string | null;

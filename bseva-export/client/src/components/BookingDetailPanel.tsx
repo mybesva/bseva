@@ -27,8 +27,6 @@ import { pujariStartOpensText } from "@/lib/startCode";
 import {
   downloadSamagriListForBooking,
   printSamagriListForBooking,
-  shareSamagriListForBooking,
-  samagriExportLabels,
 } from "@/lib/downloadSamagriList";
 import { formatPujaDuration } from "@bseva/locales";
 import { hasBookingStarted, isExpiredBooking, isStartCodeOpen, pujariBookingDisplayStatus, startCodeOpensAt } from "@bseva/config";
@@ -170,7 +168,6 @@ export default function BookingDetailPanel({ bookingId, seed, role, onUpdated, c
   const [cancelReasonError, setCancelReasonError] = useState<string | null>(null);
   const [cancelPreview, setCancelPreview] = useState<any>(null);
   const [cancelLoading, setCancelLoading] = useState(false);
-  const samagriLabels = samagriExportLabels(t);
   // With the customer wallet off, "Pay pending booking" is paid online (Cashfree) instead of from the wallet.
   const [walletEnabled, setWalletEnabled] = useState(true);
 
@@ -342,8 +339,19 @@ export default function BookingDetailPanel({ bookingId, seed, role, onUpdated, c
   async function downloadSamagri() {
     try {
       setBusy(true);
-      await downloadSamagriListForBooking(bookingId, samagriLabels);
+      await downloadSamagriListForBooking(bookingId, booking?.booking_number);
       toast.success(t("web.booking.samagriDownloaded"));
+    } catch (e: any) {
+      toast.error(e?.message || t("web.booking.samagriDownloadFailed"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function printSamagri() {
+    try {
+      setBusy(true);
+      await printSamagriListForBooking(bookingId, t("web.preparation.popupBlocked"));
     } catch (e: any) {
       toast.error(e?.message || t("web.booking.samagriDownloadFailed"));
     } finally {
@@ -390,7 +398,7 @@ export default function BookingDetailPanel({ bookingId, seed, role, onUpdated, c
         {booking.mode && <Badge variant="outline">{t(`booking.${booking.mode === "physical" ? "physical" : booking.mode}`)}</Badge>}
         {booking.package_type && <Badge variant="secondary">{t(`booking.${booking.package_type}`)}</Badge>}
         {viewerRole === "pujari" && samagriSelected && (
-          <Badge className="bg-orange-100 text-orange-900 border-orange-200">{t("web.pujariBookings.samagriSelected")}</Badge>
+          <Badge className="bg-orange-100 text-orange-900 border-orange-200">{t(booking.package_type === "premium" ? "pujari.booking.samagriIncluded" : "web.pujariBookings.samagriSelected")}</Badge>
         )}
         {viewerRole === "admin" && booking.needs_reassignment && (
           <Badge variant="destructive">{t("web.booking.needsReassignment")}</Badge>
@@ -491,12 +499,15 @@ export default function BookingDetailPanel({ bookingId, seed, role, onUpdated, c
               <div className="font-medium">{formatPujaDuration(lang, booking.duration_minutes)}</div>
             </div>
           ) : null}
-          <div>
-            <div className="text-muted-foreground">{viewerRole === "pujari" ? t("auth.customer") : t("auth.pujari")}</div>
-            <div className="font-medium">
-              {viewerRole === "pujari" ? booking.customer_name || "—" : booking.pujari_name || "—"}
+          {/* The pujari gets the customer's name with the phone and address, when the details open. */}
+          {viewerRole !== "pujari" || booking.customer_name ? (
+            <div>
+              <div className="text-muted-foreground">{viewerRole === "pujari" ? t("auth.customer") : t("auth.pujari")}</div>
+              <div className="font-medium">
+                {viewerRole === "pujari" ? booking.customer_name : booking.pujari_name || "—"}
+              </div>
             </div>
-          </div>
+          ) : null}
           {booking.location_label && (
             <div className="col-span-2">
               <div className="text-muted-foreground">{t("detail.serviceLocation")}</div>
@@ -557,11 +568,12 @@ export default function BookingDetailPanel({ bookingId, seed, role, onUpdated, c
               ) : (
                 <PreparationChecklist
                   preparation={booking.preparation}
+                  packageType={booking.package_type}
                   compact
                   interactive={false}
                   title={
                     viewerRole === "pujari"
-                      ? t("web.booking.itemsToArrange")
+                      ? t("mobile.preparation")
                       : t("web.preparation.title")
                   }
                 />
@@ -584,7 +596,21 @@ export default function BookingDetailPanel({ bookingId, seed, role, onUpdated, c
                 ))}
               </ul>
             </div>
+          ) : viewerRole === "pujari" && samagriSelected ? (
+            <p className="col-span-2 text-muted-foreground">{t("web.preparation.pending")}</p>
           ) : null}
+          {viewerRole === "pujari" && samagriSelected && (
+            <div className="col-span-2 flex flex-wrap gap-2">
+              <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void downloadSamagri()}>
+                <Download className="h-4 w-4 mr-2" />
+                {t("web.booking.downloadSamagri")}
+              </Button>
+              <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void printSamagri()}>
+                <Printer className="h-4 w-4 mr-2" />
+                {t("web.preparation.print")}
+              </Button>
+            </div>
+          )}
         </div>
       )}
 
@@ -725,38 +751,10 @@ export default function BookingDetailPanel({ bookingId, seed, role, onUpdated, c
 
       {canAccept && (
         <div className="space-y-3 rounded-lg border border-primary/30 bg-orange-50/50 p-3">
-          {viewerRole === "pujari" && samagriSelected && (
-            <div className="space-y-3 rounded-md border border-orange-200 bg-white/80 p-3">
-              <p className="text-sm font-semibold text-foreground">
-                Samagri selected — review the list before accepting
-              </p>
-              {booking.preparation ? (
-                <PreparationChecklist
-                  preparation={booking.preparation}
-                  compact
-                  interactive={false}
-                  title={t("mobile.samagriList")}
-                />
-              ) : Array.isArray(booking.samagri) && booking.samagri.length > 0 ? (
-                <ul className="list-disc pl-5 text-sm space-y-0.5">
-                  {booking.samagri.map((it, i) => (
-                    <li key={`${it.name}-${i}`}>{it.name}</li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="text-sm text-muted-foreground">
-                  {t("web.preparation.pending")}
-                </p>
-              )}
-              <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void downloadSamagri()}>
-                <Download className="h-4 w-4 mr-2" />
-                {t("web.booking.downloadSamagri")}
-              </Button>
-              <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void printSamagriListForBooking(bookingId, samagriLabels)}>
-                <Printer className="h-4 w-4 mr-2" />
-                {t("web.preparation.print")}
-              </Button>
-            </div>
+          {samagriSelected && (
+            <p className="text-sm font-semibold text-foreground">
+              Samagri selected — review the list before accepting
+            </p>
           )}
           <label className="flex items-start gap-2 text-sm">
             <Checkbox checked={termsAccepted} onCheckedChange={(v) => setTermsAccepted(!!v)} className="mt-0.5" />
@@ -783,28 +781,6 @@ export default function BookingDetailPanel({ bookingId, seed, role, onUpdated, c
               Reject
             </Button>
           </div>
-        </div>
-      )}
-
-      {viewerRole === "pujari" && samagriSelected && !canAccept && (
-        <div className="space-y-2 rounded-lg border border-orange-200 bg-orange-50/40 p-3">
-          <p className="text-sm font-semibold text-foreground">Samagri list</p>
-          {booking.preparation ? (
-            <PreparationChecklist
-              preparation={booking.preparation}
-              compact
-              interactive={false}
-              title={t("mobile.samagriList")}
-            />
-          ) : null}
-          <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void downloadSamagri()}>
-            <Download className="h-4 w-4 mr-2" />
-            {t("web.booking.downloadSamagri")}
-          </Button>
-          <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void printSamagriListForBooking(bookingId, samagriLabels)}>
-            <Printer className="h-4 w-4 mr-2" />
-            {t("web.preparation.print")}
-          </Button>
         </div>
       )}
 

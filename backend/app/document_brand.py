@@ -8,6 +8,7 @@ from __future__ import annotations
 import base64
 import html
 import mimetypes
+from functools import lru_cache
 from io import BytesIO
 from pathlib import Path
 from typing import Any
@@ -391,6 +392,7 @@ def document_body_css() -> str:
   table-layout: fixed;
 }}
 .bseva-doc-table th, .bseva-doc-table td {{
+  box-sizing: border-box;
   border: 1px solid #d7dde8;
   padding: 6px 7px;
   font-size: 9.5px;
@@ -413,6 +415,11 @@ def document_body_css() -> str:
 .bseva-doc-table .code {{ width: 12%; }}
 .bseva-doc-table .qty {{ text-align: center; width: 8%; }}
 .bseva-doc-table .r {{ text-align: right; white-space: nowrap; width: 18%; }}
+/* Seven columns: the widths must add up to 100% or the PDF loses the Amount column. */
+.bseva-doc-table-gst .num {{ width: 5%; }}
+.bseva-doc-table-gst .desc {{ width: 32%; }}
+.bseva-doc-table-gst .code {{ width: 10%; }}
+.bseva-doc-table-gst .r {{ width: 15%; }}
 .bseva-doc-totals-wrap {{ display: flex; justify-content: flex-end; margin-top: 6px; }}
 .bseva-doc-totals {{ width: min(100%, 260px); }}
 .bseva-doc-totals table {{ width: 100%; border-collapse: collapse; }}
@@ -524,20 +531,24 @@ def document_body_css() -> str:
   html, body {{ background: #fff !important; }}
   .bseva-doc-viewport {{ padding: 0 !important; background: #fff !important; overflow: visible !important; }}
   .bseva-doc-watermark {{
+    /* Placed by size, not by "inset" and flex: the server's PDF engine ignores those and used the top left corner. */
     position: fixed;
-    inset: 0;
+    inset: auto;
+    top: auto;
+    right: auto;
+    bottom: 75mm;
+    left: 36mm;
+    width: 110mm;
     z-index: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
+    display: block;
     pointer-events: none;
   }}
   .bseva-doc-watermark img {{
-    width: auto;
+    display: block;
+    width: 110mm;
     height: auto;
-    max-width: 420px;
-    max-height: 420px;
-    object-fit: contain;
+    max-width: none;
+    max-height: none;
     opacity: {WATERMARK_OPACITY};
   }}
   .bseva-doc-body {{ position: relative; z-index: 1; }}
@@ -561,9 +572,67 @@ def document_body_css() -> str:
 """.strip()
 
 
+def letterhead_css() -> str:
+    """Compact letterhead (184 x 22 mm) for the top of a page; see letterhead_html."""
+    return f"""
+.bseva-letterhead {{ position: relative; width: 184mm; height: 22mm; border-bottom: 0.7mm solid {ORANGE_HEX}; text-align: left; }}
+.bseva-letterhead img {{ position: absolute; top: 0; left: 0; height: 19.5mm; }}
+.bseva-letterhead .l {{ position: absolute; top: 3.4mm; left: 18mm; }}
+.bseva-letterhead .name {{ font-family: 'Noto Serif', Georgia, 'Times New Roman', serif; font-weight: 700; font-size: 19pt;
+  line-height: 1.1; letter-spacing: 0.8mm; color: {NAVY_HEX}; }}
+.bseva-letterhead .motto {{ font-size: 7.5pt; letter-spacing: 0.45mm; text-transform: uppercase; color: #D96500; margin-top: 1mm; }}
+.bseva-letterhead .r {{ position: absolute; top: 1.2mm; right: 0; width: 98mm; text-align: right; font-size: 7.5pt;
+  line-height: 3.9mm; color: #4A4038; }}
+.bseva-letterhead .r b {{ color: {NAVY_HEX}; font-size: 8.5pt; }}
+""".strip()
+
+
+@lru_cache(maxsize=1)
+def _letterhead_logo() -> str:
+    data = (Path(__file__).resolve().parent / "static" / "bseva-mark-print.png").read_bytes()
+    return "data:image/png;base64," + base64.b64encode(data).decode("ascii")
+
+
+def letterhead_html(company: dict[str, Any] | None) -> str:
+    company = company or {}
+    contact = [company.get("phone"), company.get("email") or DEFAULT_EMAIL, company.get("website") or DEFAULT_WEBSITE]
+    legal = company.get("legal_name") or company.get("name")
+    lines = [
+        f"<b>{html.escape(str(legal))}</b>" if legal else "",
+        html.escape(str(company.get("address") or "")),
+        " &nbsp;|&nbsp; ".join(html.escape(str(c)) for c in contact if c),
+    ]
+    return (
+        f'<div class="bseva-letterhead"><img src="{_letterhead_logo()}" alt=""/><div class="l">'
+        f'<div class="name">B-SEVA</div><div class="motto">{html.escape(MOTTO)}</div></div>'
+        f'<div class="r">{"<br/>".join(x for x in lines if x)}</div></div>'
+    )
+
+
+def _next_pages_letterhead_css() -> str:
+    """Page 1 has the full header; later pages repeat the compact letterhead in the top margin.
+
+    Only the server's PDF engine (WeasyPrint) can do this. Browsers do not know running elements, and WeasyPrint skips
+    @supports, so that block puts the normal margin back for a browser print.
+    """
+    return f"""
+{letterhead_css()}
+.bseva-doc-next-letterhead {{ display: none; }}
+@media print {{ .bseva-doc-next-letterhead {{ display: block; position: running(bsevaLetterhead); }} }}
+@page {{ margin: 38mm 14mm 14mm; @top-left {{ content: element(bsevaLetterhead); width: 182mm; vertical-align: middle; }} }}
+@page :first {{ margin-top: 14mm; @top-left {{ content: none; }} }}
+.bseva-doc-next-letterhead .bseva-letterhead {{ width: 182mm; }}
+@supports (display: grid) {{
+  @page {{ margin: 14mm; }}
+  .bseva-doc-next-letterhead {{ display: none !important; }}
+}}
+""".strip()
+
+
 def document_chrome_css() -> str:
     return f"""
 @page {{ size: A4; margin: 14mm; }}
+{_next_pages_letterhead_css()}
 @page {{
   @bottom-right {{
     content: "Page " counter(page) " of " counter(pages);
@@ -735,6 +804,7 @@ def wrap_html_document(
 {extra_css}
 </style></head><body>
 <div class="bseva-doc-watermark" aria-hidden="true"><img src="{src}" alt=""/></div>
+<div class="bseva-doc-next-letterhead">{letterhead_html(company)}</div>
 <div class="bseva-doc-viewport">
   {toolbar}
   <div class="bseva-doc-page">

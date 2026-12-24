@@ -7,6 +7,7 @@ import { AppState } from "react-native";
 import { useAuth } from "@/providers/AuthProvider";
 import { useI18n } from "@/providers/I18nProvider";
 import { apiClient } from "@/services/api";
+import { useReportAppVersion } from "@/services/appVersionReport";
 import { notificationLink, registerPushToken, unregisterPushToken } from "@/services/push";
 import { stopPujariTracking, syncPujariTracking } from "@/services/pujariTracking";
 import { refreshBookingQueries } from "@/utils/bookingQueries";
@@ -15,6 +16,7 @@ export function SessionEffects() {
   const { user, isAuthenticated } = useAuth();
   const { lang, setLang } = useI18n();
   const router = useRouter();
+  useReportAppVersion(user?.id);
   const qc = useQueryClient();
 
   useEffect(() => {

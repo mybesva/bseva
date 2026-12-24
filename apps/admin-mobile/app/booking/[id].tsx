@@ -199,6 +199,7 @@ export default function AdminBookingDetail() {
           </View>
           <AppText>Customer: {b.customer_name}</AppText>
           <AppText>Pujari: {b.pujari_name ? (["pending", "pending_acceptance"].includes(String(b.status)) ? `${b.pujari_name} (awaiting acceptance)` : b.pujari_name) : "Unassigned"}</AppText>
+          {b.assigned_by_head_name ? <AppText variant="small">{`Assigned by Head Pujari ${b.assigned_by_head_name}`}</AppText> : null}
           <AppText>
             {`${formatDisplayDate(b.booking_date)} ${String(b.start_time || "").slice(0, 5)}`}
           </AppText>

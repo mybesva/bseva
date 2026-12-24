@@ -39,6 +39,7 @@ import { nextSort, personLocation, SortableHead, StaticHead, type SortDir } from
 import { AdminPager, DEFAULT_PAGE_SIZE, parsePage, parsePageSize } from "@/components/AdminPager";
 import { notifyBadgesChanged } from "@/components/NotificationBell";
 import { useAdminCan } from "@/hooks/useAdminPermissions";
+import { AppVersionFilter, AppVersionInfo } from "@/components/admin/AppVersionInfo";
 import { ReferralCountChip, ReferredByCell } from "@/components/admin/Referrals";
 
 const emptyForm = { name: "", email: "", phone: "", password: "", requested_level: 2, location: "" };
@@ -238,6 +239,11 @@ function PujariRow({
           )}
         </div>
       </TableCell>
+      {!readOnly ? (
+        <TableCell>
+          <AppVersionInfo versions={u.app_versions} oldPhones={u.app_version_unknown_phones} />
+        </TableCell>
+      ) : null}
       <TableCell>
         <div className="flex flex-col items-start gap-1">
           <Badge
@@ -355,27 +361,31 @@ export default function PujarisPage({ headView = false }: { headView?: boolean }
   const [, setLocation] = useLocation();
   const params = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
   const statusFilter = params.get("status") || "all";
+  const appFilter = params.get("app") || "all";
   const sortBy = params.get("sort") || "created_at";
   const sortDir = (params.get("dir") === "asc" ? "asc" : "desc") as SortDir;
   const pageSize = parsePageSize(params.get("size"));
   const urlPage = parsePage(params.get("page"));
   const [q, setQ] = useState(params.get("q") || "");
 
-  function updateFilters(next: { status?: string; q?: string; sort?: string; dir?: SortDir; page?: number; size?: number }) {
+  function updateFilters(next: { status?: string; app?: string; q?: string; sort?: string; dir?: SortDir; page?: number; size?: number }) {
     const sp = new URLSearchParams();
     const st = next.status ?? statusFilter;
+    const appVersion = next.app ?? appFilter;
     const query = next.q ?? q;
     const sort = next.sort ?? sortBy;
     const dir = next.dir ?? sortDir;
     const size = next.size ?? pageSize;
     const resetPage =
       next.status !== undefined ||
+      next.app !== undefined ||
       next.q !== undefined ||
       next.sort !== undefined ||
       next.dir !== undefined ||
       next.size !== undefined;
     const p = next.page ?? (resetPage ? 1 : urlPage);
     if (st && st !== "all") sp.set("status", st);
+    if (appVersion !== "all") sp.set("app", appVersion);
     if (query.trim()) sp.set("q", query.trim());
     if (sort && sort !== "created_at") sp.set("sort", sort);
     if (dir && dir !== "desc") sp.set("dir", dir);
@@ -392,6 +402,7 @@ export default function PujarisPage({ headView = false }: { headView?: boolean }
   async function load(p = urlPage) {
     const qs = new URLSearchParams({ page: String(p), page_size: String(pageSize) });
     if (statusFilter && statusFilter !== "all") qs.set("status", statusFilter);
+    if (appFilter !== "all") qs.set("app_version", appFilter);
     const qParam = (params.get("q") || "").trim();
     if (qParam) qs.set("q", qParam);
     if (sortBy) qs.set("sort", sortBy);
@@ -475,6 +486,7 @@ export default function PujarisPage({ headView = false }: { headView?: boolean }
             </SelectContent>
           </Select>
         </div>
+        {!headView ? <AppVersionFilter value={appFilter} onChange={(app) => updateFilters({ app })} /> : null}
         <div className="flex gap-2 flex-1 min-w-[12.5rem]">
           <Input
             placeholder="Search ID, name, email, phone, location"
@@ -599,6 +611,7 @@ export default function PujarisPage({ headView = false }: { headView?: boolean }
             <SortableHead label="Approved Level" column="approved_level" sortBy={sortBy} sortDir={sortDir} onSort={(c) => updateFilters(nextSort(sortBy, sortDir, c))} />
             <SortableHead label="Experience" column="experience" sortBy={sortBy} sortDir={sortDir} onSort={(c) => updateFilters(nextSort(sortBy, sortDir, c))} />
             <SortableHead label="Services" column="services" sortBy={sortBy} sortDir={sortDir} onSort={(c) => updateFilters(nextSort(sortBy, sortDir, c))} />
+            {!headView ? <StaticHead label="App Version" /> : null}
             <SortableHead label="Status" column="verification" sortBy={sortBy} sortDir={sortDir} onSort={(c) => updateFilters(nextSort(sortBy, sortDir, c))} />
             <StaticHead label="Actions" className="text-right" />
           </TableRow>

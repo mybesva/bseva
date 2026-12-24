@@ -31,6 +31,7 @@ from app.domain import (
 from app.panchang import panchang_for, normalize_calendar_pref
 from app.schemas import BookingCreateIn
 from app.tax_config import save_booking_tax
+from app.puja_duration import BOOKING_DURATION_SQL, package_duration_minutes
 
 router = APIRouter(tags=["bookings"])
 logger = logging.getLogger(__name__)
@@ -724,7 +725,7 @@ def create_booking(
     if lead_hours < 1:
         lead_hours = 48
 
-    duration = int(svc["duration_minutes"] or 90)
+    duration = package_duration_minutes(svc, body.package_type)
     start_at_utc = None
     ist_date = body.booking_date
     start = body.start_time
@@ -1210,7 +1211,7 @@ def create_booking(
         from app.payments.service import checkout_payload, start_booking_checkout
 
         booking_row = db.execute(text("SELECT * FROM bookings WHERE id = CAST(:id AS uuid)"), {"id": booking_id}).mappings().one()
-        checkout = checkout_payload(start_booking_checkout(db, dict(booking_row), user))
+        checkout = checkout_payload(db, start_booking_checkout(db, dict(booking_row), user))
     else:
         from app.booking_finalize import finalize_paid_booking
 
@@ -1414,10 +1415,14 @@ def list_bookings(
             text(
                 f"""
                 SELECT b.*, cu.name AS customer_name, pu.name AS pujari_name, s.name AS service_name,
-                       s.duration_minutes, cu.email AS customer_email,
+                       {BOOKING_DURATION_SQL} AS duration_minutes, cu.email AS customer_email,
                        cu.public_id AS customer_public_id, pu.public_id AS pujari_public_id,
                        {ASSIGNABLE_SQL} AS can_assign, {NEEDS_ATTENTION_SQL} AS needs_attention,
-                       {DATE_PASSED_SQL} AS date_passed
+                       {DATE_PASSED_SQL} AS date_passed,
+                       (SELECT h.name FROM users h
+                        WHERE b.assignment_history->-1->>'by_role' = 'head_pujari'
+                          AND b.assignment_history->-1->>'to' = b.pujari_id::text
+                          AND h.id::text = b.assignment_history->-1->>'by') AS assigned_by_head_name
                 FROM bookings b
                 JOIN users cu ON cu.id = b.customer_id
                 LEFT JOIN users pu ON pu.id = b.pujari_id
@@ -1498,8 +1503,8 @@ def list_bookings(
         )
         rows = db.execute(
             text(
-                """
-                SELECT b.*, cu.name AS customer_name, s.name AS service_name, s.duration_minutes,
+                f"""
+                SELECT b.*, cu.name AS customer_name, s.name AS service_name, {BOOKING_DURATION_SQL} AS duration_minutes,
                        o.status AS offer_status, o.distance_km AS offer_distance_km
                 FROM bookings b
                 JOIN users cu ON cu.id = b.customer_id
@@ -1574,7 +1579,7 @@ def list_bookings(
         rows = db.execute(
             text(
                 f"""
-                SELECT b.*, pu.name AS pujari_name, s.name AS service_name, s.duration_minutes
+                SELECT b.*, pu.name AS pujari_name, s.name AS service_name, {BOOKING_DURATION_SQL} AS duration_minutes
                 FROM bookings b
                 LEFT JOIN users pu ON pu.id = b.pujari_id
                 JOIN services s ON s.id = b.service_id
@@ -1813,6 +1818,9 @@ def _pujari_cancel_release(db, b, booking_id: str, user: dict, reason: str, fee:
             category="ops",
             link="/admin/bookings?status=waiting_pujari" if invited else "/admin/bookings?status=needs_assignment",
         )
+        from app.head_bookings import notify_heads_need_pujari
+
+        notify_heads_need_pujari(db, dict(b), skip=prev, invited=invited)
     except Exception:
         logger.exception("pujari_cancel_notifications_failed booking=%s", booking_id)
     db.commit()

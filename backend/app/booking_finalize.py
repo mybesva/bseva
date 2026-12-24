@@ -29,6 +29,8 @@ from typing import Any, Callable
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.puja_duration import number_with_duration, package_duration_minutes
+
 logger = logging.getLogger(__name__)
 
 IN_TRANSACTION = ("meeting", "preparation", "offers", "notifications")
@@ -108,7 +110,7 @@ def _do_meeting(db: Session, b: dict) -> dict:
         service_name=str(svc.get("name") or "Virtual Puja"),
         customer_email=str(emails.get("customer_email") or ""),
         pujari_email=str(emails.get("pujari_email") or ""),
-        duration_minutes=int(svc.get("duration_minutes") or 90),
+        duration_minutes=package_duration_minutes(svc, b.get("package_type")),
         # No invites at booking: guests are added when the details window opens (app.booking_details_notify).
         send_google_invites=False,
     )
@@ -171,16 +173,17 @@ def _do_notifications(db: Session, b: dict) -> dict:
         link="/admin/virtual-puja" if virtual else "/admin/bookings",
     )
     if b.get("pujari_id"):
+        pujari_number = number_with_duration(db, bid, number)
         create_notification(
             db,
             user_id=str(b["pujari_id"]),
             title="New Booking Request",
-            body=f"New booking {number} awaiting your acceptance.",
+            body=f"New booking {pujari_number} awaiting your acceptance.",
             category="booking",
             link=pujari_booking_link(bid),
             extra_data={"booking_id": bid},
             message_key="awaiting",
-            message_vars={"number": number},
+            message_vars={"number": pujari_number},
         )
     elif virtual:
         notify_ops_staff(
@@ -202,6 +205,9 @@ def _do_notifications(db: Session, b: dict) -> dict:
                 category="booking",
                 link="/admin/bookings?status=needs_reassignment",
             )
+    from app.head_bookings import notify_heads_new_puja
+
+    notify_heads_new_puja(db, b)
     return {}
 
 
@@ -398,7 +404,7 @@ def finalize_paid_booking(db: Session, booking_id: str) -> dict[str, Any] | None
         "public_invite_url": (results.get("meeting") or {}).get("public_invite_url"),
         "invited_pujari_ids": (results.get("offers") or {}).get("invited_pujari_ids") or [],
         "email_queued": True,
-        "duration_minutes": int(svc.get("duration_minutes") or 90),
+        "duration_minutes": package_duration_minutes(svc, b.get("package_type")),
     }
 
 

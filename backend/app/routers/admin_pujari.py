@@ -91,6 +91,12 @@ def get_pujari_detail(
     from app.referrals_admin import referral_details
 
     profile = _load_admin_pujari(db, pujari_id)
+    app_versions = {}
+    if user["role"] != "head_pujari":
+        from app.app_version_users import attach_app_versions
+
+        seen = attach_app_versions(db, [{"id": pujari_id}])[0]
+        app_versions = {k: seen[k] for k in ("app_versions", "app_version_unknown", "app_version_unknown_phones")}
     docs = db.execute(
         text(
             """
@@ -128,6 +134,7 @@ def get_pujari_detail(
         "referral_code": referral[0] if referral else None,
         "public_id": referral[1] if referral else None,
         "referrals": referral_details(db, pujari_id, "pujari"),
+        **app_versions,
     }
 
 
@@ -415,6 +422,11 @@ def available_pujaris_for_booking(
     db: Session = Depends(get_db),
 ):
     ensure_booking_access(db, user, booking_id, "view")
+    return pujaris_for_booking(db, booking_id)
+
+
+def pujaris_for_booking(db: Session, booking_id: str) -> dict:
+    """Pujaris who can be assigned to this booking, nearest first (shared by Admin and Head Pujari)."""
     b = db.execute(
         text(
             """
@@ -599,6 +611,50 @@ def assign_pujari_to_booking(
     db: Session = Depends(get_db),
 ):
     ensure_booking_access(db, admin, booking_id, "manage")
+    return assign_booking(db, booking_id, body.pujari_id, actor=admin, force=body.force_assign)
+
+
+def ensure_pujari_can_do(db: Session, booking: dict, pujari_id: str) -> None:
+    """Refuse a pujari who is blocked, unverified, unavailable or not verified for this puja."""
+    pujari = db.execute(
+        text(
+            """
+            SELECT u.id, u.blocked, p.approved_level, p.verification_status, p.available, p.profile_complete
+            FROM users u JOIN pujari_profiles p ON p.user_id = u.id
+            WHERE u.id = CAST(:id AS uuid)
+            """
+        ),
+        {"id": pujari_id},
+    ).mappings().first()
+    if not pujari or pujari["blocked"]:
+        raise HTTPException(400, "Pujari is blocked or not found")
+    if pujari["verification_status"] != "approved" or not pujari["available"]:
+        raise HTTPException(400, "Pujari is not verified/available")
+    if not pujari.get("profile_complete"):
+        raise HTTPException(400, "Pujari profile is incomplete")
+    from app.pujari_levels import dispatch_level_ok
+
+    if not dispatch_level_ok(pujari["approved_level"], int(booking["required_level"] or 1)):
+        raise HTTPException(400, "Pujari is not eligible for this service")
+    from app.pujari_services import pujari_has_verified_service
+
+    if not pujari_has_verified_service(db, pujari_id, str(booking["service_id"])):
+        raise HTTPException(400, "This service is not in the pujari's Admin Verified Services list")
+
+
+def assignment_history(booking: dict) -> list:
+    hist = booking.get("assignment_history") or []
+    if isinstance(hist, str):
+        try:
+            hist = json.loads(hist)
+        except Exception:
+            hist = []
+    return list(hist) if isinstance(hist, list) else []
+
+
+def assign_booking(db: Session, booking_id: str, pujari_id: str, *, actor: dict, force: bool = False) -> dict:
+    """Give the booking to this pujari, who must then accept it. Used by Admin and by the Head Pujari; callers
+    check who may do it. Commits."""
     b = db.execute(
         text(
             """
@@ -617,59 +673,30 @@ def assign_pujari_to_booking(
     blocked = assign_block_reason(b["status"], b.get("needs_reassignment"), b.get("booking_date"))
     if blocked:
         raise HTTPException(400, blocked)
-    pujari = db.execute(
-        text(
-            """
-            SELECT u.id, u.blocked, p.approved_level, p.verification_status, p.available, p.profile_complete
-            FROM users u JOIN pujari_profiles p ON p.user_id = u.id
-            WHERE u.id = CAST(:id AS uuid)
-            """
-        ),
-        {"id": body.pujari_id},
-    ).mappings().first()
-    if not pujari or pujari["blocked"]:
-        raise HTTPException(400, "Pujari is blocked or not found")
-    if pujari["verification_status"] != "approved" or not pujari["available"]:
-        raise HTTPException(400, "Pujari is not verified/available")
-    if not pujari.get("profile_complete"):
-        raise HTTPException(400, "Pujari profile is incomplete")
-    from app.pujari_levels import dispatch_level_ok
-
-    if not dispatch_level_ok(pujari["approved_level"], int(b["required_level"] or 1)):
-        raise HTTPException(400, "Pujari is not eligible for this service")
-    from app.pujari_services import pujari_has_verified_service
-
-    if not pujari_has_verified_service(db, body.pujari_id, str(b["service_id"])):
-        raise HTTPException(400, "This service is not in the pujari's Admin Verified Services list")
+    ensure_pujari_can_do(db, dict(b), pujari_id)
     conflict = pujari_has_schedule_conflict(
         db,
-        body.pujari_id,
+        pujari_id,
         b["booking_date"],
         b["start_time"],
         b.get("end_time"),
         str(b["service_id"]),
         exclude_booking_id=booking_id,
     )
-    if conflict and not body.force_assign:
+    if conflict and not force:
         raise HTTPException(
             409,
             "This pujari has a scheduling conflict with another confirmed booking (including the required buffer). "
             "Confirm override assignment to proceed anyway.",
         )
     prev = str(b["pujari_id"]) if b.get("pujari_id") else None
-    hist = b.get("assignment_history") or []
-    if isinstance(hist, str):
-        try:
-            hist = json.loads(hist)
-        except Exception:
-            hist = []
-    if not isinstance(hist, list):
-        hist = []
+    hist = assignment_history(dict(b))
     hist.append(
         {
             "from": prev,
-            "to": body.pujari_id,
-            "by": str(admin["id"]),
+            "to": pujari_id,
+            "by": str(actor["id"]),
+            "by_role": actor.get("role"),
             "at": date.today().isoformat(),
             "prev_status": b.get("status"),
         }
@@ -685,29 +712,29 @@ def assign_pujari_to_booking(
             WHERE id = CAST(:id AS uuid)
             """
         ),
-        {"pid": body.pujari_id, "hist": json.dumps(hist), "id": booking_id},
+        {"pid": pujari_id, "hist": json.dumps(hist), "id": booking_id},
     )
     try:
         from app.booking_offers import withdraw_open_offers
 
-        withdraw_open_offers(db, booking_id, except_pujari_id=body.pujari_id)
+        withdraw_open_offers(db, booking_id, except_pujari_id=pujari_id)
     except Exception:
         pass
     # New assignee must accept again
     if b["status"] in ("rejected", "confirmed"):
-        set_booking_status(db, booking_id, "pending_acceptance", actor_id=str(admin["id"]))
+        set_booking_status(db, booking_id, "pending_acceptance", actor_id=str(actor["id"]))
     elif b["status"] == "pending":
-        set_booking_status(db, booking_id, "pending_acceptance", actor_id=str(admin["id"]))
+        set_booking_status(db, booking_id, "pending_acceptance", actor_id=str(actor["id"]))
     write_audit(
         db,
-        str(admin["id"]),
-        f"assign_pujari:{prev or 'none'}->{body.pujari_id}",
+        str(actor["id"]),
+        f"assign_pujari:{prev or 'none'}->{pujari_id}",
         "booking",
         booking_id,
     )
     from app.whatsapp import msg91
 
-    msg91.notify(db, "pujari_new_booking", booking_id, body.pujari_id)
+    msg91.notify(db, "pujari_new_booking", booking_id, pujari_id)
     db.commit()
     try:
         from app.mail.booking_payload import booking_email_data_from_row, load_customer_email_context, load_service_name
@@ -716,7 +743,7 @@ def assign_pujari_to_booking(
 
         pujari_user = db.execute(
             text("SELECT id, email, name FROM users WHERE id = CAST(:id AS uuid)"),
-            {"id": body.pujari_id},
+            {"id": pujari_id},
         ).mappings().first()
         ctx = load_customer_email_context(db, str(b["customer_id"]))
         svc_name = load_service_name(db, str(b["service_id"]), ctx.get("language") or "en")
@@ -755,7 +782,7 @@ def assign_pujari_to_booking(
                 link=f"/booking/{booking_id}",
                 extra_data={"booking_id": booking_id},
             )
-            if prev and str(prev) != str(body.pujari_id):
+            if prev and str(prev) != str(pujari_id):
                 create_notification(
                     db,
                     user_id=str(prev),
@@ -771,7 +798,7 @@ def assign_pujari_to_booking(
     return {
         "ok": True,
         "booking_id": booking_id,
-        "pujari_id": body.pujari_id,
+        "pujari_id": pujari_id,
         "previous_pujari_id": prev,
         "status": "pending_acceptance",
     }

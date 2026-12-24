@@ -26,6 +26,7 @@ from app.rbac import ensure_booking_access, require_admin, require_permission, r
 from app.schemas import BookingRejectIn, NoShowPenaltyIn
 from app.no_show import apply_no_show_to_booking
 from app.pricing import pujari_dakshina_paise
+from app.puja_duration import BOOKING_DURATION_SQL, package_duration_minutes
 
 logger = logging.getLogger(__name__)
 
@@ -107,7 +108,7 @@ def get_booking(booking_id: str, user=Depends(current_user), db: Session = Depen
             f"""
             SELECT b.*, cu.name AS customer_name, cu.phone AS customer_phone, cu.email AS customer_email,
                    pu.name AS pujari_name, pu.phone AS pujari_phone, s.name AS service_name,
-                   s.slug AS service_slug, s.duration_minutes
+                   s.slug AS service_slug, {BOOKING_DURATION_SQL} AS duration_minutes
             FROM bookings b
             JOIN users cu ON cu.id = b.customer_id
             LEFT JOIN users pu ON pu.id = b.pujari_id
@@ -134,9 +135,12 @@ def get_booking(booking_id: str, user=Depends(current_user), db: Session = Depen
     except Exception:
         data["samagri"] = []
     try:
-        from app.preparation import get_booking_preparation
+        from app.preparation import SECTION_INCLUDED, get_booking_preparation, pujari_preparation_view
 
         data["preparation"] = get_booking_preparation(db, str(row["id"]))
+        if user.get("role") in ("pujari", "head_pujari"):
+            data["preparation"] = pujari_preparation_view(data["preparation"])
+            data["samagri"] = [i for i in data["samagri"] if i.get("section") == SECTION_INCLUDED]
     except Exception:
         data["preparation"] = None
     # The viewer's own rating for this booking (per person, not booking-wide): none / rated / skipped
@@ -192,22 +196,25 @@ def booking_preparation(booking_id: str, user=Depends(current_user), db: Session
         booking_for_role(db, dict(row), user)
     except PermissionError:
         raise HTTPException(403, "Not allowed")
-    from app.preparation import customer_preparation_view, get_booking_preparation
+    from app.preparation import customer_preparation_view, get_booking_preparation, pujari_preparation_view
 
     prep = get_booking_preparation(db, str(row["id"]))
-    # Customers see the recommended list or the kit note + what to keep ready; the pujari and admins see all of it.
+    # Customers see the recommended list or the kit note + what to keep ready; the pujari only what they bring;
+    # admins all of it.
     if str(user.get("id")) == str(row.get("customer_id")) and user.get("role") == "customer":
         return customer_preparation_view(prep)
+    if user.get("role") in ("pujari", "head_pujari"):
+        return pujari_preparation_view(prep)
     return prep
 
 
 def _load_booking_for_documents(db: Session, booking_id: str, user: dict) -> dict:
     row = db.execute(
         text(
-            """
+            f"""
             SELECT b.*, cu.name AS customer_name, cu.phone AS customer_phone, cu.email AS customer_email,
                    pu.name AS pujari_name, pu.phone AS pujari_phone, s.name AS service_name,
-                   s.duration_minutes
+                   {BOOKING_DURATION_SQL} AS duration_minutes
             FROM bookings b
             JOIN users cu ON cu.id = b.customer_id
             LEFT JOIN users pu ON pu.id = b.pujari_id
@@ -221,10 +228,10 @@ def _load_booking_for_documents(db: Session, booking_id: str, user: dict) -> dic
     if not row:
         row = db.execute(
             text(
-                """
+                f"""
                 SELECT b.*, cu.name AS customer_name, cu.phone AS customer_phone, cu.email AS customer_email,
                        pu.name AS pujari_name, pu.phone AS pujari_phone, s.name AS service_name,
-                       s.duration_minutes
+                       {BOOKING_DURATION_SQL} AS duration_minutes
                 FROM bookings b
                 JOIN users cu ON cu.id = b.customer_id
                 LEFT JOIN users pu ON pu.id = b.pujari_id
@@ -258,6 +265,23 @@ def booking_receipt_html(booking_id: str, user=Depends(current_user), db: Sessio
 
     booking = _load_booking_for_documents(db, booking_id, user)
     return HTMLResponse(render_booking_receipt_html(db, booking))
+
+
+@router.get("/bookings/{booking_id}/samagri-list/pdf")
+def booking_samagri_list_pdf(booking_id: str, user=Depends(current_user), db: Session = Depends(get_db)):
+    """The booking's samagri list (English): for the pujari what to bring, for the customer what to keep ready."""
+    ensure_booking_access(db, user, booking_id, "view")
+    from fastapi.responses import Response
+    from app.samagri_pdf import booking_samagri_pdf
+
+    booking = _load_booking_for_documents(db, booking_id, user)
+    result = booking_samagri_pdf(db, booking, for_pujari=user.get("role") in ("pujari", "head_pujari"))
+    if not result:
+        raise HTTPException(404, "The samagri list for this booking is not ready yet")
+    name, data = result
+    return Response(
+        content=data, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{name}"'}
+    )
 
 
 @router.get("/bookings/{booking_id}/receipt/pdf")
@@ -318,7 +342,14 @@ def accept_booking(booking_id: str, body: AcceptIn, user=Depends(require_roles("
             raise HTTPException(409, "Another pujari already accepted this booking")
         withdraw_open_offers(db, booking_id, except_pujari_id=pid, mark_accepted_for=pid)
         b = {**dict(b), "pujari_id": pid}
+    return confirm_for_pujari(db, dict(b), booking_id, user, body.terms_version)
+
+
+def confirm_for_pujari(db: Session, b: dict, booking_id: str, user: dict, terms_version: str) -> dict:
+    """Confirm a booking already set to this pujari: schedule check, terms, status, meeting, messages. Commits."""
     from app.pujari_schedule import assert_pujari_available_for_booking
+
+    pid = str(user["id"])
 
     db.execute(
         text("SELECT user_id FROM pujari_profiles WHERE user_id = CAST(:pid AS uuid) FOR UPDATE"),
@@ -344,7 +375,7 @@ def accept_booking(booking_id: str, body: AcceptIn, user=Depends(require_roles("
             ON CONFLICT (booking_id, pujari_id) DO UPDATE SET accepted_at = NOW(), terms_version = EXCLUDED.terms_version
             """
         ),
-        {"bid": booking_id, "pid": user["id"], "ver": body.terms_version},
+        {"bid": booking_id, "pid": user["id"], "ver": terms_version},
     )
     if b["status"] != "confirmed":
         set_booking_status(db, booking_id, "confirmed", actor_id=str(user["id"]))
@@ -354,6 +385,9 @@ def accept_booking(booking_id: str, body: AcceptIn, user=Depends(require_roles("
             {"id": booking_id},
         )
     write_audit(db, str(user["id"]), "booking_accept", "booking", booking_id)
+    from app.head_bookings import notify_head_assignment_accepted
+
+    notify_head_assignment_accepted(db, b)
 
     try:
         from app.booking_offers import refresh_offers_for_open_bookings
@@ -376,7 +410,7 @@ def accept_booking(booking_id: str, body: AcceptIn, user=Depends(require_roles("
                 {"id": str(b["customer_id"])},
             ).mappings().first()
             dur = db.execute(
-                text("SELECT duration_minutes, name FROM services WHERE id = CAST(:id AS uuid)"),
+                text("SELECT duration_minutes, premium_duration_minutes, name FROM services WHERE id = CAST(:id AS uuid)"),
                 {"id": str(b["service_id"])},
             ).mappings().first()
             meet_info = ensure_virtual_meeting(
@@ -385,7 +419,7 @@ def accept_booking(booking_id: str, body: AcceptIn, user=Depends(require_roles("
                 service_name=str((dur or {}).get("name") or "Virtual Puja"),
                 customer_email=str((cust_email_row or {}).get("email") or ""),
                 pujari_email=str(user.get("email") or ""),
-                duration_minutes=int((dur or {}).get("duration_minutes") or 90),
+                duration_minutes=package_duration_minutes(dur or {}, b.get("package_type")),
                 # No invite on acceptance: guests are added when the details window opens
                 # (app.booking_details_notify), so neither side gets the link or the other's details early.
                 send_google_invites=False,
@@ -516,6 +550,9 @@ def reject_booking(
                 )
             except Exception:
                 pass
+            from app.head_bookings import notify_heads_need_pujari
+
+            notify_heads_need_pujari(db, b)
         db.commit()
         return {"ok": True, "status": "offer_rejected", "invites_remaining": remaining}
     if b["status"] not in ("pending", "pending_acceptance"):
@@ -555,6 +592,9 @@ def reject_booking(
         )
     except Exception:
         pass
+    from app.head_bookings import notify_heads_need_pujari
+
+    notify_heads_need_pujari(db, b, skip=pid)
     db.commit()
     return {"ok": True, "status": "rejected", "needs_reassignment": True}
 
@@ -1754,6 +1794,7 @@ def override_settlement(
 
 @router.get("/config/public")
 def public_config(db: Session = Depends(get_db)):
+    from app.booking_slots import booking_slot_settings
     from app.email_service import smtp_status
 
     return {
@@ -1770,6 +1811,7 @@ def public_config(db: Session = Depends(get_db)):
         ),
         # Admin wording for the pujari booking note "customer arranges the samagri"; blank = translated default.
         "pujari_customer_arranges_samagri_text": str(get_setting(db, "pujari_customer_arranges_samagri_text", "") or ""),
+        "booking_slots": booking_slot_settings(db),
         "customer_timezones": __import__("app.timezones", fromlist=["CUSTOMER_TIMEZONES"]).CUSTOMER_TIMEZONES,
         "bseva_whatsapp_number": str(get_setting(db, "bseva_whatsapp_number", "919014654994")),
         # Blank settings fall back, so existing deployments keep showing the numbers they show today.

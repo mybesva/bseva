@@ -51,13 +51,14 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "sonner";
 import WalletPanel from "@/components/WalletPanel";
 import { useI18n } from "@/i18n/I18nProvider";
+import { formatPujaDuration } from "@bseva/locales";
 
 const DASHBOARD_LIST_LIMIT = 4;
 
 type BookingRow = PujariBookingRow;
 
 function PujariDashboardContent() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const { user } = useAuth();
   const [, setLocation] = useLocation();
   const [selectedDate, setSelectedDate] = useState<Date | undefined>(new Date());
@@ -290,7 +291,7 @@ function PujariDashboardContent() {
                 <PujaTitle name={row.pujaType.name} className="min-w-0" nameClassName="truncate" />
                 {row.booking.samagriRequested ? (
                   <Badge className="bg-orange-100 text-orange-900 border-orange-200 text-[0.625rem] uppercase tracking-wide">
-                    Samagri Selected
+                    {t(row.booking.tier === "premium" ? "pujari.booking.samagriIncluded" : "web.pujariBookings.samagriSelected")}
                   </Badge>
                 ) : null}
               </div>
@@ -304,6 +305,7 @@ function PujariDashboardContent() {
                 <span className="flex items-center gap-1">
                   <Clock size="0.875rem" />
                   {row.booking.indiaLocal || row.booking.bookingTime || "—"}
+                  {row.booking.durationMinutes ? ` · ${formatPujaDuration(lang, row.booking.durationMinutes)}` : ""}
                 </span>
                 <span className="flex items-center gap-1">
                   <MapPin size="0.875rem" />

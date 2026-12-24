@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useSearch } from "wouter";
 import { PujariPortal } from "@/components/RolePortals";
 import { useI18n } from "@/i18n/I18nProvider";
+import { formatPujaDuration } from "@bseva/locales";
 import BookingDetailPanel from "@/components/BookingDetailPanel";
 import { PujaTitle } from "@/components/PujaTitle";
 import { Badge } from "@/components/ui/badge";
@@ -66,7 +67,7 @@ function parseQuery(search: string) {
 }
 
 export default function PujariBookingsPage() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const search = useSearch();
   const initial = parseQuery(search);
   const [bookings, setBookings] = useState<any[]>([]);
@@ -273,7 +274,7 @@ export default function PujariBookingsPage() {
                           ) : null}
                           {row.booking.samagriRequested ? (
                             <Badge className="bg-orange-100 text-orange-900 border-orange-200 text-[0.625rem] uppercase tracking-wide">
-                              {t("web.pujariBookings.samagriSelected")}
+                              {t(row.booking.tier === "premium" ? "pujari.booking.samagriIncluded" : "web.pujariBookings.samagriSelected")}
                             </Badge>
                           ) : null}
                         </div>
@@ -288,6 +289,7 @@ export default function PujariBookingsPage() {
                           <span className="flex items-center gap-1">
                             <Clock size="0.875rem" />
                             {row.booking.indiaLocal || row.booking.bookingTime || "—"}
+                            {row.booking.durationMinutes ? ` · ${formatPujaDuration(lang, row.booking.durationMinutes)}` : ""}
                           </span>
                           <span className="flex items-center gap-1">
                             <MapPin size="0.875rem" />
