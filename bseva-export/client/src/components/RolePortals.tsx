@@ -37,6 +37,7 @@ import SeasonalPopup from "@/components/SeasonalPopup";
 import RatingPrompt from "@/components/RatingPrompt";
 import BSevaLogo from "@/components/BSevaLogo";
 import NotificationBell, { CountBadge } from "@/components/NotificationBell";
+import { usePublicConfig } from "@/hooks/usePublicConfig";
 import { useI18n } from "@/i18n/I18nProvider";
 import { LanguageSelector } from "@/components/LanguageSelector";
 
@@ -103,6 +104,7 @@ function PortalShell({
   const navRef = useRef<HTMLElement | null>(null);
   const scrollKey = `${role}-sidebar`;
   const { user, logout } = useAuth();
+  const { config } = usePublicConfig();
   const { t } = useI18n();
   const [badges, setBadges] = useState<{
     bookings?: number;
@@ -212,7 +214,7 @@ function PortalShell({
           sidebarScrollY[scrollKey] = (e.target as HTMLElement).scrollTop;
         }}
       >
-          {nav.map((item) => {
+          {nav.filter((item) => item.href !== "/news" || config.news_live).map((item) => {
             const routeActive =
               location === item.href ||
               (item.href !== "/customer" && item.href !== "/pujari" && location.startsWith(item.href));

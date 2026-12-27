@@ -11,6 +11,7 @@ from app import news
 from app.audit import write_audit
 from app.db import get_db
 from app.rbac import require_any_permission, require_permission
+from app.sections import ensure_live
 from app.storage import fetch_bytes
 
 router = APIRouter(tags=["news"])
@@ -34,8 +35,12 @@ class PublishIn(BaseModel):
     pin: bool = False
 
 
-def _public(request: Request, key: str, build) -> Response:
-    body, etag = news.cached_json(key, build)
+def _public(request: Request, db: Session, key: str, build) -> Response:
+    def live_only():
+        ensure_live(db, "news")
+        return build()
+
+    body, etag = news.cached_json(key, live_only)
     headers = {"Cache-Control": "public, max-age=60, stale-while-revalidate=300", "ETag": etag}
     if etag in (request.headers.get("if-none-match") or ""):
         return Response(status_code=304, headers=headers)
@@ -47,12 +52,12 @@ def list_news(request: Request, lang: str = "en", cursor: str | None = None, db:
     code = news.normalize_lang(lang)
     if cursor:
         news.decode_cursor(cursor)
-    return _public(request, f"feed:{code}:{cursor or ''}", lambda: news.feed(db, code, cursor))
+    return _public(request, db, f"feed:{code}:{cursor or ''}", lambda: news.feed(db, code, cursor))
 
 
 @router.get("/news/index")
 def news_index(request: Request, db: Session = Depends(get_db)):
-    return _public(request, "index", lambda: news.index(db))
+    return _public(request, db, "index", lambda: news.index(db))
 
 
 @router.get("/news/batch")
@@ -64,7 +69,7 @@ def news_batch(request: Request, ids: str = Query(max_length=220), lang: str = "
     wanted = list(dict.fromkeys(int(p) for p in parts))
     code = news.normalize_lang(lang)
     return _public(
-        request, f"batch:{code}:{','.join(map(str, wanted))}", lambda: {"items": news.by_ids(db, wanted, code)}
+        request, db, f"batch:{code}:{','.join(map(str, wanted))}", lambda: {"items": news.by_ids(db, wanted, code)}
     )
 
 
@@ -178,4 +183,4 @@ def one_story(request: Request, story_id: StoryId, lang: str = "en", db: Session
             raise HTTPException(404, "Story not found")
         return found[0]
 
-    return _public(request, f"one:{code}:{story_id}", build)
+    return _public(request, db, f"one:{code}:{story_id}", build)

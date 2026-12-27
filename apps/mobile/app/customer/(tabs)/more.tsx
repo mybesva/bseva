@@ -10,6 +10,7 @@ import {
   MoreMenuRow,
 } from "@/components/MoreMenuRow";
 import { Screen } from "@/components/ui";
+import { useSectionLive } from "@/hooks/useSectionLive";
 import { useShowWallet } from "@/hooks/useShowWallet";
 import { useAuth } from "@/providers/AuthProvider";
 import { useI18n } from "@/providers/I18nProvider";
@@ -19,7 +20,8 @@ export default function CustomerMore() {
   const { logout } = useAuth();
   const { t } = useI18n();
   const router = useRouter();
-  const showWallet = useShowWallet();
+  const foodLive = useSectionLive("food") === true;
+  const showWallet = useShowWallet() && foodLive; // otherwise it is a tab
   const items = [
     { href: "/customer/profile", label: t("mobile.profile"), icon: "person-outline" as const },
     { href: "/customer/family-sankalp", label: t("seva.familySankalp"), icon: "people-outline" as const },

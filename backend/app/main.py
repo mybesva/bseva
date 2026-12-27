@@ -44,6 +44,7 @@ from app.routers import app_versions as app_versions_router
 from app.routers import head_bookings
 from app.routers import food as food_router
 from app.routers import news as news_router
+from app.routers import sections as sections_router
 
 
 logger = logging.getLogger("bseva.api")
@@ -110,6 +111,7 @@ app.include_router(devices.router, prefix="/api/v1")
 app.include_router(app_versions_router.router, prefix="/api/v1")
 app.include_router(news_router.router, prefix="/api/v1")
 app.include_router(food_router.router, prefix="/api/v1")
+app.include_router(sections_router.router, prefix="/api/v1")
 
 try:
     from fastapi.staticfiles import StaticFiles

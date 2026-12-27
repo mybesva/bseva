@@ -146,12 +146,43 @@ export const SUPER_ADMIN_ONLY_PERMISSIONS = [
 ] as const;
 export type AdminPermission = (typeof ADMIN_PERMISSIONS)[number];
 
+/** News and Food. Even a Super Admin has these only when the owner account gave access (backend app/sections.py). */
+export const SECTION_PERMISSIONS: readonly string[] = ["view_news", "manage_news", "view_food", "manage_food", "manage_sections"];
+
+/** Must match app/sections.py: what GET /admin/sections returns. */
+export type SectionKey = "news" | "food";
+export type SectionsOverview = {
+  sections: { key: SectionKey; label: string; live: boolean }[];
+  admins: { id: string; name: string; email: string; is_owner: boolean; sections: SectionKey[] }[];
+  authenticator_ready: boolean;
+  food_commission_set: boolean;
+};
+export type SectionsDraft = Record<SectionKey, { live: boolean; admins: string[] }>;
+
+export function sectionsDraft(o: SectionsOverview): SectionsDraft {
+  const one = (key: SectionKey) => ({
+    live: o.sections.some((s) => s.key === key && s.live),
+    admins: o.admins.filter((a) => !a.is_owner && a.sections.includes(key)).map((a) => a.id).sort(),
+  });
+  return { news: one("news"), food: one("food") };
+}
+
+export function toggleSectionAdmin(draft: SectionsDraft, key: SectionKey, id: string): SectionsDraft {
+  const { live, admins } = draft[key];
+  const next = admins.includes(id) ? admins.filter((a) => a !== id) : [...admins, id].sort();
+  return { ...draft, [key]: { live, admins: next } };
+}
+
 export function hasAdminPermission(
   role: string | null | undefined,
   permissions: string[] | null | undefined,
   needed?: string | string[]
 ): boolean {
-  if (role === "super_admin") return true;
+  if (role === "super_admin") {
+    const wanted = needed ? [needed].flat() : [];
+    const sectionOnly = wanted.length > 0 && wanted.every((p) => SECTION_PERMISSIONS.includes(p));
+    return !sectionOnly || wanted.some((p) => (permissions || []).includes(p));
+  }
   if (role !== "admin") return false;
   if (!needed || (Array.isArray(needed) && needed.length === 0)) return true;
   const have = permissions || [];

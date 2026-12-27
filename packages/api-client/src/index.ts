@@ -19,7 +19,7 @@ import type {
   MyDish,
   MyKitchen,
 } from "@bseva/config";
-import type { AdminNewsPage, AdminNewsStory, NewsIndex, NewsPage, NewsText } from "@bseva/config";
+import type { AdminNewsPage, AdminNewsStory, NewsIndex, NewsPage, NewsText, SectionsDraft, SectionsOverview } from "@bseva/config";
 import type {
   AuthUser,
   AvailabilityBlock,
@@ -1266,6 +1266,15 @@ export function createApiClient(opts: ApiClientOptions) {
 
     legal(slug?: string) {
       return slug ? api<LegalPolicy>(`/legal/${slug}`) : api<LegalPolicy[]>("/legal");
+    },
+
+    /** Owner account only: News and Food, live or hidden, and which Super Admins may open them. */
+    adminSections() {
+      return api<SectionsOverview>("/admin/sections");
+    },
+
+    saveAdminSections(draft: SectionsDraft, code: string) {
+      return api<SectionsOverview>("/admin/sections", { method: "PUT", body: JSON.stringify({ ...draft, code }) });
     },
 
     publicConfig() {

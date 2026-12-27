@@ -4,6 +4,7 @@ import { Tabs } from "expo-router";
 import { TabLabel, tabTitle } from "@/components/TabLabel";
 import { useDarkStatusBarWhileFocused } from "@/hooks/useDarkStatusBarWhileFocused";
 import { useNewsUnread } from "@/hooks/useNews";
+import { useSectionLive } from "@/hooks/useSectionLive";
 import { Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useI18n } from "@/providers/I18nProvider";
@@ -42,7 +43,8 @@ export default function PujariTabs() {
   useDarkStatusBarWhileFocused();
   const { colors } = useAppTheme();
   const { t } = useI18n();
-  const news = newsBadge(useNewsUnread().unread.length);
+  const newsLive = useSectionLive("news") === true;
+  const news = newsBadge(useNewsUnread(newsLive).unread.length);
   const insets = useSafeAreaInsets();
   const bottomPad = Math.max(insets.bottom, Platform.OS === "android" ? 8 : 0);
 
@@ -107,6 +109,7 @@ export default function PujariTabs() {
         name="news"
         options={{
           ...tabTitle(t("news.tab"), news ? `${news} ${t("news.unread")}` : undefined),
+          href: newsLive ? undefined : null,
           tabBarBadge: news,
           tabBarBadgeStyle: { backgroundColor: "#C2410C", color: "#FFFFFF", fontSize: 10, fontWeight: "700" },
           tabBarIcon: ({ color, focused }) => (

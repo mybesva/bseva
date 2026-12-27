@@ -42,6 +42,18 @@ def person(role: str = "customer", *perms: str) -> dict:
     return {"id": uid, "phone": phone, "h": {"Authorization": f"Bearer {create_access_token(uid, role, PASSWORD_HASH, mfa=True)}"}}
 
 
+def insider() -> dict:
+    """A Super Admin the owner let into Food."""
+    who = person("super_admin")
+    sql("""INSERT INTO platform_settings (key, value) VALUES ('food_admins', jsonb_build_array(CAST(:u AS text)))
+           ON CONFLICT (key) DO UPDATE SET value = platform_settings.value || EXCLUDED.value""", u=who["id"])
+    return who
+
+
+def go_live(on: str = "true"):
+    sql("INSERT INTO platform_settings (key, value) VALUES ('food_live', CAST(:v AS jsonb)) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value", v=on)
+
+
 def api(method: str, path: str, who: dict | None = None, body=None, status: int = 200, **kw):
     res = client.request(method, f"/api/v1{path}", json=body, headers=(who or {}).get("h"), **kw)
     expect(res.status_code == status, f"{method} {path}: {res.status_code} (wanted {status}) {res.text[:300]}")
@@ -64,12 +76,12 @@ UPI = {"holder": "Lakshmi Devi", "upi_id": "lakshmi@oksbi"}
 
 
 def commission(percent=10):
-    api("PUT", "/admin/food/commission", person("super_admin"), {"percent": percent})
+    api("PUT", "/admin/food/commission", insider(), {"percent": percent})
 
 
 def kitchen(approved: bool = True, **over) -> tuple[dict, str, str]:
     """(owner, kitchen id, dish id)"""
-    owner, admin = person(), person("admin", "view_food", "manage_food")
+    owner, admin = person(), insider()
     kid = api("PUT", "/food/my-kitchen", owner, {**KITCHEN, **over})["id"]
     api("PUT", "/food/my-kitchen/payout", owner, UPI)
     for t in ("fssai", "id_proof"):
@@ -116,7 +128,7 @@ def step(owner: dict, order_id: str, to: str, status: int = 200, **extra):
 
 
 def check_kitchen_needs_everything_and_approval():
-    owner, admin, buyer = person(), person("admin", "view_food", "manage_food"), person()
+    owner, admin, buyer = person(), insider(), person()
     expect(api("GET", "/food/my-kitchen", owner)["kitchen"] is None, "no kitchen yet")
     k = api("PUT", "/food/my-kitchen", owner, {"name": "Half filled"})
     expect(k["status"] == "draft" and {"phone", "fssai_number", "location", "document_fssai", "payout", "satvik", "dishes"} <= set(k["missing"]), f"{k['missing']}")
@@ -164,7 +176,7 @@ def check_who_can_do_what():
     owner, kid, dish = kitchen()
     buyer, order_id, _ = paid_order(kid, dish)
     other_owner, _, _ = kitchen()
-    stranger, viewer, plain, manager = person(), person("admin", "view_food"), person("admin", "manage_news"), person("admin", "view_food", "manage_food")
+    stranger, viewer, plain, manager = person(), person("super_admin"), person("admin", "view_food", "manage_food"), insider()
     pujari = person("pujari")
     for who in (pujari, viewer, manager):
         api("GET", "/food/kitchens", who, status=403)
@@ -178,25 +190,24 @@ def check_who_can_do_what():
         step(who, order_id, "accepted", 404)
     api("PUT", f"/food/my-kitchen/dishes/{dish}", other_owner, DISH, 404)
     api("DELETE", f"/food/my-kitchen/dishes/{dish}", other_owner, status=404)
-    api("GET", "/admin/food/kitchens", viewer)
-    for who in (plain, buyer, owner):
+    api("GET", "/admin/food/kitchens", manager)
+    # "viewer" is a Super Admin the owner did not let in; "plain" is an ordinary admin with leftover food permissions.
+    for who in (viewer, plain, buyer, owner):
         api("GET", "/admin/food/kitchens", who, status=403)
         api("GET", "/admin/food/orders", who, status=403)
     for who in (viewer, plain, owner):
         api("POST", f"/admin/food/kitchens/{kid}/suspend", who, {"note": "no"}, 403)
         api("POST", f"/admin/food/dishes/{dish}/reject", who, {"note": "no"}, 403)
         api("POST", f"/admin/food/orders/{order_id}/cancel", who, {"reason": "no"}, 403)
-    for who in (manager, owner):
+    for who in (viewer, plain, owner):
         api("PUT", "/admin/food/commission", who, {"percent": 0}, 403)
         api("PUT", f"/admin/food/kitchens/{kid}/commission", who, {"percent": 0}, 403)
         api("POST", f"/admin/food/kitchens/{kid}/pay", who, {"expected_paise": 1, "reference": "UTR1234"}, 403)
-    # Bank details: masked for the owner, hidden from admins, full only for the Super Admin who pays.
+    # Bank details: masked for the owner, full only for the Super Admin who pays.
     api("PUT", "/food/my-kitchen/payout", owner, {"holder": "Lakshmi Devi", "bank_name": "SBI", "bank_account_number": "998877665544", "bank_ifsc": "SBIN0001234"})
     mine = api("GET", "/food/my-kitchen", owner)["kitchen"]
     expect(mine["bank_account_last4"] == "5544" and "998877665544" not in str(mine), "owner sees the full number")
-    seen = api("GET", f"/admin/food/kitchens/{kid}", manager)
-    expect("5544" not in str(seen) and "earnings" not in seen, "an admin sees bank details")
-    expect(api("GET", f"/admin/food/kitchens/{kid}", person("super_admin"))["bank_account_number"] == "998877665544", "super admin")
+    expect(api("GET", f"/admin/food/kitchens/{kid}", insider())["bank_account_number"] == "998877665544", "super admin")
     # Papers: the owner and reviewers only, never through the public picture address.
     doc = mine["documents"][0]["id"]
     for who, status in ((owner, 200), (manager, 200), (viewer, 404), (other_owner, 404), (buyer, 404)):
@@ -206,6 +217,28 @@ def check_who_can_do_what():
     api("GET", f"/food/media/{path.rsplit('/', 1)[-1]}", status=404)
     res = client.post("/api/v1/food/my-kitchen/documents/fssai", headers=owner["h"], files={"file": ("x.pdf", b"<html>hi</html>", "application/pdf")})
     expect(res.status_code == 400, "a web page was accepted as a paper")
+
+
+def check_hidden_food_takes_no_orders_but_finishes_paid_ones():
+    pay.enable_cashfree()
+    commission()
+    owner, kid, dish = kitchen()
+    who, paid, _ = paid_order(kid, dish)
+    late = api("POST", "/food/orders", who, order_body(who, kid, dish))
+    go_live("false")
+    api("GET", "/food/kitchens", who, status=404)
+    api("GET", f"/food/kitchens/{kid}", who, status=404)
+    api("POST", "/food/orders", who, order_body(who, kid, dish), 404)
+    api("POST", f"/food/orders/{late['id']}/pay", who, status=404)
+    api("PUT", "/food/my-kitchen", person(), KITCHEN, 404)
+    api("POST", "/food/my-kitchen/dishes", owner, DISH, 404)
+    expect(api("GET", "/config/public")["food_live"] is False, "config")
+    api("GET", "/admin/food/kitchens", insider())
+    api("GET", f"/food/orders/{paid}", who)
+    for to in ("accepted", "preparing", "ready", "out_for_delivery"):
+        step(owner, paid, to)
+    step(owner, paid, "completed", code=row(paid)["handover_code"])
+    expect(api("GET", "/food/my-kitchen/earnings", owner)["due_paise"] == 94000, "the kitchen is still owed its money")
 
 
 def check_menu_shows_no_private_details():
@@ -258,7 +291,7 @@ def check_order_rules():
     r = row(out["id"])
     expect((r["total_paise"], r["commission_paise"], r["kitchen_paise"], r["address"]) == (100000, 10000, 90000, None), f"{r}")
     # One kitchen can have its own rate; empty goes back to the common one.
-    boss = person("super_admin")
+    boss = insider()
     for percent, cut in ((5, 5000), (0, 0), (None, 10000)):
         k = api("PUT", f"/admin/food/kitchens/{kid}/commission", boss, {"percent": percent})
         expect(k["own_commission_percent"] == percent, f"{k['own_commission_percent']}")
@@ -313,7 +346,7 @@ def check_paid_order_from_start_to_payout():
     expect(done["status"] == "completed" and "contact_phone" not in done and "address" not in done, "customer details stay after the order")
     expect("handover_code" not in api("GET", f"/food/orders/{oid}", who), "code after completion")
     # Payout: exact amount, once.
-    boss = person("super_admin")
+    boss = insider()
     e = api("GET", "/food/my-kitchen/earnings", owner)
     expect(e["due_paise"] == 91500 and e["paid_paise"] == 0, f"{e}")
     api("POST", f"/admin/food/kitchens/{kid}/pay", boss, {"expected_paise": 91499, "reference": "UTR123456"}, 409)
@@ -354,7 +387,7 @@ def check_cancelling_returns_all_the_money_once():
     db.close()
     expect(refunded(oid) == 104000 and row(oid)["cancelled_by"] == "system" and row(fresh)["status"] == "placed", "auto cancel refund")
     # An admin can cancel until the end; five wrong codes lock the order until an admin finishes it.
-    admin = person("admin", "view_food", "manage_food")
+    admin = insider()
     api("POST", f"/admin/food/orders/{fresh}/complete", admin, {"reason": "x"}, 409)
     for to in ("accepted", "preparing", "ready", "out_for_delivery"):
         step(owner, fresh, to)
@@ -385,7 +418,7 @@ def check_unpaid_late_and_stopped_kitchen():
     expect(r["status"] == "cancelled" and r["payment_status"] == "refunded" and refunded(out["id"]) == 104000, f"{r}")
     # The kitchen was stopped while the customer was paying.
     out = api("POST", "/food/orders", who, order_body(who, kid, dish))
-    api("POST", f"/admin/food/kitchens/{kid}/suspend", person("admin", "manage_food"), {"note": "Complaint"})
+    api("POST", f"/admin/food/kitchens/{kid}/suspend", insider(), {"note": "Complaint"})
     fake.pay(out["checkout"]["order_id"])
     webhook(out["checkout"]["order_id"])
     expect(row(out["id"])["payment_status"] == "refunded" and refunded(out["id"]) == 104000, "stopped kitchen")
@@ -440,5 +473,6 @@ def check_account_deletion():
 
 if __name__ == "__main__":
     name = sys.argv[1]
+    go_live()
     globals()[f"check_{name}"]()
     print(f"PASS {name}")

@@ -17,13 +17,17 @@ from app.deps import current_user, require_roles
 from app.payments.service import submit_open_refunds
 from app.platform_config import set_setting
 from app.rate_limit import check_user_action, count_user_action
-from app.rbac import has_permission, is_admin_like, require_any_permission, require_permission, require_super_admin
+from app.rbac import has_permission, is_admin_like, require_any_permission, require_permission
+from app.sections import require_live
 from app.storage import fetch_bytes, file_response
 
 router = APIRouter(tags=["food"])
 customer = require_roles("customer")
 can_view = require_any_permission("view_food", "manage_food")
 can_manage = require_permission("manage_food")
+# While Food is hidden nobody can browse, order, pay or set up a kitchen. Orders already paid for can still be
+# followed, finished or cancelled, so switching Food off never traps anyone's food or money.
+live = [Depends(require_live("food"))]
 
 Paise = Annotated[int, Field(ge=0, le=10_000_000)]
 
@@ -132,19 +136,19 @@ def food_media(filename: str):
 
 
 # -- Customer: menu and orders ----------------------------------------------------------------------------------------
-@router.get("/food/kitchens")
+@router.get("/food/kitchens", dependencies=live)
 def kitchens(address_id: UUID | None = None, user=Depends(customer), db: Session = Depends(get_db)):
     address = food.address_of(db, str(user["id"]), str(address_id)) if address_id else None
     return {"items": food.list_kitchens(db, user, address)}
 
 
-@router.get("/food/kitchens/{kitchen_id}")
+@router.get("/food/kitchens/{kitchen_id}", dependencies=live)
 def kitchen_menu(kitchen_id: UUID, address_id: UUID | None = None, user=Depends(customer), db: Session = Depends(get_db)):
     address = food.address_of(db, str(user["id"]), str(address_id)) if address_id else None
     return food.menu(db, str(kitchen_id), address)
 
 
-@router.post("/food/orders")
+@router.post("/food/orders", dependencies=live)
 def place_order(body: OrderIn, user=Depends(customer), db: Session = Depends(get_db)):
     check_user_action(db, user, "food_order")
     order_id, checkout = food.create_order(db, user, body.model_dump() | {
@@ -164,7 +168,7 @@ def order_detail(order_id: UUID, user=Depends(customer), db: Session = Depends(g
     return food.customer_order(db, str(user["id"]), str(order_id))
 
 
-@router.post("/food/orders/{order_id}/pay")
+@router.post("/food/orders/{order_id}/pay", dependencies=live)
 def pay_order(order_id: UUID, user=Depends(customer), db: Session = Depends(get_db)):
     checkout = food.resume_payment(db, user, str(order_id))
     db.commit()
@@ -191,7 +195,7 @@ def my_kitchen(user=Depends(customer), db: Session = Depends(get_db)):
     return {"kitchen": food.owner_view(db, kitchen) if kitchen else None}
 
 
-@router.put("/food/my-kitchen")
+@router.put("/food/my-kitchen", dependencies=live)
 def save_kitchen(body: KitchenIn, user=Depends(customer), db: Session = Depends(get_db)):
     food.save_kitchen(db, user, body.model_dump())
     db.commit()
@@ -252,7 +256,7 @@ def document_file(document_id: UUID, user=Depends(current_user), db: Session = D
     return file_response(row["storage_path"], filename=row["storage_path"].rsplit("/", 1)[-1])
 
 
-@router.post("/food/my-kitchen/submit")
+@router.post("/food/my-kitchen/submit", dependencies=live)
 def submit_kitchen(user=Depends(customer), db: Session = Depends(get_db)):
     food.submit_kitchen(db, food.my_kitchen(db, str(user["id"]), lock=True))
     db.commit()
@@ -276,7 +280,7 @@ def _one_dish(db: Session, user: dict, dish_id: str) -> dict:
     return food.dish_view(food.my_dish(db, kitchen, dish_id))
 
 
-@router.post("/food/my-kitchen/dishes")
+@router.post("/food/my-kitchen/dishes", dependencies=live)
 def add_dish(body: DishIn, user=Depends(customer), db: Session = Depends(get_db)):
     dish_id = food.save_dish(db, food.my_kitchen(db, str(user["id"]), lock=True), None, body.model_dump())
     db.commit()
@@ -368,7 +372,7 @@ def admin_summary(user=Depends(can_view), db: Session = Depends(get_db)):
 
 
 @router.put("/admin/food/commission")
-def set_commission(body: CommissionIn, user=Depends(require_super_admin), db: Session = Depends(get_db)):
+def set_commission(body: CommissionIn, user=Depends(can_manage), db: Session = Depends(get_db)):
     """The common rate for new orders. Empty closes ordering for kitchens without their own rate."""
     set_setting(db, food.COMMISSION_KEY, body.percent, str(user["id"]))
     write_audit(db, str(user["id"]), f"food_commission:{body.percent}", "platform_settings", food.COMMISSION_KEY)
@@ -391,7 +395,7 @@ def admin_kitchen(kitchen_id: UUID, user=Depends(can_view), db: Session = Depend
 
 @router.post("/admin/food/kitchens/{kitchen_id}/pay")
 def admin_pay_kitchen(
-    kitchen_id: UUID, body: PayKitchenIn, user=Depends(require_super_admin), db: Session = Depends(get_db)
+    kitchen_id: UUID, body: PayKitchenIn, user=Depends(can_manage), db: Session = Depends(get_db)
 ):
     food.pay_kitchen(db, str(kitchen_id), body.expected_paise, body.reference, str(user["id"]))
     write_audit(db, str(user["id"]), "food_kitchen_paid", "food_kitchens", str(kitchen_id))
@@ -401,7 +405,7 @@ def admin_pay_kitchen(
 
 @router.put("/admin/food/kitchens/{kitchen_id}/commission")
 def admin_kitchen_commission(
-    kitchen_id: UUID, body: CommissionIn, user=Depends(require_super_admin), db: Session = Depends(get_db)
+    kitchen_id: UUID, body: CommissionIn, user=Depends(can_manage), db: Session = Depends(get_db)
 ):
     """This kitchen's own rate; empty = the common rate."""
     food.admin_kitchen_row(db, str(kitchen_id), lock=True)

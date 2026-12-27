@@ -24,6 +24,8 @@ class Settings(BaseSettings):
     supabase_anon_key: str = ""
     storage_bucket: str = "bseva"
     cors_origins: str = "http://localhost:3000,http://localhost:5173,http://127.0.0.1:3000,http://0.0.0.0:3000,http://localhost:8081"
+    # The one account that shows or hides News and Food and gives other Super Admins access (app/sections.py).
+    section_owner_email: str = "mybseva@gmail.com"
     otp_dev_code: str = "123456"
     environment: str = "development"
     public_app_url: str = "http://localhost:5173"

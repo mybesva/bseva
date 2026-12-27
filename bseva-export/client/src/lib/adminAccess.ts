@@ -1,3 +1,5 @@
+import { SECTION_PERMISSIONS, hasAdminPermission } from "@bseva/config";
+
 /**
  * Back-office access map: which permission(s) open each admin page.
  *
@@ -36,6 +38,7 @@ export const ADMIN_ROUTE_ACCESS: Record<string, AdminAccess> = {
   "/reviews": { anyOf: ["view_reviews", "manage_reviews"] },
   "/food": { anyOf: ["view_food", "manage_food"] },
   "/news": { anyOf: ["view_news", "manage_news"] },
+  "/sections": { anyOf: ["manage_sections"] },
   "/promos": { anyOf: ["view_promotions", "manage_promotions"] },
   "/support": { anyOf: ["manage_support"] },
   "/legal": { anyOf: ["manage_legal"] },
@@ -53,11 +56,16 @@ export const ADMIN_ROUTE_ACCESS: Record<string, AdminAccess> = {
 };
 
 export function canAccess(access: AdminAccess | undefined, isSuper: boolean, permissions: readonly string[]): boolean {
-  if (isSuper) return true;
+  if (isSuper) return hasAdminPermission("super_admin", [...permissions], access?.anyOf);
   if (!access) return false; // unknown admin page: deny by default
   if (access.superOnly) return false;
   if (!access.anyOf?.length) return true;
   return access.anyOf.some((p) => permissions.includes(p));
+}
+
+/** False while we still have to wait for the permissions to decide. Only News and Food need them for a Super Admin. */
+export function accessKnown(access: AdminAccess | undefined, isSuper: boolean, permissions: readonly string[] | null): boolean {
+  return permissions !== null || (isSuper && !access?.anyOf?.some((p) => SECTION_PERMISSIONS.includes(p)));
 }
 
 /** Resolve the access rule for a location under the admin base (longest matching suffix). */

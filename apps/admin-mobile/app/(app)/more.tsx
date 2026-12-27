@@ -37,6 +37,7 @@ export default function AdminMore() {
       show: can(["view_seva_events", "manage_seva_events"]),
       icon: "calendar-outline",
     },
+    { href: "/sections", label: "News & Food Access", show: can("manage_sections"), icon: "eye-outline" },
     { href: "/food", label: t("admin.food"), show: can(["view_food", "manage_food"]), icon: "restaurant-outline" },
     {
       href: "/muhurtham",

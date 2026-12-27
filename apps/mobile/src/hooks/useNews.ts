@@ -59,11 +59,12 @@ export function useNewsLang(): { lang: NewsLang; ready: boolean; setLang: (lang:
 }
 
 /** Story ids in reading order, and those not read on this phone. */
-export function useNewsUnread() {
+export function useNewsUnread(enabled = true) {
   const state = useSaved();
   const index = useQuery({
     queryKey: ["news-index"],
     queryFn: () => apiClient.newsIndex(),
+    enabled,
     staleTime: 60_000,
     refetchInterval: 5 * 60_000,
   });

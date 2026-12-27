@@ -4,14 +4,19 @@ import Layout from "@/components/Layout";
 import NewsReader from "@/components/news/NewsReader";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { useI18n } from "@/i18n/I18nProvider";
+import { usePublicConfig } from "@/hooks/usePublicConfig";
+import NotFound from "@/pages/NotFound";
 import { cn } from "@/lib/utils";
 
-/** B News, open to everyone. /news/<id> is the link people share: that story first, then the rest. */
+/** B News, open to everyone while it is live; until then the page does not exist. /news/<id> is the link people share: that story first, then the rest. */
 export default function News() {
   const { t } = useI18n();
   const { user } = useAuth();
+  const { config, loading } = usePublicConfig();
   const [, params] = useRoute("/news/:id");
   const id = params && /^\d{1,15}$/.test(params.id) ? Number(params.id) : null;
+  if (loading) return <Layout>{null}</Layout>;
+  if (!config.news_live) return <NotFound />;
   return (
     <Layout>
       {/* The portal shells already add their own spacing. */}

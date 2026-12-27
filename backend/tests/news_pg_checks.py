@@ -32,7 +32,7 @@ def expect(cond, msg):
         raise AssertionError(msg)
 
 
-def _headers(role: str, *perms: str) -> dict:
+def _headers(role: str, *perms: str, access: bool = False) -> dict:
     uid = str(uuid.uuid4())
     with engine.begin() as c:
         c.execute(
@@ -44,12 +44,15 @@ def _headers(role: str, *perms: str) -> dict:
         )
         for p in perms:
             c.execute(text("INSERT INTO admin_permissions (user_id, permission) VALUES (CAST(:u AS uuid), :p)"), {"u": uid, "p": p})
+        if access:  # a Super Admin the owner let into News
+            c.execute(text("""INSERT INTO platform_settings (key, value) VALUES ('news_admins', jsonb_build_array(CAST(:u AS text)))
+                              ON CONFLICT (key) DO UPDATE SET value = platform_settings.value || EXCLUDED.value"""), {"u": uid})
         pw = c.execute(text("SELECT password_hash FROM users WHERE id = CAST(:id AS uuid)"), {"id": uid}).scalar_one()
     return {"Authorization": f"Bearer {create_access_token(uid, role, pw, mfa=True)}"}
 
 
 def _editor() -> dict:
-    return _headers("admin", "view_news", "manage_news")
+    return _headers("super_admin", access=True)
 
 
 def _reset():
@@ -57,6 +60,7 @@ def _reset():
 
     with engine.begin() as c:
         c.execute(text("DELETE FROM news_stories"))
+        c.execute(text("INSERT INTO platform_settings (key, value) VALUES ('news_live', 'true') ON CONFLICT (key) DO UPDATE SET value = 'true'"))
     news.clear_cache()
 
 
@@ -89,7 +93,7 @@ def _files() -> list[str]:
 
 def check_only_news_admins_can_write():
     _reset()
-    editor, viewer, plain = _editor(), _headers("admin", "view_news"), _headers("admin", "manage_promotions")
+    editor, other_super, plain = _editor(), _headers("super_admin"), _headers("admin", "view_news", "manage_news")
     sid = _story(editor)
     writes = [
         ("post", "/api/v1/admin/news"), ("put", f"/api/v1/admin/news/{sid}"), ("delete", f"/api/v1/admin/news/{sid}"),
@@ -98,15 +102,15 @@ def check_only_news_admins_can_write():
     ]
     body = {"title_en": "x", "body_en": "y"}
     for who, h in (("customer", _headers("customer")), ("pujari", _headers("pujari")), ("head", _headers("head_pujari")),
-                   ("viewer", viewer), ("plain admin", plain), ("nobody", {})):
+                   ("super admin without access", other_super), ("plain admin", plain), ("nobody", {})):
         for method, url in writes:
             res = client.request(method, url, headers=h, json=body)
             expect(res.status_code in (401, 403), f"{who} {method} {url}: {res.status_code}")
         res = client.post(f"/api/v1/admin/news/{sid}/image", headers=h, files=_png())
         expect(res.status_code in (401, 403), f"{who} image: {res.status_code}")
         seen = client.get("/api/v1/admin/news", headers=h).status_code
-        expect(seen == 200 if who == "viewer" else seen in (401, 403), f"{who} list: {seen}")
-    expect(client.get("/api/v1/admin/news", headers=_headers("super_admin")).status_code == 200, "super admin")
+        expect(seen in (401, 403), f"{who} list: {seen}")
+    expect(client.get("/api/v1/admin/news", headers=editor).status_code == 200, "super admin with access")
     for h in ({}, _headers("customer"), _headers("pujari")):
         expect(len(_ok(client.get("/api/v1/news", headers=h))["items"]) == 1, "everyone reads")
 
@@ -216,8 +220,9 @@ def check_reading_is_light():
     for _ in range(50):
         _feed()
         _ok(client.get("/api/v1/news/index"))
-    expect(len(statements) <= 3, f"{len(statements)} queries for 100 reads")
-    expect(all("news_stories" in s and s.lstrip().upper().startswith("SELECT") for s in statements), str(statements))
+    # Two answers built once each, and one look per answer at whether News is live.
+    expect(len(statements) <= 5, f"{len(statements)} queries for 100 reads")
+    expect(all(("news_stories" in s or "platform_settings" in s) and s.lstrip().upper().startswith("SELECT") for s in statements), str(statements))
     res = client.get("/api/v1/news")
     expect("max-age=60" in res.headers["cache-control"] and len(res.content) < 12_000, "cacheable and small")
     again = client.get("/api/v1/news", headers={"If-None-Match": res.headers["etag"]})

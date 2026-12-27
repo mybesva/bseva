@@ -31,6 +31,7 @@ import AdminSamagri from "./pages/admin/Samagri";
 import AdminNotifications from "./pages/admin/Notifications";
 import AdminFood from "./pages/admin/FoodAdmin";
 import AdminNews from "./pages/admin/NewsAdmin";
+import AdminSections from "./pages/admin/SectionsAdmin";
 import AdminPromos from "./pages/admin/PromosAdmin";
 import AdminSettings from "./pages/admin/Settings";
 import AdminProfile from "./pages/admin/AdminProfile";
@@ -213,6 +214,7 @@ function Router() {
       <Route path={`${ops}/notifications`} component={adminRoute(AdminNotifications)} />
       <Route path={`${ops}/food`} component={adminRoute(AdminFood)} />
       <Route path={`${ops}/news`} component={adminRoute(AdminNews)} />
+      <Route path={`${ops}/sections`} component={adminRoute(AdminSections)} />
       <Route path={`${ops}/promos`} component={adminRoute(AdminPromos)} />
       <Route path={`${ops}/profile`} component={adminRoute(AdminProfile)} />
       <Route path={`${ops}/settings`} component={adminRoute(AdminSettings)} />

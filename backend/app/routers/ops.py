@@ -16,6 +16,7 @@ from app.db import get_db
 from app.deps import current_user, require_roles
 from app.domain import row_dict
 from app.platform_config import get_all_settings, get_setting, set_setting
+from app.sections import LOCKED_SETTINGS
 from app.rbac import (
     ADMIN_ASSIGNABLE,
     catalog_payload,
@@ -746,7 +747,7 @@ def admin_config(user=Depends(require_permission("manage_config")), db: Session 
     out = get_all_settings(db)
     # Shown as it is in effect (automatic default: off wherever online payment works).
     out["customer_wallet_enabled"] = customer_wallet_enabled(db)
-    return out
+    return {k: v for k, v in out.items() if k not in LOCKED_SETTINGS and k != "food_commission_percent"}
 
 
 @router.put("/admin/config")
@@ -759,6 +760,8 @@ def update_config(body: SettingIn, user=Depends(require_permission("manage_confi
         raise HTTPException(403, "Super Admin only")
     if body.key in ("app_versions", "app_versions_live"):
         raise HTTPException(400, "Change app versions on the App Versions page")
+    if body.key in LOCKED_SETTINGS or body.key == "food_commission_percent":
+        raise HTTPException(400, "Change this on the News & Food pages")
     if body.key == "settlement_payout_mode" and body.value not in ("wallet", "bank"):
         raise HTTPException(400, 'Settlement payout mode must be "wallet" or "bank"')
     if body.key == "customer_wallet_enabled":

@@ -138,7 +138,7 @@ export default function MarketingLayout({ children }: { children: React.ReactNod
       { label: t("nav.home"), path: "/" },
       { label: t("nav.services"), path: "/services" },
       ...visiblePortals,
-      { label: t("news.tab"), path: "/news" },
+      ...(config.news_live ? [{ label: t("news.tab"), path: "/news" }] : []),
       { label: t("nav.about"), path: "/about" },
       { label: t("nav.contact"), path: "/contact" },
     ];
@@ -147,7 +147,7 @@ export default function MarketingLayout({ children }: { children: React.ReactNod
       items.push({ label: t("nav.bookings"), path: "/my-bookings" });
     }
     return items;
-  }, [user, t]);
+  }, [user, t, config.news_live]);
 
   const socialLinks = useMemo(
     () => [
@@ -343,7 +343,7 @@ export default function MarketingLayout({ children }: { children: React.ReactNod
             <ul className="mt-3 space-y-1">
               <li><Link href="/"><a className={footerLink}>{t("nav.home")}</a></Link></li>
               <li><Link href="/services"><a className={footerLink}>{t("nav.services")}</a></Link></li>
-              <li><Link href="/news"><a className={footerLink}>{t("news.tab")}</a></Link></li>
+              {config.news_live ? <li><Link href="/news"><a className={footerLink}>{t("news.tab")}</a></Link></li> : null}
               <li><Link href="/#how-it-works"><a className={footerLink}>{t("nav.howItWorks")}</a></Link></li>
               <li><Link href="/customer"><a className={footerLink}>{t("nav.customer")}</a></Link></li>
               <li><Link href="/pujari"><a className={footerLink}>{t("nav.pujaris").replace(/\bPujaris\b/, "Pujari")}</a></Link></li>

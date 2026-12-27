@@ -4,7 +4,7 @@ import AdminLayout from "@/components/AdminLayout";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { useAdminPermissions } from "@/hooks/useAdminPermissions";
 import { adminBasePath } from "@/const";
-import { accessForPath, canAccess } from "@/lib/adminAccess";
+import { accessForPath, accessKnown, canAccess } from "@/lib/adminAccess";
 
 /**
  * Route-level gate for back-office pages. The page component (and therefore every API call it
@@ -19,9 +19,10 @@ function AdminRouteGate({ page: Page }: { page: ComponentType }) {
 
   // Not signed in / not an admin: the layout's portal gate handles redirect or messaging.
   if (!loading && !isAdmin) return <Page />;
-  const ready = isSuper || permissions !== null;
+  const access = accessForPath(location, adminBasePath());
+  const ready = accessKnown(access, isSuper, permissions);
   if (loading || !ready) return <AdminLayout>{null}</AdminLayout>;
-  if (!canAccess(accessForPath(location, adminBasePath()), isSuper, permissions ?? [])) {
+  if (!canAccess(access, isSuper, permissions ?? [])) {
     return <AdminLayout>{null}</AdminLayout>;
   }
   return <Page />;
