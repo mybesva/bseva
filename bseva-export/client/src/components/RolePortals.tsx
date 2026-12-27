@@ -20,6 +20,7 @@ import {
   Flower2,
   Info,
   Users,
+  Newspaper,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -49,6 +50,7 @@ const customerNav: NavItem[] = [
   { labelKey: "nav.ourServices", href: "/services", icon: Flower2 },
   { labelKey: "nav.bookings", href: "/customer/bookings", icon: Calendar },
   { labelKey: "seva.familySankalp", href: "/customer/family-sankalp", icon: Users },
+  { labelKey: "news.tab", href: "/news", icon: Newspaper },
   { labelKey: "customer.myProfile", href: "/customer/profile", icon: User },
   { labelKey: "customer.walletPayments", href: "/customer/wallet", icon: Wallet },
   { labelKey: "nav.invoices", href: "/customer/invoices", icon: FileText },
@@ -66,6 +68,7 @@ const pujariNav: NavItem[] = [
   { labelKey: "nav.earnings", href: "/pujari/earnings", icon: Wallet },
   { labelKey: "seva.pujari.eventsTitle", href: "/pujari/seva-events", icon: CalendarDays },
   { labelKey: "nav.onboarding", href: "/pujari/onboarding", icon: Sparkles },
+  { labelKey: "news.tab", href: "/news", icon: Newspaper },
   { labelKey: "nav.profile", href: "/pujari/profile", icon: User },
   { labelKey: "nav.documents", href: "/pujari/documents", icon: FolderOpen },
   { labelKey: "nav.bank", href: "/pujari/bank", icon: Landmark },

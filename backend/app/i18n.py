@@ -458,6 +458,11 @@ EMAIL_LABELS = {
 }
 
 
+from app.food_i18n import FOOD_NOTIFY  # noqa: E402
+
+NOTIFY.update(FOOD_NOTIFY)
+
+
 def notify_copy(key: str, lang: str, vars: Mapping[str, Any] | None = None) -> tuple[str, str]:
     pack = NOTIFY.get(key) or {}
     loc = normalize_lang(lang)

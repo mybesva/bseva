@@ -2,6 +2,7 @@ import { ApiError } from "@bseva/api-client";
 import type { AuthUser } from "@bseva/types";
 import { TOKEN_KEY } from "@bseva/tokens";
 import * as SecureStore from "expo-secure-store";
+import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { AppState } from "react-native";
 import { apiClient } from "@/services/api";
@@ -19,6 +20,7 @@ type AuthValue = {
 const AuthContext = createContext<AuthValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
+  const client = useQueryClient();
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
   const [checkFailed, setCheckFailed] = useState(false);
@@ -50,6 +52,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         await cacheUser(null);
         setUser(null);
         setCheckFailed(false);
+        client.clear();
       } else {
         // Couldn't reach the server (weak network, a deploy): stay signed in with the last known user and try
         // again shortly, instead of showing the login screen.
@@ -60,7 +63,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [client]);
 
   useEffect(() => {
     void refresh();
@@ -84,7 +87,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await apiClient.logout();
     await cacheUser(null);
     setUser(null);
-  }, []);
+    // The next person to sign in on this phone must not see this person's bookings, wallet or kitchen.
+    client.clear();
+  }, [client]);
 
   const value = useMemo(
     () => ({

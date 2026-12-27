@@ -34,6 +34,8 @@ export const ADMIN_ROUTE_ACCESS: Record<string, AdminAccess> = {
   "/payments": { anyOf: ["view_payments"] },
   "/pricing": { anyOf: ["view_pricing", "manage_pricing"] },
   "/reviews": { anyOf: ["view_reviews", "manage_reviews"] },
+  "/food": { anyOf: ["view_food", "manage_food"] },
+  "/news": { anyOf: ["view_news", "manage_news"] },
   "/promos": { anyOf: ["view_promotions", "manage_promotions"] },
   "/support": { anyOf: ["manage_support"] },
   "/legal": { anyOf: ["manage_legal"] },

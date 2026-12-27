@@ -32,6 +32,8 @@ import { bookingWizardLocales } from "./resources/bookingWizard";
 import { headRatingLocales } from "./resources/headRatings";
 import { bookingLifecycleLocales } from "./resources/bookingLifecycle";
 import { mobileScreenLocales } from "./resources/mobileScreens";
+import { foodLocales } from "./resources/food";
+import { newsLocales } from "./resources/news";
 
 export {
   DEFAULT_LANG,
@@ -97,6 +99,8 @@ const base: Record<string, string> = {
   ...headRatingLocales.en,
   ...bookingLifecycleLocales.en,
   ...mobileScreenLocales.en,
+  ...newsLocales.en,
+  ...foodLocales.en,
 };
 
 function localeDict(lang: Exclude<Lang, "en">, locale: Record<string, string>): Record<string, string> {
@@ -124,6 +128,8 @@ function localeDict(lang: Exclude<Lang, "en">, locale: Record<string, string>): 
     ...headRatingLocales[lang],
     ...bookingLifecycleLocales[lang],
     ...mobileScreenLocales[lang],
+    ...newsLocales[lang],
+    ...foodLocales[lang],
   };
 }
 

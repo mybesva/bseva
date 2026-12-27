@@ -27,6 +27,8 @@ import {
   UserX,
   Flag,
   TrendingUp,
+  Newspaper,
+  UtensilsCrossed,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -103,6 +105,8 @@ const navigation: NavItem[] = [
   { nameKey: "admin.reviews", suffix: "/reviews", icon: Star },
   { nameKey: "admin.reportsQueue", label: "User Reports", suffix: "/reports-queue", icon: Flag },
   { nameKey: "admin.accountDeletions", label: "Account Deletions", suffix: "/account-deletions", icon: UserX },
+  { nameKey: "admin.food", suffix: "/food", icon: UtensilsCrossed },
+  { nameKey: "admin.news", suffix: "/news", icon: Newspaper },
   { nameKey: "admin.promos", suffix: "/promos", icon: Sparkles },
   { nameKey: "admin.reports", suffix: "/reports", icon: BarChart3 },
   { nameKey: "admin.insights", label: "Insights", suffix: "/insights", icon: TrendingUp },

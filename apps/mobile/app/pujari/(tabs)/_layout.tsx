@@ -1,6 +1,9 @@
+import { newsBadge } from "@bseva/config";
 import { Ionicons } from "@expo/vector-icons";
 import { Tabs } from "expo-router";
+import { TabLabel, tabTitle } from "@/components/TabLabel";
 import { useDarkStatusBarWhileFocused } from "@/hooks/useDarkStatusBarWhileFocused";
+import { useNewsUnread } from "@/hooks/useNews";
 import { Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useI18n } from "@/providers/I18nProvider";
@@ -39,6 +42,7 @@ export default function PujariTabs() {
   useDarkStatusBarWhileFocused();
   const { colors } = useAppTheme();
   const { t } = useI18n();
+  const news = newsBadge(useNewsUnread().unread.length);
   const insets = useSafeAreaInsets();
   const bottomPad = Math.max(insets.bottom, Platform.OS === "android" ? 8 : 0);
 
@@ -61,21 +65,21 @@ export default function PujariTabs() {
           shadowOpacity: 0.08,
           shadowRadius: 6,
         },
-        tabBarLabelStyle: { fontWeight: "600", fontSize: 10, marginTop: 2 },
-        tabBarItemStyle: { paddingVertical: 2 },
+        tabBarLabel: ({ color, children }) => <TabLabel color={color} marginTop={2}>{children}</TabLabel>,
+        tabBarItemStyle: { paddingVertical: 2, paddingHorizontal: 1 },
       }}
     >
       <Tabs.Screen
         name="index"
         options={{
-          title: t("mobile.home"),
+          ...tabTitle(t("mobile.home")),
           tabBarIcon: ({ color, focused }) => <TabIcon name={focused ? "home" : "home-outline"} color={color} focused={focused} />,
         }}
       />
       <Tabs.Screen
         name="jobs"
         options={{
-          title: t("mobile.bookings"),
+          ...tabTitle(t("mobile.bookings")),
           tabBarIcon: ({ color, focused }) => (
             <TabIcon name={focused ? "calendar" : "calendar-outline"} color={color} focused={focused} />
           ),
@@ -84,7 +88,7 @@ export default function PujariTabs() {
       <Tabs.Screen
         name="schedule"
         options={{
-          title: t("nav.availability"),
+          ...tabTitle(t("nav.availability")),
           tabBarIcon: ({ color, focused }) => (
             <TabIcon name={focused ? "calendar-clear" : "calendar-clear-outline"} color={color} focused={focused} />
           ),
@@ -93,16 +97,27 @@ export default function PujariTabs() {
       <Tabs.Screen
         name="earnings"
         options={{
-          title: t("mobile.earnings"),
+          ...tabTitle(t("mobile.earnings")),
           tabBarIcon: ({ color, focused }) => (
             <TabIcon name={focused ? "wallet" : "wallet-outline"} color={color} focused={focused} />
           ),
         }}
       />
       <Tabs.Screen
+        name="news"
+        options={{
+          ...tabTitle(t("news.tab"), news ? `${news} ${t("news.unread")}` : undefined),
+          tabBarBadge: news,
+          tabBarBadgeStyle: { backgroundColor: "#C2410C", color: "#FFFFFF", fontSize: 10, fontWeight: "700" },
+          tabBarIcon: ({ color, focused }) => (
+            <TabIcon name={focused ? "newspaper" : "newspaper-outline"} color={color} focused={focused} />
+          ),
+        }}
+      />
+      <Tabs.Screen
         name="more"
         options={{
-          title: t("mobile.more"),
+          ...tabTitle(t("mobile.more")),
           tabBarIcon: ({ color, focused }) => <TabIcon name={focused ? "menu" : "menu-outline"} color={color} focused={focused} />,
         }}
       />

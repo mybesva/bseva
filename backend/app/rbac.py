@@ -85,6 +85,14 @@ PERMISSION_GROUPS: list[dict] = [
         ("view_promotions", "View Promotions"),
         ("manage_promotions", "Create & Edit Promotions"),
     ]},
+    {"key": "news", "label": "B News", "permissions": [
+        ("view_news", "View News Stories & Drafts"),
+        ("manage_news", "Write, Publish & Delete News"),
+    ]},
+    {"key": "food", "label": "Food", "permissions": [
+        ("view_food", "View Kitchens, Dishes & Food Orders"),
+        ("manage_food", "Approve Kitchens & Dishes, Close Food Orders"),
+    ]},
     {"key": "support", "label": "Support", "permissions": [
         ("manage_support", "Handle Support Tickets & Chats"),
     ]},

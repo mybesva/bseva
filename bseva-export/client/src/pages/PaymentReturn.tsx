@@ -234,6 +234,7 @@ const CHARGE_SUCCESS_KEY: Record<ChargePurpose, string> = {
   consultation: "pay.charge.consultation.success",
   seva_registration: "pay.charge.seva.success",
   booking_payment: "pay.charge.booking.success",
+  food_order: "pay.charge.food.success",
 };
 
 function chargeViewFor(s: ChargeStatus): ChargeView {

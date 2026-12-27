@@ -23,6 +23,7 @@ const SUCCESS_KEY: Record<ChargeStatus["purpose"], string> = {
   consultation: "pay.charge.consultation.success",
   seva_registration: "pay.charge.seva.success",
   booking_payment: "pay.charge.booking.success",
+  food_order: "pay.charge.food.success",
 };
 
 export default function ChargeStatusScreen() {
@@ -118,6 +119,8 @@ export default function ChargeStatusScreen() {
       router.replace(`/customer/booking/${s.booking_id}`);
     } else if (s?.purpose === "seva_registration" && s.event_id) {
       router.replace(`/customer/seva/event/${s.event_id}`);
+    } else if (s?.purpose === "food_order" && s.food_order_id) {
+      router.replace(`/customer/food/orders/${s.food_order_id}`);
     } else if (router.canGoBack()) {
       // Consultation: back to the booking form it was requested from, which re-checks the payment.
       router.back();

@@ -3,6 +3,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { Redirect, Tabs } from "expo-router";
 import { ActivityIndicator, View } from "react-native";
 import { useAuth } from "@/providers/AuthProvider";
+import { useAdmin } from "@/providers/AdminProvider";
 import { useI18n } from "@/providers/I18nProvider";
 import { useAppTheme } from "@/theme/ThemeContext";
 
@@ -10,6 +11,7 @@ export default function AdminTabs() {
   const { user, loading } = useAuth();
   const { colors } = useAppTheme();
   const { t } = useI18n();
+  const { can } = useAdmin();
 
   if (loading) {
     return (
@@ -42,10 +44,19 @@ export default function AdminTabs() {
         options={{ title: t("admin.pujaris"), tabBarIcon: ({ color, size }) => <Ionicons name="people" color={color} size={size} /> }}
       />
       <Tabs.Screen
+        name="news"
+        options={{
+          title: t("admin.news"),
+          href: can(["view_news", "manage_news"]) ? undefined : null,
+          tabBarIcon: ({ color, size }) => <Ionicons name="newspaper" color={color} size={size} />,
+        }}
+      />
+      <Tabs.Screen
         name="more"
         options={{ title: t("mobile.more"), tabBarIcon: ({ color, size }) => <Ionicons name="menu" color={color} size={size} /> }}
       />
       {/* Opened from More, not footer tabs (expo-router adds every route in this folder as a tab unless hidden). */}
+      <Tabs.Screen name="food" options={{ href: null }} />
       <Tabs.Screen name="seva-events" options={{ href: null }} />
       <Tabs.Screen name="seva-event/[id]" options={{ href: null }} />
     </Tabs>
