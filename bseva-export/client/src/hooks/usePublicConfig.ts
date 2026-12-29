@@ -3,6 +3,8 @@ import { api } from "@/lib/api";
 
 export type PublicConfig = {
   virtual_puja_enabled: boolean;
+  /** News shows on the website only while this is true. */
+  news_live?: boolean;
   service_area_unavailable_heading?: string;
   service_area_unavailable_description?: string;
   /** Admin wording for the pujari booking note when the customer arranges the samagri. Blank = translated default. */

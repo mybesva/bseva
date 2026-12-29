@@ -6,6 +6,7 @@ Purposes (payments.purpose):
 - seva_registration  a paid Seva event registration; the seat is held while the payment is open
 - booking_payment    a later date of a recurring booking (created unpaid); payments.booking_id is set so a later
                      cancellation refunds this payment
+- food_order         an order from a kitchen (app.food); the kitchen sees it once paid
 
 Same rules as booking payments (app.payments.service): amounts come from the server, state is applied only from
 the provider's own records fetched server-side, every change locks the payment row, and money that cannot be
@@ -31,17 +32,20 @@ from app.payments.providers import ProviderOrder, active_gateway, gateway
 logger = logging.getLogger(__name__)
 
 IST = timezone(timedelta(hours=5, minutes=30))
-PURPOSES = ("reschedule_fee", "consultation", "seva_registration", "booking_payment")
-# Purposes that hold something for the customer (a consultation request, a Seva seat) until a fixed time.
-WINDOWED = ("consultation", "seva_registration")
+PURPOSES = ("reschedule_fee", "consultation", "seva_registration", "booking_payment", "food_order")
+# Purposes that hold something for the customer (a consultation request, a Seva seat, a food order) until a fixed time.
+WINDOWED = ("consultation", "seva_registration", "food_order")
 PENDING_GRACE_MINUTES = 30
 MIN_CHECKOUT_MINUTES = 5
-ORDER_PREFIX = {"reschedule_fee": "RSF", "consultation": "MUH", "seva_registration": "SEV", "booking_payment": "BKP"}
+ORDER_PREFIX = {
+    "reschedule_fee": "RSF", "consultation": "MUH", "seva_registration": "SEV", "booking_payment": "BKP", "food_order": "FDO",
+}
 NOTE = {
     "reschedule_fee": "B-Seva reschedule fee",
     "consultation": "B-Seva Muhurtham consultation",
     "seva_registration": "B-Seva Seva registration",
     "booking_payment": "B-Seva booking payment",
+    "food_order": "B-Seva food order",
 }
 
 
@@ -317,6 +321,10 @@ def _subject_blocker(db: Session, pay: dict) -> str | None:
         b = db.execute(text("SELECT status FROM bookings WHERE id = CAST(:id AS uuid)"), {"id": subject}).mappings().first()
         if not b or b["status"] in ("cancelled", "completed"):
             return "This booking can no longer be rescheduled."
+    elif purpose == "food_order":
+        from app.food import payment_blocker
+
+        return payment_blocker(db, subject)
     return None
 
 
@@ -418,6 +426,10 @@ def _record_success(db: Session, pay: dict, success) -> dict[str, Any]:
     except _CannotFulfil as why:
         queue_refund(db, pay, int(pay["amount_paise"]), kind="late_payment", reason=str(why)[:200])
         _set_group_meta(db, group, result="refunded", result_reason=str(why)[:200])
+        if purpose == "food_order":
+            from app.food import close_unpaid
+
+            close_unpaid(db, str(pay["subject_id"]), refunded=True)
         _set(db, str(pay["id"]), failure_reason=f"refunded: {why}"[:300])
         _notify_customer_refund(db, pay, str(why))
         _notify_ops(db, "Payment refunded", f"{NOTE[purpose]} {pay['provider_order_id']} could not be completed ({why}); refunding in full.")
@@ -523,6 +535,13 @@ def _fulfil(db: Session, pay: dict, first: dict, *, late: bool) -> Callable[[], 
         except Exception:
             logger.exception("charge_seva_notification_failed registration=%s", subject)
         return None
+    if purpose == "food_order":
+        from app.food import mark_paid
+
+        why = mark_paid(db, subject)
+        if why:
+            raise _CannotFulfil(why)
+        return None
     raise _CannotFulfil(f"unknown charge {purpose}")
 
 
@@ -602,6 +621,10 @@ def _release(db: Session, first: dict, reason: str) -> None:
                 ),
                 {"eid": str(row[0])},
             )
+    elif purpose == "food_order":
+        from app.food import close_unpaid
+
+        close_unpaid(db, subject)
     # reschedule_fee and booking_payment hold nothing: the booking is unchanged and can be paid again.
     _set_group_meta(db, _group_of(first), released=reason)
 
@@ -656,6 +679,9 @@ def _subject_summary(db: Session, first: dict) -> dict:
             text("SELECT consultation_number FROM muhurta_consultations WHERE id = CAST(:id AS uuid)"), {"id": subject}
         ).scalar()
         return {"reference": num, "consultation_id": subject, "link": "/astrology"}
+    if purpose == "food_order":
+        num = db.execute(text("SELECT order_number FROM food_orders WHERE id = CAST(:id AS uuid)"), {"id": subject}).scalar()
+        return {"reference": num, "food_order_id": subject, "link": f"/customer/food/orders/{subject}"}
     num, event_id = db.execute(
         text("SELECT registration_number, event_id FROM seva_event_registrations WHERE id = CAST(:id AS uuid)"), {"id": subject}
     ).first() or (None, None)

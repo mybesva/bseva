@@ -1,4 +1,5 @@
 import { adminPath } from "@/const";
+import type { AdminNewsStory } from "@bseva/config";
 import { LANG_STORAGE_KEY, parseApiErrorDetail } from "@bseva/locales";
 
 const TOKEN_KEY = "bseva_token";
@@ -235,6 +236,16 @@ export async function openAdminPujariDocument(pujariId: string, docId: string, b
   window.open(URL.createObjectURL(blob), "_blank");
 }
 
+/** A kitchen's licence or ID proof, in a new tab. */
+export async function openFoodDocument(docId: string) {
+  const headers = new Headers();
+  const token = getToken();
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  const res = await fetch(`${apiBase()}/api/v1/food/documents/${docId}/file`, { headers });
+  if (!res.ok) throw new Error("Could not open document");
+  window.open(URL.createObjectURL(await res.blob()), "_blank");
+}
+
 /** Resolve stored media paths so `/api/...` works against the API origin in local dev. */
 export function mediaSrc(raw?: string | null): string {
   const url = (raw || "").trim();
@@ -267,6 +278,19 @@ export async function uploadPromoImage(file: File) {
   const data = await res.json().catch(() => ({}));
     if (!res.ok) throwApiError(data, res, "Upload failed");
   return data as { ok: boolean; image_url: string; preview_url?: string };
+}
+
+/** The story comes back with its new picture; the server makes the file small. */
+export async function uploadNewsImage(storyId: number, file: File) {
+  const headers = new Headers();
+  const token = getToken();
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  const body = new FormData();
+  body.append("file", file);
+  const res = await fetch(`${apiBase()}/api/v1/admin/news/${storyId}/image`, { method: "POST", headers, body });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throwApiError(data, res, "Upload failed");
+  return data as AdminNewsStory;
 }
 
 export async function uploadAdminPujariDocument(pujariId: string, file: File, documentType: string) {

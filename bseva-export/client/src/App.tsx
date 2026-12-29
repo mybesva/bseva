@@ -29,6 +29,9 @@ import AdminPayments from "./pages/admin/Payments";
 import AdminReviews from "./pages/admin/Reviews";
 import AdminSamagri from "./pages/admin/Samagri";
 import AdminNotifications from "./pages/admin/Notifications";
+import AdminFood from "./pages/admin/FoodAdmin";
+import AdminNews from "./pages/admin/NewsAdmin";
+import AdminSections from "./pages/admin/SectionsAdmin";
 import AdminPromos from "./pages/admin/PromosAdmin";
 import AdminSettings from "./pages/admin/Settings";
 import AdminProfile from "./pages/admin/AdminProfile";
@@ -63,6 +66,7 @@ import { CustomerTermsPage, PujariTermsPage } from "./pages/portal/TermsPage";
 import Services from "./pages/Services";
 import ServiceDetail from "./pages/ServiceDetail";
 import Astrology from "./pages/Astrology";
+import News from "./pages/News";
 import About from "./pages/About";
 import Contact from "./pages/Contact";
 import Login from "./pages/Login";
@@ -181,6 +185,8 @@ function Router() {
       <Route path="/seva/:serviceType" component={SevaHub} />
       <Route path="/seva" component={SevaHub} />
       <Route path="/astrology" component={Astrology} />
+      <Route path="/news/:id" component={News} />
+      <Route path="/news" component={News} />
       <Route path="/about" component={About} />
       <Route path="/contact" component={Contact} />
 
@@ -206,6 +212,9 @@ function Router() {
       <Route path={`${ops}/reviews`} component={adminRoute(AdminReviews)} />
       <Route path={`${ops}/samagri`} component={adminRoute(AdminSamagri)} />
       <Route path={`${ops}/notifications`} component={adminRoute(AdminNotifications)} />
+      <Route path={`${ops}/food`} component={adminRoute(AdminFood)} />
+      <Route path={`${ops}/news`} component={adminRoute(AdminNews)} />
+      <Route path={`${ops}/sections`} component={adminRoute(AdminSections)} />
       <Route path={`${ops}/promos`} component={adminRoute(AdminPromos)} />
       <Route path={`${ops}/profile`} component={adminRoute(AdminProfile)} />
       <Route path={`${ops}/settings`} component={adminRoute(AdminSettings)} />

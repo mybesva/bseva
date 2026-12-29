@@ -27,6 +27,9 @@ import {
   UserX,
   Flag,
   TrendingUp,
+  Lock,
+  Newspaper,
+  UtensilsCrossed,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -43,7 +46,7 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import BSevaLogo from "@/components/BSevaLogo";
 import { AdminAccessProvider } from "@/components/AdminAccessContext";
 import { clearAdminPermissionsCache, useAdminPermissions } from "@/hooks/useAdminPermissions";
-import { ADMIN_ROUTE_ACCESS, accessForPath, canAccess } from "@/lib/adminAccess";
+import { ADMIN_ROUTE_ACCESS, accessForPath, accessKnown, canAccess } from "@/lib/adminAccess";
 import { ShieldAlert } from "lucide-react";
 
 interface AdminLayoutProps {
@@ -103,6 +106,9 @@ const navigation: NavItem[] = [
   { nameKey: "admin.reviews", suffix: "/reviews", icon: Star },
   { nameKey: "admin.reportsQueue", label: "User Reports", suffix: "/reports-queue", icon: Flag },
   { nameKey: "admin.accountDeletions", label: "Account Deletions", suffix: "/account-deletions", icon: UserX },
+  { nameKey: "admin.food", suffix: "/food", icon: UtensilsCrossed },
+  { nameKey: "admin.news", suffix: "/news", icon: Newspaper },
+  { nameKey: "admin.sections", label: "News & Food Access", suffix: "/sections", icon: Lock },
   { nameKey: "admin.promos", suffix: "/promos", icon: Sparkles },
   { nameKey: "admin.reports", suffix: "/reports", icon: BarChart3 },
   { nameKey: "admin.insights", label: "Insights", suffix: "/insights", icon: TrendingUp },
@@ -139,7 +145,7 @@ function AdminShell({ children }: AdminLayoutProps) {
   }, [user, location]);
 
   const perms = permissions ?? [];
-  const permissionsReady = isSuper || permissions !== null;
+  const permissionsReady = accessKnown(accessForPath(location, opsBase), isSuper, permissions);
   const can = (suffix: string) => canAccess(ADMIN_ROUTE_ACCESS[suffix], isSuper, perms);
 
   const filteredNavigation = useMemo(() => {

@@ -200,6 +200,7 @@ def public_otp_circuit(db: Session, limit: int, rule: tuple[str, int, int] = OTP
 SELF_SERVICE_ROLES = ("customer", "pujari", "head_pujari")
 USER_ACTIONS: dict[str, tuple[tuple[str, int, int], ...]] = {
     "booking": (("user_booking_hour", 10, 60 * 60), ("user_booking_day", 30, 24 * 60 * 60)),
+    "food_order": (("user_food_order_hour", 20, 60 * 60), ("user_food_order_day", 50, 24 * 60 * 60)),
     "ticket": (("user_ticket_day", 10, 24 * 60 * 60),),
     "conversation": (("user_conversation_day", 10, 24 * 60 * 60),),
     "support_message": (("user_support_message_hour", 60, 60 * 60),),
@@ -207,6 +208,7 @@ USER_ACTIONS: dict[str, tuple[tuple[str, int, int], ...]] = {
 }
 USER_LIMIT_MESSAGES = {
     "booking": "You have made many bookings in a short time. Please try again later, or contact support if you need more.",
+    "food_order": "You have made many food orders in a short time. Please try again later, or contact support if you need more.",
     "ticket": "You have opened many support requests today. Please add to an existing request, or call or WhatsApp us if it is urgent.",
     "conversation": "You have started many support chats today. Please continue an existing chat, or call or WhatsApp us if it is urgent.",
     "support_message": "You are sending messages very quickly. Please wait a few minutes, or call or WhatsApp us if it is urgent.",

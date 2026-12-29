@@ -12,6 +12,7 @@ from fastapi import Depends, HTTPException, status
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app import sections
 from app.db import get_db
 from app.deps import current_user
 
@@ -193,10 +194,10 @@ def is_admin_like(user: dict) -> bool:
 
 
 def user_permissions(db: Session, user: dict) -> list[str]:
-    """Effective permissions. Super Admin: everything. Admin: assigned rows, minus anything
+    """Effective permissions. Super Admin: everything, but News and Food only when the owner gave access. Admin: assigned rows, minus anything
     Super-Admin-only. Everyone else: none."""
     if is_super_admin(user):
-        return list(ALL_PERMISSIONS)
+        return ALL_PERMISSIONS + sections.permissions_of(db, user)
     if user.get("role") != "admin":
         return []
     rows = [r[0] for r in db.execute(
@@ -210,9 +211,11 @@ def user_permissions(db: Session, user: dict) -> list[str]:
 
 
 def has_permission(db: Session, user: dict, *permissions: str) -> bool:
-    """True if the user holds ANY of the permissions (Super Admin always; admin per DB)."""
+    """True if the user holds ANY of the permissions (Super Admin always, except News and Food; admin per DB)."""
     if is_super_admin(user):
-        return True
+        if not sections.ALL_PERMISSIONS.issuperset(permissions):
+            return True
+        return bool(set(sections.permissions_of(db, user)).intersection(permissions))
     if user.get("role") != "admin":
         return False
     if all(p in SUPER_ADMIN_ONLY for p in permissions):

@@ -1,3 +1,4 @@
+import { hasAdminPermission } from "@bseva/config";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { useAuth } from "@/_core/hooks/useAuth";
@@ -55,6 +56,6 @@ export function useAdminPermissions(user: { id?: string | number; role?: string 
 export function useAdminCan() {
   const { user } = useAuth();
   const { permissions, isSuper } = useAdminPermissions(user);
-  const can = (...anyOf: string[]) => isSuper || (permissions ?? []).some((p) => anyOf.includes(p));
+  const can = (...anyOf: string[]) => hasAdminPermission(user?.role, permissions, anyOf);
   return { can, isSuper, ready: isSuper || permissions !== null };
 }

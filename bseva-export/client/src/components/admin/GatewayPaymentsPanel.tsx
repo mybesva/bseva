@@ -65,6 +65,7 @@ const CHARGE_LABELS: Record<string, string> = {
   reschedule_fee: "Reschedule fee",
   consultation: "Muhurtham consultation",
   seva_registration: "Seva registration",
+  food_order: "Food order",
   booking_payment: "Recurring booking date",
 };
 

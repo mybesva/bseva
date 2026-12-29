@@ -104,7 +104,7 @@ export default function MarketingLayout({ children }: { children: React.ReactNod
   const search = useSearch();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const { user, logout } = useAuth();
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const { config } = usePublicConfig();
   const phoneDisplay = whatsappDisplay(config.bseva_whatsapp_number);
   const supportEmail = config.email_from_support || "support@b-seva.com";
@@ -138,6 +138,7 @@ export default function MarketingLayout({ children }: { children: React.ReactNod
       { label: t("nav.home"), path: "/" },
       { label: t("nav.services"), path: "/services" },
       ...visiblePortals,
+      ...(config.news_live ? [{ label: t("news.tab"), path: "/news" }] : []),
       { label: t("nav.about"), path: "/about" },
       { label: t("nav.contact"), path: "/contact" },
     ];
@@ -146,7 +147,7 @@ export default function MarketingLayout({ children }: { children: React.ReactNod
       items.push({ label: t("nav.bookings"), path: "/my-bookings" });
     }
     return items;
-  }, [user, t]);
+  }, [user, t, config.news_live]);
 
   const socialLinks = useMemo(
     () => [
@@ -190,7 +191,11 @@ export default function MarketingLayout({ children }: { children: React.ReactNod
 
           {/* Desktop navigation */}
           <nav
-            className="hidden min-w-0 flex-1 items-center justify-center gap-x-3 min-[1200px]:flex xl:gap-x-5 2xl:gap-x-7"
+            className={cn(
+              "hidden min-w-0 flex-1 items-center justify-center min-[1200px]:flex 2xl:gap-x-7",
+              // Tamil and Malayalam words are the longest; the normal gaps push the menu into the logo.
+              lang === "ta" || lang === "ml" ? "gap-x-2 min-[1320px]:gap-x-3" : "gap-x-3 xl:gap-x-5",
+            )}
             aria-label={t("lp.nav.primary")}
           >
             {navItems.map((item) =>
@@ -338,6 +343,7 @@ export default function MarketingLayout({ children }: { children: React.ReactNod
             <ul className="mt-3 space-y-1">
               <li><Link href="/"><a className={footerLink}>{t("nav.home")}</a></Link></li>
               <li><Link href="/services"><a className={footerLink}>{t("nav.services")}</a></Link></li>
+              {config.news_live ? <li><Link href="/news"><a className={footerLink}>{t("news.tab")}</a></Link></li> : null}
               <li><Link href="/#how-it-works"><a className={footerLink}>{t("nav.howItWorks")}</a></Link></li>
               <li><Link href="/customer"><a className={footerLink}>{t("nav.customer")}</a></Link></li>
               <li><Link href="/pujari"><a className={footerLink}>{t("nav.pujaris").replace(/\bPujaris\b/, "Pujari")}</a></Link></li>

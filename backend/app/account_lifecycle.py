@@ -140,6 +140,7 @@ def obligations(db: Session, user: dict, *, preview_cancellations: bool = True) 
     bookings: list[dict] = []
     blocking: list[str] = []
     pending_settlement = 0
+    food_orders_open = False
     balance = _wallet_balance(db, uid)
     if role == "customer":
         for row in _booking_rows(db, "customer_id", uid, UNPAID):
@@ -158,6 +159,11 @@ def obligations(db: Session, user: dict, *, preview_cancellations: bool = True) 
             )
         elif balance < 0:
             blocking.append(f"An amount of ₹{-balance / 100:,.0f} is due on your wallet and must be settled.")
+        from app.food import deletion_obligations
+
+        food_open, pending_settlement = deletion_obligations(db, uid)
+        food_orders_open = any("not finished" in line for line in food_open)
+        blocking += food_open
     else:
         for row in _booking_rows(db, "pujari_id", uid, UPCOMING):
             bookings.append({**_fmt(row), "kind": "upcoming", "action": "reassign"})
@@ -189,6 +195,7 @@ def obligations(db: Session, user: dict, *, preview_cancellations: bool = True) 
         "wallet_balance_paise": balance,
         "pending_refunds": 0,
         "pending_settlement_paise": pending_settlement,
+        "food_orders_open": food_orders_open,
         "blocking": blocking,
     }
 
@@ -421,7 +428,7 @@ def _refresh_state(db: Session, req_id: str, user: dict, actor: dict | None) -> 
     hard = [b for b in ob["bookings"] if b["kind"] == "ongoing" or (b["kind"] == "upcoming" and user["role"] == "customer")]
     money_open = ob["pending_settlement_paise"] > 0 or ob["wallet_balance_paise"] != 0
     # Money questions need an admin to confirm they were handled (review complete); bookings must be closed.
-    if hard or (money_open and not req["review_completed_at"]):
+    if hard or ob["food_orders_open"] or (money_open and not req["review_completed_at"]):
         new_state = "pending_resolution"
     else:
         new_state = "ready"
@@ -489,6 +496,11 @@ def _storage_paths(db: Session, uid: str) -> list[str]:
         "SELECT profile_photo_path FROM pujari_profiles WHERE user_id = CAST(:id AS uuid)",
         "SELECT signature_path FROM pujari_profiles WHERE user_id = CAST(:id AS uuid)",
         "SELECT profile_photo_path FROM customer_profiles WHERE user_id = CAST(:id AS uuid)",
+        "SELECT photo_path FROM food_kitchens WHERE owner_id = CAST(:id AS uuid)",
+        """SELECT d.storage_path FROM food_kitchen_documents d JOIN food_kitchens k ON k.id = d.kitchen_id
+           WHERE k.owner_id = CAST(:id AS uuid)""",
+        """SELECT d.photo_path FROM food_dishes d JOIN food_kitchens k ON k.id = d.kitchen_id
+           WHERE k.owner_id = CAST(:id AS uuid)""",
     ):
         try:
             with db.begin_nested():
@@ -545,6 +557,16 @@ def anonymise_user(db: Session, uid: str) -> dict:
         "UPDATE recurring_series SET address = NULL, latitude = NULL, longitude = NULL WHERE customer_id = CAST(:id AS uuid)",
         """UPDATE seva_event_registrations SET primary_name = 'Deleted User', gotra = NULL, sankalp_text = NULL,
              family_members = '[]'::jsonb WHERE customer_id = CAST(:id AS uuid)""",
+        # Food orders and payouts stay for the records, without the personal details.
+        """UPDATE food_orders SET contact_name = NULL, contact_phone = NULL, address = NULL, latitude = NULL, longitude = NULL,
+             note = '' WHERE customer_id = CAST(:id AS uuid)""",
+        """DELETE FROM food_kitchen_documents WHERE kitchen_id IN
+             (SELECT id FROM food_kitchens WHERE owner_id = CAST(:id AS uuid))""",
+        """UPDATE food_dishes SET photo_path = NULL, deleted_at = COALESCE(deleted_at, NOW()) WHERE kitchen_id IN
+             (SELECT id FROM food_kitchens WHERE owner_id = CAST(:id AS uuid))""",
+        """UPDATE food_kitchens SET status = 'suspended', status_note = '', is_open = FALSE, phone = '', address = '',
+             latitude = NULL, longitude = NULL, photo_path = NULL, payout_holder = '', upi_id = NULL, bank_name = NULL,
+             bank_account_number = NULL, bank_ifsc = NULL WHERE owner_id = CAST(:id AS uuid)""",
         "UPDATE muhurta_consultations SET guidance_notes = NULL WHERE customer_id = CAST(:id AS uuid)",
         "UPDATE support_tickets SET guest_name = NULL, guest_phone = NULL, guest_email = NULL WHERE user_id = CAST(:id AS uuid)",
     ):

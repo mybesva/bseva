@@ -1796,9 +1796,13 @@ def override_settlement(
 def public_config(db: Session = Depends(get_db)):
     from app.booking_slots import booking_slot_settings
     from app.email_service import smtp_status
+    from app.sections import is_live
 
     return {
         "virtual_puja_enabled": bool(get_setting(db, "virtual_puja_enabled", False)),
+        # The News and Food tabs show only while these are true.
+        "news_live": is_live(db, "news"),
+        "food_live": is_live(db, "food"),
         "service_area_unavailable_heading": str(
             get_setting(db, "service_area_unavailable_heading", "BSeva is not available in this area yet")
         ),

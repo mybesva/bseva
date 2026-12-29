@@ -133,6 +133,12 @@ def _refunds(db) -> dict:
     return {"refunds": submit_open_refunds(db)}
 
 
+def _food(db) -> dict:
+    from app.food import cancel_unaccepted
+
+    return cancel_unaccepted(db)
+
+
 def _app_versions(db) -> dict:
     from app.app_versions import refresh_live_versions
 
@@ -151,6 +157,8 @@ JOBS: dict[str, tuple[int, Callable[[], dict]]] = {
     # re-checked at its gateway with back-off (payments.service.REFUND_RECHECK_SECONDS_SQL) until it is
     # successful or failed, without anyone pressing Re-check.
     "refunds": (int(os.environ.get("WORKER_REFUNDS_SECONDS", 120)), _with_session(_refunds)),
+    # Paid food orders the kitchen never accepted: cancelled and refunded.
+    "food_orders": (int(os.environ.get("WORKER_FOOD_SECONDS", 300)), _with_session(_food)),
     "prune": (86400, _with_session(_prune)),
     "privacy": (int(os.environ.get("WORKER_PRIVACY_SECONDS", 3600)), _with_session(_privacy)),
     # Which app version is live in each store, for the in-app "update available" prompt.

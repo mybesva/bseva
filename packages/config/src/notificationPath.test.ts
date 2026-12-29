@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hasAdminPermission, mapNotificationLinkToMobile } from "./index";
+import { hasAdminPermission, mapNotificationLinkToMobile, sectionsDraft, toggleSectionAdmin } from "./index";
 
 describe("mapNotificationLinkToMobile", () => {
   it("maps customer booking links", () => {
@@ -28,6 +28,20 @@ describe("mapNotificationLinkToMobile", () => {
 describe("hasAdminPermission", () => {
   it("lets super_admin through", () => {
     expect(hasAdminPermission("super_admin", [], "manage_admins")).toBe(true);
+  });
+  it("keeps News and Food from a super_admin without access", () => {
+    expect(hasAdminPermission("super_admin", ["manage_admins"], ["view_news", "manage_news"])).toBe(false);
+    expect(hasAdminPermission("super_admin", null, "manage_sections")).toBe(false);
+    expect(hasAdminPermission("super_admin", ["view_food"], ["view_food", "manage_food"])).toBe(true);
+  });
+  it("edits who has access without counting the owner", () => {
+    const admin = (id: string, is_owner: boolean) => ({ id, name: id, email: id, is_owner, sections: ["news" as const] });
+    const draft = sectionsDraft({
+      sections: [{ key: "news", label: "News", live: true }, { key: "food", label: "Food", live: false }],
+      admins: [admin("me", true), admin("a", false)], authenticator_ready: true, food_commission_set: false,
+    });
+    expect(draft).toEqual({ news: { live: true, admins: ["a"] }, food: { live: false, admins: [] } });
+    expect(toggleSectionAdmin(toggleSectionAdmin(draft, "food", "a"), "news", "a")).toEqual({ news: { live: true, admins: [] }, food: { live: false, admins: ["a"] } });
   });
   it("blocks admin without the permission", () => {
     expect(hasAdminPermission("admin", ["view_customers"], "manage_admins")).toBe(false);

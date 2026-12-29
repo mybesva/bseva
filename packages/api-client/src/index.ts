@@ -1,5 +1,26 @@
 import { formatApiError, parseApiError, TERMS_VERSION, PRIVACY_VERSION } from "@bseva/config";
 import type {
+  AdminFoodOrders,
+  AdminKitchen,
+  AdminKitchenRow,
+  CustomerFoodOrder,
+  FoodDishText,
+  FoodOrderBase,
+  FoodOrderRequest,
+  FoodPaper,
+  FoodStep,
+  FoodSummary,
+  KitchenEarnings,
+  KitchenFields,
+  KitchenFoodOrder,
+  KitchenListItem,
+  KitchenMenu,
+  KitchenPayout,
+  MyDish,
+  MyKitchen,
+} from "@bseva/config";
+import type { AdminNewsPage, AdminNewsStory, NewsIndex, NewsPage, NewsText, SectionsDraft, SectionsOverview } from "@bseva/config";
+import type {
   AuthUser,
   AvailabilityBlock,
   AdminPermissions,
@@ -60,7 +81,7 @@ export type ChargeCheckout = CheckoutSession & { payment_id: string };
  */
 export type ChargeRequired = { payment_required?: boolean; checkout?: ChargeCheckout | null };
 
-export type ChargePurpose = "reschedule_fee" | "consultation" | "seva_registration" | "booking_payment";
+export type ChargePurpose = "reschedule_fee" | "consultation" | "seva_registration" | "booking_payment" | "food_order";
 
 export type ChargeStatus = {
   payment_id: string;
@@ -74,6 +95,7 @@ export type ChargeStatus = {
   consultation_id?: string | null;
   registration_id?: string | null;
   event_id?: string | null;
+  food_order_id?: string | null;
   link?: string | null;
   attempt?: { provider?: string; status?: string; attempt_no?: number; provider_status?: string | null; message?: string | null } | null;
 };
@@ -1246,6 +1268,15 @@ export function createApiClient(opts: ApiClientOptions) {
       return slug ? api<LegalPolicy>(`/legal/${slug}`) : api<LegalPolicy[]>("/legal");
     },
 
+    /** Owner account only: News and Food, live or hidden, and which Super Admins may open them. */
+    adminSections() {
+      return api<SectionsOverview>("/admin/sections");
+    },
+
+    saveAdminSections(draft: SectionsDraft, code: string) {
+      return api<SectionsOverview>("/admin/sections", { method: "PUT", body: JSON.stringify({ ...draft, code }) });
+    },
+
     publicConfig() {
       return api<PublicConfig>("/config/public");
     },
@@ -1296,6 +1327,202 @@ export function createApiClient(opts: ApiClientOptions) {
       const form = new FormData();
       form.append("file", { uri: file.uri, name: file.name, type: file.type } as unknown as Blob);
       return upload<{ ok: boolean; image_url: string; preview_url?: string }>("/admin/promos/images", form);
+    },
+
+    /** B News: public, the same for everyone. `cursor` comes from the previous page. */
+    newsFeed(lang: string, cursor?: string | null) {
+      return api<NewsPage>(`/news${toQuery({ lang, cursor })}`);
+    },
+
+    newsIndex() {
+      return api<NewsIndex>("/news/index");
+    },
+
+    /** Up to NEWS_PAGE_SIZE stories by id, in the order asked (the Unread view). */
+    newsBatch(ids: number[], lang: string) {
+      return api<{ items: NewsPage["items"] }>(`/news/batch${toQuery({ ids: ids.join(","), lang })}`);
+    },
+
+    adminNews(params: { page?: number; limit?: number; status?: string }) {
+      return api<AdminNewsPage>(`/admin/news${toQuery(params)}`);
+    },
+
+    saveNews(id: number | null, text: NewsText) {
+      return api<AdminNewsStory>(id ? `/admin/news/${id}` : "/admin/news", {
+        method: id ? "PUT" : "POST",
+        body: JSON.stringify(text),
+      });
+    },
+
+    uploadNewsImage(id: number, file: UploadFile) {
+      const form = new FormData();
+      form.append("file", { uri: file.uri, name: file.name, type: file.type } as unknown as Blob);
+      return upload<AdminNewsStory>(`/admin/news/${id}/image`, form);
+    },
+
+    removeNewsImage(id: number) {
+      return api<AdminNewsStory>(`/admin/news/${id}/image`, { method: "DELETE" });
+    },
+
+    newsAction(id: number, action: "publish" | "unpublish" | "pin" | "unpin", body?: { pin?: boolean }) {
+      return api<AdminNewsStory>(`/admin/news/${id}/${action}`, { method: "POST", body: JSON.stringify(body ?? {}) });
+    },
+
+    deleteNews(id: number) {
+      return api<{ ok: boolean }>(`/admin/news/${id}`, { method: "DELETE" });
+    },
+
+    /** Food, customer side. With an address, kitchens come with their distance, nearest first. */
+    foodKitchens(addressId?: string | null) {
+      return api<{ items: KitchenListItem[] }>(`/food/kitchens${toQuery({ address_id: addressId })}`);
+    },
+
+    foodMenu(kitchenId: string, addressId?: string | null) {
+      return api<KitchenMenu>(`/food/kitchens/${kitchenId}${toQuery({ address_id: addressId })}`);
+    },
+
+    placeFoodOrder(body: FoodOrderRequest) {
+      return api<{ id: string; checkout: ChargeCheckout }>("/food/orders", { method: "POST", body: JSON.stringify(body) });
+    },
+
+    foodOrders() {
+      return api<{ items: FoodOrderBase[] }>("/food/orders");
+    },
+
+    foodOrder(id: string) {
+      return api<CustomerFoodOrder>(`/food/orders/${id}`);
+    },
+
+    payFoodOrder(id: string) {
+      return api<{ id: string; checkout: ChargeCheckout }>(`/food/orders/${id}/pay`, { method: "POST" });
+    },
+
+    cancelFoodOrder(id: string) {
+      return api<CustomerFoodOrder>(`/food/orders/${id}/cancel`, { method: "POST", body: JSON.stringify({}) });
+    },
+
+    /** Food, the seller's side. null = no kitchen started yet. */
+    myKitchen() {
+      return api<{ kitchen: MyKitchen | null }>("/food/my-kitchen").then((d) => d.kitchen);
+    },
+
+    saveMyKitchen(body: KitchenFields & { satvik_agreed: boolean }) {
+      return api<MyKitchen>("/food/my-kitchen", { method: "PUT", body: JSON.stringify(body) });
+    },
+
+    saveKitchenPayout(body: KitchenPayout) {
+      return api<MyKitchen>("/food/my-kitchen/payout", { method: "PUT", body: JSON.stringify(body) });
+    },
+
+    uploadKitchenPhoto(file: UploadFile) {
+      const form = new FormData();
+      form.append("file", { uri: file.uri, name: file.name, type: file.type } as unknown as Blob);
+      return upload<MyKitchen>("/food/my-kitchen/photo", form);
+    },
+
+    uploadKitchenPaper(kind: FoodPaper, file: UploadFile) {
+      const form = new FormData();
+      form.append("file", { uri: file.uri, name: file.name, type: file.type } as unknown as Blob);
+      return upload<MyKitchen>(`/food/my-kitchen/documents/${kind}`, form);
+    },
+
+    submitMyKitchen() {
+      return api<MyKitchen>("/food/my-kitchen/submit", { method: "POST" });
+    },
+
+    setKitchenOpen(on: boolean) {
+      return api<MyKitchen>("/food/my-kitchen/open", { method: "POST", body: JSON.stringify({ on }) });
+    },
+
+    myDishes() {
+      return api<{ items: MyDish[] }>("/food/my-kitchen/dishes").then((d) => d.items);
+    },
+
+    saveDish(id: string | null, body: FoodDishText) {
+      return api<MyDish>(id ? `/food/my-kitchen/dishes/${id}` : "/food/my-kitchen/dishes", {
+        method: id ? "PUT" : "POST",
+        body: JSON.stringify(body),
+      });
+    },
+
+    uploadDishPhoto(id: string, file: UploadFile) {
+      const form = new FormData();
+      form.append("file", { uri: file.uri, name: file.name, type: file.type } as unknown as Blob);
+      return upload<MyDish>(`/food/my-kitchen/dishes/${id}/photo`, form);
+    },
+
+    setDishAvailable(id: string, on: boolean) {
+      return api<MyDish>(`/food/my-kitchen/dishes/${id}/available`, { method: "POST", body: JSON.stringify({ on }) });
+    },
+
+    deleteDish(id: string) {
+      return api<{ ok: boolean }>(`/food/my-kitchen/dishes/${id}`, { method: "DELETE" });
+    },
+
+    kitchenOrders(view: "open" | "past") {
+      return api<{ items: KitchenFoodOrder[] }>(`/food/my-kitchen/orders${toQuery({ view })}`).then((d) => d.items);
+    },
+
+    kitchenOrder(id: string) {
+      return api<KitchenFoodOrder>(`/food/my-kitchen/orders/${id}`);
+    },
+
+    kitchenOrderStep(id: string, to: FoodStep, code?: string) {
+      return api<KitchenFoodOrder>(`/food/my-kitchen/orders/${id}/step`, { method: "POST", body: JSON.stringify({ to, code }) });
+    },
+
+    kitchenCancelOrder(id: string, reason: string) {
+      return api<KitchenFoodOrder>(`/food/my-kitchen/orders/${id}/cancel`, { method: "POST", body: JSON.stringify({ reason }) });
+    },
+
+    kitchenEarnings() {
+      return api<KitchenEarnings>("/food/my-kitchen/earnings");
+    },
+
+    /** Food, Admin. */
+    adminFoodSummary() {
+      return api<FoodSummary>("/admin/food/summary");
+    },
+
+    adminKitchens(status?: string) {
+      return api<{ items: AdminKitchenRow[] }>(`/admin/food/kitchens${toQuery({ status })}`).then((d) => d.items);
+    },
+
+    adminKitchen(id: string) {
+      return api<AdminKitchen>(`/admin/food/kitchens/${id}`);
+    },
+
+    reviewKitchen(id: string, action: "approve" | "reject" | "suspend", note = "") {
+      return api<AdminKitchen>(`/admin/food/kitchens/${id}/${action}`, { method: "POST", body: JSON.stringify({ note }) });
+    },
+
+    reviewDish(id: string, action: "approve" | "reject", note = "") {
+      return api<AdminKitchen>(`/admin/food/dishes/${id}/${action}`, { method: "POST", body: JSON.stringify({ note }) });
+    },
+
+    payKitchen(id: string, expectedPaise: number, reference: string) {
+      return api<AdminKitchen>(`/admin/food/kitchens/${id}/pay`, {
+        method: "POST",
+        body: JSON.stringify({ expected_paise: expectedPaise, reference }),
+      });
+    },
+
+    /** Super Admin: the common rate. null closes ordering. */
+    setFoodCommission(percent: number | null) {
+      return api<FoodSummary>("/admin/food/commission", { method: "PUT", body: JSON.stringify({ percent }) });
+    },
+
+    /** Super Admin: one kitchen's own rate. null = the common rate. */
+    setKitchenCommission(id: string, percent: number | null) {
+      return api<AdminKitchen>(`/admin/food/kitchens/${id}/commission`, { method: "PUT", body: JSON.stringify({ percent }) });
+    },
+
+    adminFoodOrders(params: { status?: string; page?: number }) {
+      return api<AdminFoodOrders>(`/admin/food/orders${toQuery(params)}`);
+    },
+
+    closeFoodOrder(id: string, action: "cancel" | "complete", reason: string) {
+      return api<{ ok: boolean }>(`/admin/food/orders/${id}/${action}`, { method: "POST", body: JSON.stringify({ reason }) });
     },
 
     supportDirectory(q: string, kind: string) {

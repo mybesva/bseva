@@ -85,7 +85,7 @@ export function abandonCheckout(bookingId: string) {
 }
 
 /** An online charge other than a new booking: reschedule fee, consultation, Seva registration, later booking date. */
-export type ChargePurpose = "reschedule_fee" | "consultation" | "seva_registration" | "booking_payment";
+export type ChargePurpose = "reschedule_fee" | "consultation" | "seva_registration" | "booking_payment" | "food_order";
 
 export type ChargeStatus = {
   payment_id: string;

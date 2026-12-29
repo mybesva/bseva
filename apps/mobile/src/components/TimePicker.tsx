@@ -25,13 +25,14 @@ function dateToHm(d: Date) {
 /**
  * A time shown with AM / PM. Tapping it opens the native picker: a dialog on Android, a bottom sheet with Done on iOS.
  * `value` and `onChange` use "HH:MM"; "" means no time chosen yet.
+ * `title` names the time when it is not a puja booking time.
  */
-export function TimePicker({ value, onChange }: { value: string; onChange: (hhmm: string) => void }) {
+export function TimePicker({ value, onChange, title }: { value: string; onChange: (hhmm: string) => void; title?: string }) {
   const { colors } = useAppTheme();
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [iosDraft, setIosDraft] = useState(() => hmToDate(value));
-  const label = t("web.booking.time");
+  const label = title ?? t("web.booking.time");
 
   function onAndroidChange(event: DateTimePickerEvent, selected?: Date) {
     setOpen(false);

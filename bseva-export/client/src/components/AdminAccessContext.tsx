@@ -1,3 +1,4 @@
+import { hasAdminPermission } from "@bseva/config";
 import { createContext, useContext, useMemo, type ReactNode } from "react";
 
 /**
@@ -8,7 +9,7 @@ import { createContext, useContext, useMemo, type ReactNode } from "react";
 export type AdminAccessValue = {
   isSuper: boolean;
   permissions: readonly string[];
-  /** True when the admin holds ANY of the given permissions (always true for Super Admin). */
+  /** True when the admin holds ANY of the given permissions (Super Admin: always, except News and Food). */
   can: (...anyOf: string[]) => boolean;
 };
 
@@ -31,7 +32,7 @@ export function AdminAccessProvider({
     () => ({
       isSuper,
       permissions,
-      can: (...anyOf: string[]) => isSuper || anyOf.some((p) => permissions.includes(p)),
+      can: (...anyOf: string[]) => hasAdminPermission(isSuper ? "super_admin" : "admin", [...permissions], anyOf),
     }),
     [isSuper, permissions],
   );
